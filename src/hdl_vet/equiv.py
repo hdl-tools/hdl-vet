@@ -63,13 +63,17 @@ Stated limits (each gives "error" or "refuted", except those that say "proved" o
   is ignored. A flop that both sides have, by the same name, starts with one shared, defined value, any
   value, when it has no asynchronous pin on either side, or an asynchronous reset to the same constant
   with the same polarity whose control is a function of the inputs alone. Its net then depends on nothing
-  but its own state and the inputs, so the constraint cannot rule out a value of another flop. A flop that
-  only one side has, or that is not shared, starts undefined when it has no asynchronous pin; a flop with
-  an asynchronous reset to a constant that is not shared is left free (defined or undefined, which holds
-  the undefined start), because its net is forced by the reset while it is active. Fallback: when either
-  side has any other state (a load of a net, a state cell of another kind, a flop with no name that can be
-  given, a shared reset that comes from a flop), the pair runs as before the shared value: every flop
-  undefined, nothing shared. In a fallback pair a gate that adds a flop of its own to an output that the
+  but its own state and the inputs, so the constraint cannot rule out a value of another flop. A flop with
+  no asynchronous pin that is not shared starts undefined. A flop of the gate with an asynchronous reset to
+  a constant that is not shared is left free (defined or undefined, which holds the undefined start),
+  because its net is forced by the reset while it is active. A name is used only when it is a plain word
+  (a letter or `_`, then letters, digits, `_`, `$`, `.`, `[`, `]`). Fallback: when either side has any
+  other state (a load of a net, a state cell of another kind, a flop with no such name, an unshared flop of
+  the gold with an asynchronous reset, a shared reset that comes from a flop), or a net of the design is
+  named `hv_first_...`, the pair runs as before the shared value: every flop undefined, nothing shared. Two
+  holes of the undefined value itself are stated limits and are issue #164 (a gold that cancels an
+  undefined flop with `a ^ a`; `===` on an undefined flop): see tests/equiv/test_equiv_first_shared_review.py.
+  In a fallback pair a gate that adds a flop of its own to an output that the
   gold takes from a flop is a wrong "proved", and a module with a flop that loads a net asynchronously is
   such a pair for every edit. A flop that is renamed between the two sides is not shared, and a gate that
   renames a flop and adds a flop of its own to the same output in one edit is not seen by this step. A

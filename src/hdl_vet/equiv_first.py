@@ -1,39 +1,48 @@
-"""What the first step tells `sat` about the first state of the flops (#139, rules I9 to I18).
+"""What the first step tells `sat` about the first state of the flops (#139, rules I9 to I20).
 
 The rules are in tests/equiv/test_equiv_first_shared.py and test_equiv_first_shared_review.py.
 
 The first step compares the two sides for one step. A flop that both sides have starts with one shared, defined
-value; a flop that only one side has starts undefined. This is decided from the netlists that `prepared.json`
-holds (no Yosys, no pyslang), and it is told to `sat` through the names of the nets:
+value. This is decided from the netlists that `prepared.json` holds (no Yosys, no pyslang), and it is told to
+`sat` through the names of the nets:
 
 - A flop is one state cell. Its names are the public nets whose bits are exactly the output of that cell (the
   names of the same bits are one flop, rule I14). A net made of bits of several flops, or of a part of one,
-  names no flop and is ignored.
+  names no flop and is ignored. A name is used only when it is a plain word (`_SAFE`: a letter or `_`, then
+  letters, digits, `_`, `$`, `.`, `[`, `]`; these were measured to be read as one name by `rename` and
+  `sat`). Any other name, such as `-wire`, would be read as an option or split, so a flop with only such names
+  has no name (the fallback below, rule I19).
 - A flop is shared when the other side has a flop of the same name (one that fits only one flop on each side)
   and each bit has the same kind on both sides: no asynchronous pin, or an asynchronous reset to a constant with
   the same polarity and the same constant. The control of that reset must be a function of the inputs alone
   (`_inputs_only`): a reset that comes from a flop can make the net undefined, and "defined" then pins the state
   of the flop to the reset value (measured), which rules out a defined value. The reader writes such a reset as
   an asynchronous load of a constant (`$aldff`), which counts as a reset. The net of a shared flop depends on
-  nothing but the state of that flop and on the inputs, which are defined,
-  so the constraint on it does not rule out a value of another flop.
-- A flop that is not shared and has no asynchronous pin starts undefined (`-set-all-undef-at`). A flop that is
-  not shared and has an asynchronous reset is not constrained: its net is forced by the reset while it is
-  active, so an undefined constraint would rule out the inputs that have the reset active. Left free, it may
-  start with any value, defined or undefined, which holds the undefined start. Nothing is said about it, so
-  that cannot rule out a value of another flop.
+  nothing but the state of that flop and on the inputs, which are defined, so the constraint on it does not rule
+  out a value of another flop.
+- A flop with no asynchronous pin that is not shared (the other side has no flop of that name) starts undefined
+  (`-set-all-undef-at`). A flop of the gate with an asynchronous reset to a constant that is not shared is not
+  constrained: its net is forced by the reset while it is active, so an undefined constraint would rule out the
+  inputs that have the reset active. It is left free, so it may start with any value, defined or undefined, and
+  nothing is said about it, so that cannot rule out a value of another flop. The same flop in the gold is other
+  state (rule I20, the fallback): free in the gold, it would have every defined value in turn, and a gate that
+  only renames it would be "refuted".
 - Fallback (rule I17, `constraints` returns None): when either side has any other state (a load of a net, a
-  state cell of another kind, a flop with no name that the solver can be given), nothing is constrained for the
-  pair. The first step runs as rule I1 had it: `-set-init-undef`, every flop undefined, nothing shared. A shared
-  constraint on a net that depends on another flop could rule out a value of that flop (measured). The limit: in
-  a fallback pair a gate that adds a flop of its own to an output that the gold takes from a flop is a wrong
-  "proved".
+  state cell of another kind, a flop with no name that the solver can be given, an unshared flop of the gold with
+  an asynchronous reset, a shared reset that does not come from the inputs alone), or when a net of the design
+  has a name that starts with `hv_first_` (the names given here; there is no constraint on a net that the design
+  named), nothing is constrained for the pair. The first step runs as rule I1 had it: `-set-init-undef`, every
+  flop undefined, nothing shared. The limit: in a fallback pair a gate that adds a flop of its own to an output
+  that the gold takes from a flop is a wrong "proved".
+- Two holes of the undefined value itself, in both modes, are stated limits (issue #164, the end of
+  test_equiv_first_shared_review.py): a gold that cancels an undefined flop with `a ^ a`, and `===` on an
+  undefined flop. Both are a wrong "proved".
 - Each net is told to `sat` once (a second constraint on the same bits replaces the first, silently, measured).
-  The flops are separate cells, so their bits are disjoint. A flop is renamed to a plain name first, so a name
-  like `stage[1].r` needs no care. A name that is not one word of a script line (space, quote, `#`, `;`,
-  backslash) is not used. `equiv._FILES` puts a folder in front of `gold.f`, `gate.json` and the like when the
-  run is mounted, so a flop is renamed in its own module, by its bare name, before the miter. A flop that only
-  has names of ports is renamed in the miter, which the rewrite does not touch for a name other than those.
+  The flops are separate cells, so their bits are disjoint. A flop is renamed to `hv_first_...` first, so a name
+  like `stage[1].r` needs no care. `equiv._FILES` puts a folder in front of `gold.f`, `gate.json` and the like
+  when the run is mounted, so a flop is renamed in its own module, by its bare name, before the miter. A flop
+  that only has names of ports is renamed in the miter, which the rewrite does not touch for a name other than
+  those.
 
 `hdl_vet.equiv` runs a `sat` with the options and no goal first: its log must say that a model was found, or the
 constraints could not be met and every proof would pass with nothing checked (rule I13). That guard cannot see two
@@ -53,7 +62,7 @@ GUARD_OK = "SAT solving finished - model found:"
 _PLAIN = frozenset({"$dff", "$dffe", "$sdff", "$sdffe", "$sdffce"})
 _RESET = frozenset({"$adff", "$adffe"})
 _LOAD = frozenset({"$aldff", "$aldffe"})
-_SAFE = re.compile(r"[^\s\"'\\#;]+\Z")  # one word of a script line
+_SAFE = re.compile(r"[A-Za-z_][A-Za-z0-9_$.\[\]]*\Z")  # a plain word: `rename` and `sat` read it as one name
 _MOUNT = re.compile(r"(?:f|json|il)(?!\w)")  # `gold.` + this is text that `equiv._FILES` rewrites
 _Kind = tuple[Any, ...]
 # A flop: the output bits of one cell, the kind of each bit, the public names of exactly those bits, and the bits
@@ -145,6 +154,8 @@ def constraints(
     gold_flops, gate_flops = _flops(gold, keeps_state), _flops(gate, keeps_state)
     if gold_flops is None or gate_flops is None:
         return None
+    if any(str(n).startswith("hv_first_") for side in (gold, gate) for n in side.get("netnames", {})):
+        return None  # a net of the design already has a name that is given here: fallback, never a constraint on it
     by_name = {name: j for j, (_, _, names, _) in enumerate(gate_flops) for name in names}
     claim: dict[int, list[int]] = {}  # gate flop -> gold flops that name it
     pick: dict[int, tuple[int, str]] = {}  # gold flop -> (gate flop, name), when only one gate flop fits
@@ -162,6 +173,8 @@ def constraints(
         for i, (j, _) in shared.items()
     ):
         return None
+    if any(i not in shared and any(k != ("plain",) for k in gold_flops[i][1]) for i in range(len(gold_flops))):
+        return None  # an unshared reset flop of the gold, left free, would have every defined value in turn (I20)
     taken = {j for j, _ in shared.values()}
     before: dict[str, list[str]] = {"gold": [], "gate": []}
     after: list[str] = []

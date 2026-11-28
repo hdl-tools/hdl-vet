@@ -261,6 +261,15 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   behind a reset synchroniser. With such a flop on either side, the first step starts every
   flop with an undefined value. A gate that adds a flop of its own to an output that the
   gold takes from a flop is then \code{proved} although it differs.
+\item \textbf{More that makes the first step start undefined.} The same holds in three
+  more cases. The gold has a flop with an asynchronous reset that the gate does not have
+  under that name. A flop has a name that is no plain word, such as an escaped identifier.
+  A net of the design has a name that starts with \code{hv\_first\_}.
+\item \textbf{An undefined value in the first step.} Two more shapes are \code{proved}
+  although they differ. The gold cancels an undefined flop by an exclusive or with itself, and the
+  gate puts a flop of its own there. Or the gate compares a flop
+  of its own with the operator \code{===}, which has a defined answer for an undefined
+  value.
 \item \textbf{An undefined value that cancels.} In the first step an undefined value does
   not cancel. Take a flop with no reset that only the gate has, and the exclusive or of that
   flop with itself. In hardware it is 0, and in the first step it is undefined. A gate that
