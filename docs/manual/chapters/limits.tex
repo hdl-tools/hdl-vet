@@ -252,11 +252,19 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   that only one side has starts with an undefined value. A gate that differs only before
   its first clock edge or its first reset is \code{refuted}. So is a gate that adds a flop
   of its own to an output.
-\item \textbf{Flops are matched by name.} A flop that is renamed between the two sides is
-  not shared in the first step, and the gold is undefined where it shows. An edit that
-  renames a flop and also adds a flop of its own to the same output is not seen by the
-  first step. A flop with an asynchronous reset is shared only when both sides reset it
-  to the same value.
+\item \textbf{Flops are matched by name.} The match is bit by bit, through every net name
+  that both sides have. A register that is an array or a struct is matched in this way too.
+  A flop that is renamed between the two sides is not shared in the first step, and the
+  gold is undefined where it shows. An edit that renames a flop and also adds a flop of its
+  own to the same output is not seen by the first step. A flop with an asynchronous reset
+  is shared only when both sides reset it to the same value.
+\item \textbf{Names that disagree.} Two net names can give one bit of a flop two different
+  partners. The first step then starts every flop with an undefined value, as in the next
+  item.
+\item \textbf{A reset that the edit adds.} A flop is shared only with a flop of its kind.
+  Take a gate that gives a flop an asynchronous reset that the gold does not have. The
+  two are not shared, and the gold is undefined where the flop shows. A flop that the same
+  edit adds to that output is then not seen.
 \item \textbf{Flops that cannot be shared.} A flop with an asynchronous load of a net is
   not shared. Neither is a flop whose asynchronous reset comes from another flop, as
   behind a reset synchroniser. With such a flop on either side, the first step starts every
