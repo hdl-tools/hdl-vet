@@ -573,7 +573,8 @@ def test_an_inner_group_is_taken_back_when_the_outer_one_catches(tmp_path: Path)
     assert [(r.op, r.target) for r in vet.log] == [("add_wire", "top"), ("add_wire", "top")]
     r = vet.finish()
     assert r.ok, r.report()
-    assert edits(r.diff) == ["+  logic w_after;", "+  logic w_outer;"]
+    # The order of the calls, also with the load that the inner group caused between them (#170).
+    assert edits(r.diff) == ["+  logic w_outer;", "+  logic w_after;"]
     assert list(r.files) == [kit.top]
 
 

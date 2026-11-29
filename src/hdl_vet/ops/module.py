@@ -178,7 +178,17 @@ class Module:
         eol = _eol(data)
         text = info.body_indent.encode() + f"{type_text} {name};".encode() + eol
         v._need_editable(f"add_wire {mod}", info.path)
-        v._queue(info.path, [(nl + 1, nl + 1, text)])
+        # Behind the last wire that an earlier call added and a load put into the text, so the
+        # order of the calls is kept (#170). The registered checks are in the order of the calls,
+        # are saved, and name only wires still added (a removal replaces the check of its wire).
+        where = nl + 1
+        mine = {c.key[2] for c in v._checks if c.kind == "add_wire" and c.key[:2] == ("wire", mod)}
+        for d in info.decls:
+            if d.name in mine and d.stmt_end >= 0 and d.stmt_count == 1:
+                end = data.find(b"\n", d.stmt_end)
+                if where < end + 1 <= info.body_end:
+                    where = end + 1
+        v._queue(info.path, [(where, where, text)])
         v._mark("decls", mod)
         v._added.setdefault(mod, {})[name] = ("decl", _norm(type_text))
 
