@@ -153,8 +153,8 @@ def _run(
     _check_pins(cinfo, cell, three, pins, open_pins, given, fail)
 
     _guards(module, _OP, info, enable, keep_name, waiver, _old_ports(v, mod), fail)
-    for expr in pins.values():
-        v._refuse_conditional(_OP, mod, info, expr)
+    for expr in (*pins.values(), *given.values()):
+        v._refuse_conditional(_OP, mod, expr)
     if (other := v._other_use(info, name, "instance")) is not None:
         raise fail(f"the name {name!r} is already used by {other}")
     v._refuse_disabled(_OP, mod, info, name)
