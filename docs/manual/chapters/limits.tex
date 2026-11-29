@@ -312,12 +312,23 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   of its own to an output.
   % pinned: tests/equiv/test_equiv_first.py::test_a_gate_that_differs_only_in_its_first_state_is_refuted,
   %   tests/equiv/test_equiv_first_shared.py::test_a_flop_of_the_gate_added_to_an_output_is_refuted_at_every_depth
-\item \textbf{Flops are matched by name.} A flop that is renamed between the two sides is
-  not shared in the first step, and the gold is undefined where it shows. An edit that
-  renames a flop and also adds a flop of its own to the same output is not seen by the
-  first step. A flop with an asynchronous reset is shared only when both sides reset it
-  to the same value.
+\item \textbf{Flops are matched by name.} The match is bit by bit, through every net name
+  that both sides have. A register that is an array or a struct is matched in this way too.
+  A flop that is renamed between the two sides is not shared in the first step, and the
+  gold is undefined where it shows. An edit that renames a flop and also adds a flop of its
+  own to the same output is not seen by the first step. A flop with an asynchronous reset
+  is shared only when both sides reset it to the same value.
   % pinned: open
+\item \textbf{Names that disagree.} Two net names can give one bit of a flop two different
+  partners. The first step then starts every flop with an undefined value, as in the next
+  item.
+  % pinned: open
+\item \textbf{A reset that the edit adds.} A flop is shared only with a flop of its kind.
+  Take a gate that gives a flop an asynchronous reset that the gold does not have. The
+  two are not shared, and the gold is undefined where the flop shows. A flop that the same
+  edit adds to that output is then not seen.
+  % pinned: tests/equiv/test_equiv_first_groups_review.py::test_a_reset_that_the_gate_adds_to_a_flop_hides_a_hole_on_its_output,
+  %   tests/equiv/test_equiv_first_groups_review.py::test_the_same_hole_on_another_output_is_refuted
 \item \textbf{Flops that cannot be shared.} A flop with an asynchronous load of a net is
   not shared. Neither is a flop whose asynchronous reset comes from another flop, as
   behind a reset synchroniser. With such a flop on either side, the first step starts every

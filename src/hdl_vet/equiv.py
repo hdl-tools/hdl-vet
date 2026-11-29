@@ -58,39 +58,40 @@ Stated limits (each gives "error" or "refuted", except those that say "proved" o
   64 words about two minutes, and more can reach the time limit ("error").
 - The first state of a flop is compared in one step, after a proof that is "proved" (`first_script`,
   `hdl_vet.equiv_first`): every input is defined, and the outputs must agree by the rule for undefined
-  values. A flop is one state cell, named by the public nets that are exactly its output (also in a
-  flattened child, a generate block, a word of a memory); a net of bits of several flops names nothing and
-  is ignored. A flop that both sides have, by the same name, starts with one shared, defined value, any
-  value, when it has no asynchronous pin on either side, or an asynchronous reset to the same constant
-  with the same polarity whose control is a function of the inputs alone. Its net then depends on nothing
-  but its own state and the inputs, so the constraint cannot rule out a value of another flop. A flop with
-  no asynchronous pin that is not shared starts undefined. A flop of the gate with an asynchronous reset to
-  a constant that is not shared is left free (defined or undefined, which holds the undefined start),
-  because its net is forced by the reset while it is active. A name is used only when it is a plain word
-  (a letter or `_`, then letters, digits, `_`, `$`, `.`, `[`, `]`). Fallback: when either side has any
-  other state (a load of a net, a state cell of another kind, a flop with no such name, an unshared flop of
-  the gold with an asynchronous reset, a shared reset that comes from a flop), or a net of the design is
-  named `hv_first_...`, the pair runs as before the shared value: every flop undefined, nothing shared. Two
-  holes of the undefined value itself are stated limits and are issue #164 (a gold that cancels an
-  undefined flop with `a ^ a`; `===` on an undefined flop): see tests/equiv/test_equiv_first_shared_review.py.
-  In a fallback pair a gate that adds a flop of its own to an output that the
-  gold takes from a flop is a wrong "proved", and a module with a flop that loads a net asynchronously is
-  such a pair for every edit. A flop that is renamed between the two sides is not shared, and a gate that
-  renames a flop and adds a flop of its own to the same output in one edit is not seen by this step. A
-  difference is "refuted" ("first state" in the detail). In the shared mode a `sat` with the same
-  constraints and no goal must report a model before the proof, else the answer is "error" (constraints
-  that cannot be met would pass every proof with nothing checked); it cannot see two constraints on the
-  same bits, since the last one wins, so no bit is told twice. The cells `$specify2`, `$specify3`,
-  `$specrule` and `$print` are taken out first; a run that fails, except by the time limit, is an "error"
-  that starts with "the first state could not be checked: ". The step is one step. An undefined value does
-  not cancel there (`a ^ a` of a flop `a` that only the gate has is "refuted" against `d`). I7: the step
-  is skipped when neither side has a cell that keeps state (a flop, a latch, a memory or another state
-  primitive); an instance of a black box does not count. I8: `opt_merge` runs before `sat`, so that two
-  equal copies of the same logic are one cell. The step can still reach the time limit when an edit
-  rewrites arithmetic in front of a wide multiplier; the detail then says "timed out" (the whole run is
-  stopped, so that detail has no "the first state could not be checked: " prefix). The memory passes of
-  the read step run without `opt_mem`, because it makes a bit that is only written with a constant that
-  constant (#159).
+  values. The state bits of the two sides are paired one by one: a state bit of the gold and one of the
+  gate are partners when a public net with the same name and width holds them at the same position (any
+  net counts: the net of one cell, a whole register that Yosys cut into several cells, an alias; a net
+  that only one side has pairs nothing). Partners start with one shared, defined value, any value, when
+  they have the same kind: no asynchronous pin, or an asynchronous reset to the same constant with the
+  same polarity whose control is a function of the inputs alone. The net of a shared bit then depends on nothing but the
+  states of its own cell and the inputs, so the constraint cannot rule out a value of another flop. A
+  plain bit with no partner starts undefined. A bit of the gate with an asynchronous reset to a constant
+  and no partner is left free (defined or undefined, which holds the undefined start), because its net is
+  forced by the reset while it is active. A name is used only when it is a plain word (a letter or `_`,
+  then letters, digits, `_`, `$`, `.`, `[`, `]`). Fallback: when either side has any other state (a load
+  of a net, a state cell of another kind, a plain bit that no usable net holds, a bit of the gold with a
+  reset and no partner, a shared reset that comes from a flop, a bit with two partners), or a net of the
+  design is named `hv_first_...`, the pair runs as before the shared value: every flop undefined, nothing
+  shared. Two holes of the undefined value itself are stated limits and are issue #164 (a gold that
+  cancels an undefined flop with `a ^ a`; `===` on an undefined flop): see
+  tests/equiv/test_equiv_first_shared_review.py. In a fallback pair a gate that adds a flop of its own to
+  an output that the gold takes from a flop is a wrong "proved", and a module with a flop that loads a net
+  asynchronously is such a pair for every edit. A flop that is renamed between the two sides is not
+  shared, and a gate that renames a flop and adds a flop of its own to the same output in one edit is not
+  seen by this step. A difference is "refuted" ("first state" in the detail). In the shared mode a `sat`
+  with the same constraints and no goal must report a model before the proof, else the answer is "error"
+  (constraints that cannot be met would pass every proof with nothing checked); it cannot see two
+  constraints on the same bits, since the last one wins, so no bit is told twice. The cells `$specify2`,
+  `$specify3`, `$specrule` and `$print` are taken out first; a run that fails, except by the time limit,
+  is an "error" that starts with "the first state could not be checked: ". The step is one step. An
+  undefined value does not cancel there (`a ^ a` of a flop `a` that only the gate has is "refuted" against
+  `d`). I7: the step is skipped when neither side has a cell that keeps state (a flop, a latch, a memory
+  or another state primitive); an instance of a black box does not count. I8: `opt_merge` runs before
+  `sat`, so that two equal copies of the same logic are one cell. The step can still reach the time limit
+  when an edit rewrites arithmetic in front of a wide multiplier; the detail then says "timed out" (the
+  whole run is stopped, so that detail has no "the first state could not be checked: " prefix). The memory
+  passes of the read step run without `opt_mem`, because it makes a bit that is only written with a
+  constant that constant (#159).
 - A wide multiplier written another way can reach the timeout.
 - A change of the signedness of a port, of the order of the fields of a struct port or of the
   order of the ports is "proved": the module computes the same, but a parent that connects by

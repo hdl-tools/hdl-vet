@@ -1,51 +1,57 @@
-"""What the first step tells `sat` about the first state of the flops (#139, rules I9 to I20).
+"""What the first step tells `sat` about the first state of the flops (#139, #168, rules I9 to I29).
 
-The rules are in tests/equiv/test_equiv_first_shared.py and test_equiv_first_shared_review.py.
+The rules are in tests/equiv/test_equiv_first_shared.py, test_equiv_first_shared_review.py and
+test_equiv_first_groups.py and test_equiv_first_groups_review.py.
 
 The first step compares the two sides for one step. A flop that both sides have starts with one shared, defined
 value. This is decided from the netlists that `prepared.json` holds (no Yosys, no pyslang), and it is told to
 `sat` through the names of the nets:
 
-- A flop is one state cell. Its names are the public nets whose bits are exactly the output of that cell (the
-  names of the same bits are one flop, rule I14). A net made of bits of several flops, or of a part of one,
-  names no flop and is ignored. A name is used only when it is a plain word (`_SAFE`: a letter or `_`, then
-  letters, digits, `_`, `$`, `.`, `[`, `]`; these were measured to be read as one name by `rename` and
-  `sat`). Any other name, such as `-wire`, would be read as an option or split, so a flop with only such names
-  has no name (the fallback below, rule I19).
-- A flop is shared when the other side has a flop of the same name (one that fits only one flop on each side)
-  and each bit has the same kind on both sides: no asynchronous pin, or an asynchronous reset to a constant with
-  the same polarity and the same constant. The control of that reset must be a function of the inputs alone
-  (`_inputs_only`): a reset that comes from a flop can make the net undefined, and "defined" then pins the state
-  of the flop to the reset value (measured), which rules out a defined value. The reader writes such a reset as
-  an asynchronous load of a constant (`$aldff`), which counts as a reset. The net of a shared flop depends on
-  nothing but the state of that flop and on the inputs, which are defined, so the constraint on it does not rule
-  out a value of another flop.
-- A flop with no asynchronous pin that is not shared starts undefined (`-set-all-undef-at`). It is not shared when
-  the other side has no flop of its name, or has one of another kind or another width, or when two flops of the
-  gold fit one flop of the gate. A flop of the gate with an asynchronous reset to a constant that is not shared is not
-  constrained: its net is forced by the reset while it is active, so an undefined constraint would rule out the
-  inputs that have the reset active. It is left free, so it may start with any value, defined or undefined, and
-  nothing is said about it, so that cannot rule out a value of another flop. The same flop in the gold is other
-  state (rule I20, the fallback): free in the gold, it would have every defined value in turn, and a gate that
-  only renames it would be "refuted".
-- Fallback (rule I17, `constraints` returns None): when either side has any other state (a load of a net, a
-  state cell of another kind, a flop with no name that the solver can be given, an unshared flop of the gold with
-  an asynchronous reset, a shared reset that does not come from the inputs alone), or when a net of the design
-  has a name that starts with `hv_first_` (the names given here; there is no constraint on a net that the design
-  named), nothing is constrained for the pair. The first step runs as rule I1 had it: `-set-init-undef`, every
-  flop undefined, nothing shared. The limit: in a fallback pair a gate that adds a flop of its own to an output
-  that the gold takes from a flop is a wrong "proved".
+- The state of a side is cut into bits, and the bits of the two sides are paired one by one (rule I26). The state
+  bits are the output bits of the state cells; each has a kind and the asynchronous control of its cell. A state
+  bit of the gold and a state bit of the gate are partners when some public net with the same name and the same
+  width holds them at the same position on both sides. Every such net counts: the net of one cell, the net of a
+  whole register, an alias. A net that only one side has pairs nothing, so it changes nothing (a register that
+  Yosys cuts into several cells needs no special case). A name is used only when it is a plain word (`_SAFE`: a
+  letter or `_`, then letters, digits, `_`, `$`, `.`, `[`, `]`; these were measured to be read as one name by
+  `rename` and `sat`). Any other name, such as `-wire`, would be read as an option or split, so it pairs nothing
+  and names nothing (rule I19).
+- Partners are shared when both have the same kind (rule I27): no asynchronous pin, or an asynchronous reset to a
+  constant with the same polarity and the same constant. The control of the cell of each reset bit must be a
+  function of the inputs alone (`_inputs_only`), on both sides, else the pair falls back: a reset that comes from
+  a flop can make the net undefined, and "defined" then pins the state of the flop to the reset value (measured),
+  which rules out a defined value. The reader writes such a reset as an asynchronous load of a constant
+  (`$aldff`), which counts as a reset. Partners of another kind are not shared, and are bits with no partner. A
+  shared bit starts with one shared, defined value. The net of a shared bit depends on nothing but the states of
+  its own cell and on the inputs, which are defined, so the constraint on it does not rule out a value of another
+  flop.
+- A plain bit with no partner starts undefined (`-set-all-undef-at`), through a public net of its own side that
+  holds it (rule I29); a plain bit that no usable net holds is other state. A bit with an asynchronous reset to a
+  constant and no partner is not constrained when it is in the gate: its net is forced by the reset while it is
+  active, so an undefined constraint would rule out the inputs that have the reset active. It is left free, so it
+  may start with any value, defined or undefined, and nothing is said about it, so that cannot rule out a value of
+  another flop. The same bit in the gold is other state (rule I20, the fallback): free in the gold, it would have
+  every defined value in turn, and a gate that only renames it would be "refuted".
+- Fallback (rules I17 and I28, `constraints` returns None): when either side has any other state (a load of a net,
+  a state cell of another kind or with other outputs, a plain bit that no usable net holds, a reset bit of the
+  gold with no partner, a shared reset that does not come from the inputs alone), or when a bit of one side has
+  two different partners (I28), or when a net of the design has a name that starts with `hv_first_` (the names
+  given here; there is no constraint on a net that the design named), nothing is constrained for the pair. The
+  first step runs as rule I1 had it: `-set-init-undef`, every flop undefined, nothing shared. The limit: in a
+  fallback pair a gate that adds a flop of its own to an output that the gold takes from a flop is a wrong
+  "proved".
 - Two holes of the undefined value itself, in both modes, are stated limits (issue #164, the end of
   test_equiv_first_shared_review.py): a gold that cancels an undefined flop with `a ^ a`, and `===` on an
   undefined flop. Both are a wrong "proved".
-- Each net is told to `sat` once (a second constraint on the same bits replaces the first, silently, measured).
-  The flops are separate cells, so their bits are disjoint. A flop is renamed to `hv_first_...` first, so a name
-  like `stage[1].r` needs no care. `equiv._FILES` puts a folder in front of `gold.f`, `gate.json` and the like
-  when the run is mounted, so a flop is renamed in its own module, by its bare name, before the miter. The name
-  that is used is the one name that both sides have for a shared flop, and the first name that is not a port for
-  a flop that is not shared. When the name that is used is a port (the flop may have other names), the flop is
-  renamed in the miter instead, which the rewrite does not touch; a port that is called `f`, `json` or `il` is
-  not used as a name of a flop.
+- Each state bit is told to `sat` once (a second constraint on the same bits replaces the first, silently,
+  measured): a shared pair through one name and position, a bit with no partner through one net. Bits that are
+  next to each other in a net are one constraint on a range, `NET[7:4]` (a bit select and a range were measured to
+  be taken as meant, and two ranges of one wire both hold). Each net that is used is renamed once to
+  `hv_first_...`, so a name like `stage[1].r` needs no care. `equiv._FILES` puts a folder in front of `gold.f`,
+  `gate.json` and the like when the run is mounted, so a net is renamed in its own module, by its bare name,
+  before the miter. When the name is a port, the net is renamed in the miter instead, which the rewrite does not
+  touch; a port that is called `f`, `json` or `il` is not used as a name. For a bit with no partner the first name
+  that is not a port is used.
 
 `hdl_vet.equiv` runs a `sat` with the options and no goal first: its log must say that a model was found, or the
 constraints could not be met and every proof would pass with nothing checked (rule I13). That guard cannot see two
@@ -68,9 +74,6 @@ _LOAD = frozenset({"$aldff", "$aldffe"})
 _SAFE = re.compile(r"[A-Za-z_][A-Za-z0-9_$.\[\]]*\Z")  # a plain word: `rename` and `sat` read it as one name
 _MOUNT = re.compile(r"(?:f|json|il)(?!\w)")  # `gold.` + this is text that `equiv._FILES` rewrites
 _Kind = tuple[Any, ...]
-# A flop: the output bits of one cell, the kind of each bit, the public names of exactly those bits, and the bits
-# of its asynchronous control (none for a flop without one).
-_Flop = tuple[tuple[int, ...], tuple[_Kind, ...], list[str], list[Any]]
 
 
 def _kind(kind: str, cell: Mapping[str, Any], index: int) -> _Kind | None:
@@ -90,30 +93,33 @@ def _kind(kind: str, cell: Mapping[str, Any], index: int) -> _Kind | None:
     return None
 
 
-def _flops(side: Mapping[str, Any], keeps_state: Callable[[str], bool]) -> list[_Flop] | None:
-    """The flops of a side, or None when it has state that is not a named flop of a known kind (the fallback)."""
-    nets: dict[tuple[Any, ...], list[str]] = {}
-    for name, net in side.get("netnames", {}).items():
-        if not net.get("hide_name") and _SAFE.match(str(name)):
-            nets.setdefault(tuple(net["bits"]), []).append(str(name))
-    ports = set(side["ports"])
-    found: list[_Flop] = []
+def _state(side: Mapping[str, Any], keeps_state: Callable[[str], bool]) -> dict[int, tuple[_Kind, list[Any]]] | None:
+    """The state bits of a side: bit -> (kind, control bits of its cell), or None when there is state that is not a
+    plain flop or a flop with an asynchronous reset to a constant (the fallback)."""
+    found: dict[int, tuple[_Kind, list[Any]]] = {}
     for cell in side["cells"].values():
         kind = str(cell["type"])
         if not keeps_state(kind):
             continue
         if [p for p, d in cell.get("port_directions", {}).items() if d == "output"] != ["Q"]:
             return None
-        bits = tuple(cell["connections"]["Q"])
-        kinds = tuple(_kind(kind, cell, i) for i in range(len(bits)))
-        if not all(isinstance(b, int) for b in bits) or any(k is None for k in kinds):
-            return None
-        names = sorted(n for n in nets.get(bits, []) if n not in ports or not _MOUNT.match(n))
-        if not names:
+        bits = cell["connections"]["Q"]
+        kinds = [_kind(kind, cell, i) for i in range(len(bits))]
+        if not all(isinstance(b, int) for b in bits) or any(k is None for k in kinds) or set(bits) & set(found):
             return None
         control = cell["connections"].get("ARST", []) + cell["connections"].get("ALOAD", [])
-        found.append((bits, kinds, names, control))  # type: ignore[arg-type]
+        found.update({b: (k, control) for b, k in zip(bits, kinds, strict=True)})
     return found
+
+
+def _nets(side: Mapping[str, Any]) -> dict[str, tuple[Any, ...]]:
+    """The public nets that have a name which can be given to a script: name -> bits."""
+    ports = set(side["ports"])
+    return {
+        str(name): tuple(net["bits"])
+        for name, net in side.get("netnames", {}).items()
+        if not net.get("hide_name") and _SAFE.match(str(name)) and not (name in ports and _MOUNT.match(str(name)))
+    }
 
 
 def _inputs_only(side: Mapping[str, Any], bits: list[Any], keeps_state: Callable[[str], bool]) -> bool:
@@ -147,6 +153,17 @@ def _inputs_only(side: Mapping[str, Any], bits: list[Any], keeps_state: Callable
         return False  # a cone too deep to walk is not shown clean
 
 
+def _group(places: list[tuple[str, int]]) -> list[tuple[str, int, int]]:
+    """Runs (name, low, high) of positions that go up by one in the same net."""
+    runs: list[list[tuple[str, int]]] = []
+    for item in sorted(places):
+        if runs and runs[-1][-1][0] == item[0] and runs[-1][-1][1] + 1 == item[1]:
+            runs[-1].append(item)
+        else:
+            runs.append([item])
+    return [(run[0][0], run[0][1], run[-1][1]) for run in runs]
+
+
 def constraints(
     gold: Mapping[str, Any], gate: Mapping[str, Any], keeps_state: Callable[[str], bool]
 ) -> tuple[list[str], list[str], str] | None:
@@ -154,54 +171,74 @@ def constraints(
 
     None is the fallback: nothing is constrained for the pair (rule I17).
     """
-    gold_flops, gate_flops = _flops(gold, keeps_state), _flops(gate, keeps_state)
-    if gold_flops is None or gate_flops is None:
+    gold_state, gate_state = _state(gold, keeps_state), _state(gate, keeps_state)
+    if gold_state is None or gate_state is None:
         return None
+    state = (gold_state, gate_state)
     if any(str(n).startswith("hv_first_") for side in (gold, gate) for n in side.get("netnames", {})):
         return None  # a net of the design already has a name that is given here: fallback, never a constraint on it
-    by_name = {name: j for j, (_, _, names, _) in enumerate(gate_flops) for name in names}
-    claim: dict[int, list[int]] = {}  # gate flop -> gold flops that name it
-    pick: dict[int, tuple[int, str]] = {}  # gold flop -> (gate flop, name), when only one gate flop fits
-    for i, (bits, _, names, _) in enumerate(gold_flops):
-        fits = {by_name[n] for n in names if n in by_name and len(gate_flops[by_name[n]][0]) == len(bits)}
-        if len(fits) == 1:
-            j = fits.pop()
-            pick[i] = (j, next(n for n in names if n in gate_flops[j][2]))
-            claim.setdefault(j, []).append(i)
-    shared = {
-        i: (j, name) for i, (j, name) in pick.items() if len(claim[j]) == 1 and gold_flops[i][1] == gate_flops[j][1]
-    }
-    if not all(
-        _inputs_only(gold, gold_flops[i][3], keeps_state) and _inputs_only(gate, gate_flops[j][3], keeps_state)
-        for i, (j, _) in shared.items()
-    ):
-        return None
-    if any(i not in shared and any(k != ("plain",) for k in gold_flops[i][1]) for i in range(len(gold_flops))):
-        return None  # an unshared reset flop of the gold, left free, would have every defined value in turn (I20)
-    taken = {j for j, _ in shared.values()}
+    nets = (_nets(gold), _nets(gate))
+    ports = (set(gold["ports"]), set(gate["ports"]))
+    # Rule I26: the bits that a common name holds at the same position are partners.
+    pairs: dict[tuple[int, int], list[tuple[str, int]]] = {}
+    for name in sorted(set(nets[0]) & set(nets[1])):
+        if len(nets[0][name]) == len(nets[1][name]):
+            for pos, (g, t) in enumerate(zip(nets[0][name], nets[1][name], strict=True)):
+                if g in state[0] and t in state[1]:
+                    pairs.setdefault((g, t), []).append((name, pos))
+    for side in (0, 1):
+        partner: dict[int, int] = {}
+        if any(partner.setdefault(pair[side], pair[1 - side]) != pair[1 - side] for pair in pairs):
+            return None  # rule I28
+    shared: dict[tuple[int, int], list[tuple[str, int]]] = {}
+    for (g, t), places in pairs.items():
+        if state[0][g][0] != state[1][t][0]:
+            continue  # another kind: not shared, both bits are alone
+        if state[0][g][0] != ("plain",) and not (
+            _inputs_only(gold, state[0][g][1], keeps_state) and _inputs_only(gate, state[1][t][1], keeps_state)
+        ):
+            return None  # a reset that comes from a flop can rule out a defined value
+        shared[g, t] = places
+    alone = tuple({b for b in state[s] if b not in {pair[s] for pair in shared}} for s in (0, 1))
+    if any(state[0][b][0] != ("plain",) for b in alone[0]):
+        return None  # a reset of the gold with no partner, left free, would have every defined value in turn (I20)
+    new_names: dict[tuple[int, str], str] = {}
     before: dict[str, list[str]] = {"gold": [], "gate": []}
     after: list[str] = []
+
+    def part(side: int, name: str, low: int, high: int) -> str:
+        """Rename the net once; return the name of its bits `low` to `high` that `sat` is given."""
+        label = ("gold", "gate")[side]
+        if (side, name) not in new_names:
+            new = f"hv_first_{label}{len(new_names)}"
+            if name in ports[side]:
+                after.append(f"rename {label}.{name} {new}")
+                new_names[side, name] = new
+            else:
+                before[label].append(f"rename {name} {new}")
+                new_names[side, name] = f"{label}.{new}"
+        full = new_names[side, name]
+        if low == 0 and high == len(nets[side][name]) - 1:
+            return full
+        return f"{full}[{high}:{low}]" if high > low else f"{full}[{low}]"
+
     options: list[str] = []
-    ports = {"gold": set(gold["ports"]), "gate": set(gate["ports"])}
-
-    def tell(side: str, names: list[str], new: str) -> str:
-        """Rename the flop to `new` and return the name that `sat` is given."""
-        name = next((n for n in names if n not in ports[side]), names[0])
-        if name in ports[side]:
-            after.append(f"rename {side}.{name} {new}")
-            return new
-        before[side].append(f"rename {name} {new}")
-        return f"{side}.{new}"
-
-    for i, (_, kinds, names, _) in enumerate(gold_flops):
-        if i in shared:
-            j, name = shared[i]
-            a, b = tell("gold", [name], f"hv_first_gold{i}"), tell("gate", [name], f"hv_first_gate{j}")
-            options.append(f"-set-def-at 1 {a} -set-def-at 1 {b} -set-at 1 {a} {b}")
-        elif all(k == ("plain",) for k in kinds):
-            options.append(f"-set-all-undef-at 1 {tell('gold', names, f'hv_first_gold{i}')}")
-    for j, (_, kinds, names, _) in enumerate(gate_flops):
-        if j not in taken and all(k == ("plain",) for k in kinds):
-            options.append(f"-set-all-undef-at 1 {tell('gate', names, f'hv_first_gate{j}')}")
+    # One constraint on each shared pair, through one name that holds it at one position (a port last).
+    chosen = [min(places, key=lambda p: (p[0] in ports[0] or p[0] in ports[1], p)) for places in shared.values()]
+    for name, low, high in _group(chosen):
+        a, b = part(0, name, low, high), part(1, name, low, high)
+        options.append(f"-set-def-at 1 {a} -set-def-at 1 {b} -set-at 1 {a} {b}")
+    # Rule I29: a plain bit with no partner starts undefined, through a net that holds it.
+    for side in (0, 1):
+        plain = {b for b in alone[side] if state[side][b][0] == ("plain",)}
+        where: dict[int, tuple[str, int]] = {}
+        for name in sorted(nets[side], key=lambda n: (n in ports[side], n)):
+            for pos, bit in enumerate(nets[side][name]):
+                if bit in plain:
+                    where.setdefault(bit, (name, pos))
+        if set(where) != plain:
+            return None  # a bit that no usable net holds is other state
+        for name, low, high in _group(list(where.values())):
+            options.append(f"-set-all-undef-at 1 {part(side, name, low, high)}")
     first = [x for s in ("gold", "gate") if before[s] for x in (f"cd {s}", *before[s], "cd ..")]
     return first, (["cd miter", *after, "cd .."] if after else []), " ".join(options)

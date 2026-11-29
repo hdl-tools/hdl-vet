@@ -1,0 +1,97 @@
+name: nightly
+
+# Slow checks that no push waits for: random sequences of operations, and the proofs on the large
+# generated design on three systems. The workflow reads the repository and nothing else. A failed
+# run holds the seed and the script that repeat the failure. Nobody gets an issue.
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # The same hdl-bag commit and the same uv as in ci.yml. Change all together.
+  HDL_BAG_REF: 0b88a6bae969abccaa31069549e0c4166e663b00
+  UV_VERSION: "0.9.26"
+
+jobs:
+  # Many seeds of tests/ops/test_fuzz.py. The seeds start at the number of the run, so each night
+  # tries other seeds. To repeat a failed night, set HDL_VET_FUZZ_SEED to the number of that run.
+  fuzz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          repository: hdl-tools/hdl-bag
+          ref: ${{ env.HDL_BAG_REF }}
+          path: .hdl-bag
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: "3.13"
+      - name: Install
+        run: |
+          uv venv
+          uv pip install -e ".[equiv]" "pytest>=8" ./.hdl-bag
+      - name: Make the folder for the failed scripts
+        run: mkdir -p "$HDL_VET_FUZZ_OUT"
+        env:
+          HDL_VET_FUZZ_OUT: ${{ runner.temp }}/fuzz-out
+      - name: Fuzz (corpus and Yosys required)
+        env:
+          HDL_VET_REQUIRE_CORPUS: "1"
+          HDL_VET_REQUIRE_EQUIV: "1"
+          HDL_BAG_REPO: ${{ github.workspace }}/.hdl-bag
+          HDL_VET_FUZZ_RUNS: "200"
+          HDL_VET_FUZZ_SEED: ${{ github.run_number }}
+          HDL_VET_FUZZ_OUT: ${{ runner.temp }}/fuzz-out
+        run: uv run --no-sync pytest -q tests/ops/test_fuzz.py
+      - name: Keep the scripts of the failed seeds
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fuzz-failures-${{ github.run_number }}
+          path: ${{ runner.temp }}/fuzz-out
+          if-no-files-found: ignore
+
+  # The proofs on the large generated design. In ci.yml they run on Linux only.
+  bigproof:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          repository: hdl-tools/hdl-bag
+          ref: ${{ env.HDL_BAG_REF }}
+          path: .hdl-bag
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: "3.13"
+      - name: Install
+        shell: bash
+        run: |
+          uv venv
+          uv pip install -e ".[equiv]" "pytest>=8" ./.hdl-bag
+      - name: Test (corpus and Yosys required)
+        shell: bash
+        env:
+          HDL_VET_REQUIRE_CORPUS: "1"
+          HDL_VET_REQUIRE_EQUIV: "1"
+          HDL_BAG_REPO: ${{ github.workspace }}/.hdl-bag
+        run: uv run --no-sync pytest -q -m "bigproof"
