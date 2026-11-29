@@ -128,10 +128,10 @@ Items that say so were not checked by a test.
   \begin{itemize}
   \item a parameter of the input design that is removed and added again, because
     \apiname{Instance.set_param} registers the same expectation
-    % pinned: open
+    % pinned: tests/ops/test_cancelled.py::test_a_parameter_that_is_removed_and_added_again_fails_the_sign_off
   \item a port of the input design that is removed and added again with another width,
     type or direction
-    % pinned: open
+    % pinned: tests/ops/test_cancelled.py::test_a_port_that_comes_back_in_another_form_fails_the_sign_off
   \end{itemize}
   \apiname{Vet.punch_port} undone with \apiname{Module.remove_port} in each module of the
   path cancels too. Remove the port from the bottom module up. For an output that

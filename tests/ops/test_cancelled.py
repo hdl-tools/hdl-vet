@@ -53,6 +53,9 @@ C9  `vet apply` counts the three: "N applied, M skipped", and ", K cancelled" be
 
 STATED LIMITS
 
+- Two things that are removed and added again still fail the sign-off (#106). A parameter of the
+  input design: the removal expects a change at each instance, and none is seen. A port of the
+  input design that comes back with another width, type or direction: the change is not expected.
 - A pair that more calls on the same thing follow is "cancelled" with no look at the design:
   the design between the calls is not kept. `replace_module` there, back with another
   parameter value, and there again shows the first two as "cancelled".
@@ -364,3 +367,30 @@ def test_the_summary_of_a_run_with_no_pair_reads_as_before(filelist, tmp_path, c
     out = run_script(filelist, tmp_path, capsys, "")
     assert "1 applied, 0 skipped" in out, out
     assert "cancelled" not in out
+
+
+# --- what still fails the sign-off (stated limits of the manual, #106) ------------------------------
+
+
+def test_a_parameter_that_is_removed_and_added_again_fails_the_sign_off(vet):
+    """Stated limit: the removal expects a change at each instance, and the design has none in the end."""
+    leaf = vet.module("leaf", instances=2)
+    leaf.remove_param("K")
+    leaf.add_param("K", 0)
+    result = vet.finish()
+    assert not result.ok
+    assert "expected change not seen: param-changed path=top.u0 name=K" in result.report(), result.report()
+
+
+@pytest.mark.parametrize(
+    "form", [{"width": 2}, {"type": "bit"}, {"direction": "output"}], ids=lambda form: next(iter(form))
+)
+def test_a_port_that_comes_back_in_another_form_fails_the_sign_off(vet, form):
+    """Stated limit: the port of the input design has another width, type or direction in the end."""
+    leaf = vet.module("leaf", instances=2)
+    leaf.remove_port("spare")
+    leaf.add_port("spare", form.pop("direction", "input"), **form)
+    result = vet.finish()
+    assert not result.ok
+    kind = "port-type-changed" if "type" in form else "port-changed"
+    assert f"unexpected change: {kind} top.u0 spare" in result.report(), result.report()
