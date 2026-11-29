@@ -21,6 +21,20 @@ T6  After `replace_module`, `punch_port` through that instance is refused (#149)
     tests/ops/test_replaced_path.py.
 T7  A name that text disabled by a conditional directive only reads is refused as a new name,
     as a name that it declares is: every identifier of the disabled text counts.
+
+The third batch (2026-11-29):
+
+T8   An argument whose iteration raises gives that Python error, and no `VetError`: the scripts
+     of `Vet.finish`.
+T9   `Vet.restore` raises `SessionError`, which is no `VetError`, for a file that is not there
+     and for a path that cannot be read as a file (a folder).
+T10  `Vet.propagate_param` takes a path through an instance with an escaped name in the spelling
+     of the design, a backslash before the name and a blank after it. The spelling without them
+     is refused, and nothing is edited.
+T11  `Vet.expect` and `Vet.permit` take that spelling too, and the expectation is met. They do
+     not refuse the other spelling: a path is a pattern for them. Such an expectation matches
+     nothing, and the sign-off says that it did not see the change. The chapter said until now
+     that all four calls refuse it.
 """
 
 from __future__ import annotations
@@ -31,7 +45,7 @@ import pytest
 
 from hdl_vet import equiv
 from hdl_vet.ops import Vet, VetError
-from hdl_vet.session import Session
+from hdl_vet.session import Session, SessionError
 
 LEAF = (
     "module {name} #(parameter int N = 1, parameter type T = logic) (input logic a, output logic y);\n"
@@ -132,3 +146,73 @@ def test_a_name_of_disabled_text_is_refused_as_a_new_name(tmp_path, name):
     assert message.startswith("add_wire top: "), message
     assert name in message and "disabled by" in message, message
     assert list(vet.log) == []
+
+
+# --- the third batch (#106): T8 to T11 ---------------------------------------------------------------
+
+
+class Loop:
+    def __iter__(self):
+        raise RuntimeError("iteration raises")
+
+
+def test_an_argument_whose_iteration_raises_gives_that_error(vet):
+    with pytest.raises(RuntimeError, match="iteration raises") as caught:
+        vet.finish(Loop())
+    assert not isinstance(caught.value, VetError)
+
+
+@pytest.mark.parametrize("name", ["none.hdlvet", "folder"])
+def test_restore_of_a_file_that_is_not_there_is_a_session_error(tmp_path, name):
+    (tmp_path / "folder").mkdir()
+    with pytest.raises(SessionError, match=name) as caught:
+        Vet.restore(tmp_path / name)
+    assert not isinstance(caught.value, VetError)
+
+
+ESC_LEAF = "module leaf #(parameter int N = 1) (input logic d, output logic q);\n  assign q = d;\nendmodule\n"
+ESC_MID = "module mid (input logic d, output logic q);\n  leaf \\u/esc (.d(d), .q(q));\nendmodule\n"
+ESC_TOP = "module top (input logic d, output logic q);\n  mid u_mid (.d(d), .q(q));\nendmodule\n"
+AS_PRINTED = "top.u_mid.\\u/esc "
+BARE = "top.u_mid.u/esc"
+
+
+@pytest.fixture
+def escaped(tmp_path: Path) -> Vet:
+    root = tmp_path / "escaped"
+    (root / "rtl").mkdir(parents=True)
+    files = {"leaf.sv": ESC_LEAF, "mid.sv": ESC_MID, "top.sv": ESC_TOP}
+    for name, text in files.items():
+        (root / "rtl" / name).write_bytes(text.encode())
+    (root / "design.f").write_bytes("".join(f"rtl/{name}\n" for name in files).encode())
+    return Vet(Session(root / "design.f", top="top"))
+
+
+def test_propagate_param_takes_an_escaped_name_as_the_design_prints_it(escaped):
+    escaped.propagate_param("N", AS_PRINTED)
+    result = escaped.finish()
+    assert result.ok, result.report()
+    assert ("param-changed", "top.u_mid") in {(c.kind, c.path) for c in result.changes}
+
+
+def test_propagate_param_refuses_the_spelling_without_the_backslash(escaped):
+    with pytest.raises(VetError) as caught:
+        escaped.propagate_param("N", BARE)
+    assert str(caught.value).startswith("propagate_param"), caught.value
+    assert list(escaped.log) == []
+
+
+@pytest.mark.parametrize("call", ["expect", "permit"])
+def test_an_expectation_takes_an_escaped_name_as_the_design_prints_it(escaped, call):
+    escaped.punch_port("dft_en", "input", AS_PRINTED)
+    getattr(escaped, call)("port-added", AS_PRINTED, "dft_en")
+    result = escaped.finish()
+    assert result.ok, result.report()
+
+
+def test_an_expectation_in_the_other_spelling_is_taken_and_matches_nothing(escaped):
+    escaped.punch_port("dft_en", "input", AS_PRINTED)
+    escaped.expect("port-added", BARE, "dft_en")
+    result = escaped.finish()
+    assert not result.ok
+    assert "expected change not seen: port-added" in result.report(), result.report()

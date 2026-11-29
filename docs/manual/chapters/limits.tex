@@ -77,7 +77,8 @@ Items that say so were not checked by a test.
   \item A comment can be a directive for another tool, such as \code{// synopsys
     translate_off} or \code{// synopsys full_case}. hdl-vet reads it as a comment. A splice
     that adds or removes one needs nothing, and no comparison sees it.
-    % pinned: open
+    % pinned: tests/ops/test_stated_limits_splice.py::test_a_directive_comment_of_another_tool_is_a_comment,
+    %   tests/ops/test_stated_limits_splice.py::test_the_removal_of_such_a_comment_needs_nothing_either
   \item \code{`__LINE__} changes when a line is added above it. The header line that hdl-vet
     writes into a changed file adds one.
     % pinned: open
@@ -667,9 +668,16 @@ or with a raw splice.
   that goes through such an instance works when you write it as the design prints it, for
   example \code{top.\m/esc .\l/esc }. Each escaped name has a backslash before it and a
   blank after it. \apiname{Vet.punch_port}, \apiname{Vet.propagate_param},
-  \apiname{Vet.expect} and \apiname{Vet.permit} take this spelling. The spelling without
-  the backslash and the blank is refused with an error, and nothing is edited.
-  % pinned: open
+  \apiname{Vet.expect} and \apiname{Vet.permit} take this spelling.
+  \apiname{Vet.punch_port} and \apiname{Vet.propagate_param} refuse the spelling without
+  the backslash and the blank, and \apiname{Vet.expect} and \apiname{Vet.permit} take it
+  as a pattern that matches nothing.
+  % pinned: tests/ops/test_hier.py::test_punch_port_through_an_escaped_instance_name,
+  %   tests/ops/test_hier.py::test_a_path_through_an_unknown_instance_still_says_so,
+  %   tests/ops/test_stated_limits_calls.py::test_propagate_param_takes_an_escaped_name_as_the_design_prints_it,
+  %   tests/ops/test_stated_limits_calls.py::test_propagate_param_refuses_the_spelling_without_the_backslash,
+  %   tests/ops/test_stated_limits_calls.py::test_an_expectation_takes_an_escaped_name_as_the_design_prints_it,
+  %   tests/ops/test_stated_limits_calls.py::test_an_expectation_in_the_other_spelling_is_taken_and_matches_nothing
 \item \textbf{What a call does not parse.} Every operation refuses an argument of a wrong
   type with a \code{VetError} where you call it (chapter~\ref{ch:operations}). Six things
   stay open:
@@ -684,7 +692,8 @@ or with a raw splice.
     % pinned: open
   \item An argument whose \code{repr}, \code{str} or iteration raises gives that Python
     error and no \code{VetError}.
-    % pinned: open
+    % pinned: tests/ops/test_stated_limits_calls.py::test_an_argument_whose_repr_raises_gives_that_error,
+    %   tests/ops/test_stated_limits_calls.py::test_an_argument_whose_iteration_raises_gives_that_error
   \item A type that is a text is not parsed, and neither is a width in brackets. A text such as
     \code{logic x1; logic} is caught only at the sign-off.
     % pinned: tests/ops/test_stated_limits_calls.py::test_a_type_text_is_caught_only_at_the_sign_off,
@@ -700,7 +709,7 @@ or with a raw splice.
     % pinned: tests/ops/test_stated_limits_calls.py::test_a_kind_that_is_spelled_wrong_is_taken
   \item \apiname{Vet.restore} raises \code{SessionError}, not \code{VetError}, for a file
     that is not there or cannot be read.
-    % pinned: open
+    % pinned: tests/ops/test_stated_limits_calls.py::test_restore_of_a_file_that_is_not_there_is_a_session_error
   \end{itemize}
 \item \textbf{Time.} An operation that reads a list that an earlier operation edited
   loads the whole design again. On a large design, a script with many such operations takes
