@@ -25,24 +25,36 @@ value. This is decided from the netlists that `prepared.json` holds (no Yosys, n
   shared bit starts with one shared, defined value. The net of a shared bit depends on nothing but the states of
   its own cell and on the inputs, which are defined, so the constraint on it does not rule out a value of another
   flop.
-- A plain bit with no partner starts undefined (`-set-all-undef-at`), through a public net of its own side that
-  holds it (rule I29); a plain bit that no usable net holds is other state. A bit with an asynchronous reset to a
-  constant and no partner is not constrained when it is in the gate: its net is forced by the reset while it is
-  active, so an undefined constraint would rule out the inputs that have the reset active. It is left free, so it
-  may start with any value, defined or undefined, and nothing is said about it, so that cannot rule out a value of
-  another flop. The same bit in the gold is other state (rule I20, the fallback): free in the gold, it would have
-  every defined value in turn, and a gate that only renames it would be "refuted".
+- A plain bit with no partner is told through a public net of its own side that holds it (rule I29); a plain bit
+  that no usable net holds is other state. In the gate it starts with a defined value, any value (`-set-def-at`,
+  rule I30): 0 and 1 are both looked at, and an undefined value, which hardware cannot give and which the solver
+  treats as a value of its own, never stands for it. So `(c === 1'b0)`, a `casez`, `(a ^ a) | d` and `a | ~a` of
+  such a flop are answered as hardware does. The constraint is on that bit only; the visible net of a plain flop
+  is its own state in the first step (the clock sample starts as no edge), so it rules out no value of another
+  flop or of an input (measured: with the bit defined, a model exists for each input at 0 and at 1, and for the
+  bit at 0 and at 1). In the gold it starts undefined (`-set-all-undef-at`, rule I34), and the gate may have any
+  value where that undefined value reaches an output as an undefined value. Where the gold reads the bit with
+  `===` or `!==`, the undefined start gives a defined value at the output, and the gate is held to it. A limit
+  that follows: a flop that is renamed between the two sides and read with `===` on both is a right pair that is
+  "refuted" (the flop of the gold has no partner and starts undefined, so `(b === 1'b0)` is a defined 0 there; the
+  flop of the gate is defined, and the solver finds the value for which the gate gives 1). It was "proved" before
+  rule I30; test_equiv_first_defined.py pins it. A bit with an asynchronous reset to a constant and no partner is
+  not constrained when it is in the gate: its net is forced by the reset while it is active, so a constraint on
+  the net would rule out the inputs that have the reset active. It is left free, so it may start with any value,
+  defined or undefined, and nothing is said about it, so that cannot rule out a value of another flop. The same
+  bit in the gold is other state (rule I20, the fallback): free in the gold, it would have every defined value in
+  turn, and a gate that only renames it would be "refuted".
 - Fallback (rules I17 and I28, `constraints` returns None): when either side has any other state (a load of a net,
   a state cell of another kind or with other outputs, a plain bit that no usable net holds, a reset bit of the
   gold with no partner, a shared reset that does not come from the inputs alone), or when a bit of one side has
   two different partners (I28), or when a net of the design has a name that starts with `hv_first_` (the names
   given here; there is no constraint on a net that the design named), nothing is constrained for the pair. The
-  first step runs as rule I1 had it: `-set-init-undef`, every flop undefined, nothing shared. The limit: in a
-  fallback pair a gate that adds a flop of its own to an output that the gold takes from a flop is a wrong
-  "proved".
-- Two holes of the undefined value itself, in both modes, are stated limits (issue #164, the end of
-  test_equiv_first_shared_review.py): a gold that cancels an undefined flop with `a ^ a`, and `===` on an
-  undefined flop. Both are a wrong "proved".
+  first step runs as rule I1 had it: `-set-init-undef`, every flop undefined (also those of the gate, so `===` and
+  a value that cancels have the old answers there), nothing shared. The limit: in a fallback pair a gate that adds
+  a flop of its own to an output that the gold takes from a flop is a wrong "proved".
+- Two shapes of issue #164 come from the gold and stay stated limits, each a wrong "proved"
+  (test_equiv_first_shared_review.py, test_equiv_first_groups_review.py): a gold that cancels an undefined flop
+  with `a ^ a`, and a flop of the gold with no partner of its kind. They hold in both modes.
 - Each state bit is told to `sat` once (a second constraint on the same bits replaces the first, silently,
   measured): a shared pair through one name and position, a bit with no partner through one net. Bits that are
   next to each other in a net are one constraint on a range, `NET[7:4]` (a bit select and a range were measured to
@@ -239,6 +251,7 @@ def constraints(
         if set(where) != plain:
             return None  # a bit that no usable net holds is other state
         for name, low, high in _group(list(where.values())):
-            options.append(f"-set-all-undef-at 1 {part(side, name, low, high)}")
+            # The gate: any defined value (rule I30). The gold: undefined, the gate may have any value (rule I34).
+            options.append(f"{('-set-all-undef-at', '-set-def-at')[side]} 1 {part(side, name, low, high)}")
     first = [x for s in ("gold", "gate") if before[s] for x in (f"cd {s}", *before[s], "cd ..")]
     return first, (["cd miter", *after, "cd .."] if after else []), " ".join(options)

@@ -132,7 +132,7 @@ def test_a_written_memory_with_an_initial_block_is_an_error(tmp_path):
 
 
 @needs_yosys
-def test_a_word_that_cancels_is_refuted_although_it_is_right(tmp_path):
+def test_a_word_that_cancels_is_proved(tmp_path):
+    """This was a stated limit, a wrong "refuted", until rule I30 (test_equiv_first_defined.py)."""
     result = answer(tmp_path, constant("0"), module(BODY.format(init="", read="mem[0] ^ mem[0]")))
-    assert result.status == "refuted", result
-    assert "first state" in result.detail, result
+    assert result.status == "proved", result

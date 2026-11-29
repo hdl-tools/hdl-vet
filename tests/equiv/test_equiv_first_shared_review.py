@@ -254,8 +254,8 @@ def test_a_gold_that_cancels_an_undefined_flop_lets_the_gate_free(tmp_path):
 
 
 @needs_yosys
-def test_a_case_equality_on_an_undefined_flop_is_defined_for_the_solver(tmp_path):
-    """Stated limit, a wrong "proved": `c` can start at 0, and the gate gives 1 then."""
+def test_a_case_equality_on_a_flop_of_the_gate_is_refuted(tmp_path):
+    """This was a stated limit, a wrong "proved", until rule I30: `c` can start at 0, and the gate gives 1 then."""
     gold = short("  assign o = 1'b0;\n  assign q = 1'b0;\n")
     gate = short(HOLDS + "  assign o = (c === 1'b0);\n  assign q = 1'b0;\n")
-    assert answer_short(tmp_path, gold, gate).status == "proved"
+    refuted_in_the_first_state(answer_short(tmp_path, gold, gate))

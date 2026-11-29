@@ -160,13 +160,12 @@ def test_a_gate_that_differs_from_the_second_step_on_is_refuted(tmp_path, flop):
 
 
 @needs_yosys
-def test_a_mux_of_gates_with_equal_arms_is_refuted_although_it_is_right(tmp_path):
-    """Stated limit."""
+def test_a_mux_of_gates_with_equal_arms_is_proved(tmp_path):
+    """This was a stated limit, a wrong "refuted", until rule I30 (test_equiv_first_defined.py)."""
     gold = f"module m ({PORTS});\n  assign q = d;\nendmodule\n"
     gate = (
         f"module m ({PORTS});\n  logic s;\n  always_ff @(posedge clk) s <= e;\n"
         "  assign q = (s & d) | (~s & d);\nendmodule\n"
     )
     result = run(tmp_path, (gold,), (gate,), "m")
-    assert result.status == "refuted", result
-    assert "first state" in result.detail, result
+    assert result.status == "proved", result
