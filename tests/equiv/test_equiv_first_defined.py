@@ -178,6 +178,14 @@ def test_in_a_fallback_pair_the_old_answers_hold(tmp_path):
     refuted_in_the_first_state(answer(tmp_path, gold, gate))
 
 
+@needs_yosys
+def test_in_a_fallback_pair_a_case_equality_hides_the_flop(tmp_path):
+    """Stated limit, a wrong "proved": in the fallback the flop of the gate starts undefined, and `x === 0` is 0."""
+    gold = module(SHARED + LOAD + "  assign q = g ^ k;\n  assign o = 1'b0;\n")
+    gate = module(SHARED + LOAD + OWN + "  assign q = g ^ k;\n  assign o = (a === 1'b0);\n")
+    assert answer(tmp_path, gold, gate).status == "proved"
+
+
 # --- the stated limit of a renamed flop that is read with === ---------------------------------------
 
 
