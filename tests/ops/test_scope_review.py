@@ -642,3 +642,29 @@ def test_a_reference_in_a_port_connection_is_refused(vet, design, text):
     assert "'blk_a'" in str(e.value)
     assert "top.u_b.m" in str(e.value)
     assert design.changed(vet) == set()
+
+
+# --- the stated limits of R6 and of the scope name (#106) ------------------------------------------
+
+
+def test_a_scope_takes_the_name_of_a_module_and_no_instance_path(vet):
+    with pytest.raises(VetError, match="no module 'top.u_a'"):
+        with vet.scope("top.u_a"):
+            pass
+
+
+def test_a_reference_in_a_property_that_nothing_uses_is_not_seen(vet, design):
+    """Stated limit of R6: the compiler does not elaborate it, so the check has nothing to read."""
+    with vet.scope("blk_a"):
+        into_blk_a(design, vet, b"  property unused_p;\n    top.u_b.m;\n  endproperty\n")
+    assert design.changed(vet) == {"blk_a"}
+
+
+def test_the_message_names_one_reference_when_a_block_adds_two(vet, design):
+    """Stated limit of R6."""
+    text = b"  logic peek, poke;\n  assign peek = top.u_b.m;\n  assign poke = top.u_b.u_s.r;\n"
+    with pytest.raises(VetError, match="outside the scope") as e:
+        with vet.scope("blk_a"):
+            into_blk_a(design, vet, text)
+    message = str(e.value)
+    assert ("top.u_b.m" in message) != ("top.u_b.u_s.r" in message), message
