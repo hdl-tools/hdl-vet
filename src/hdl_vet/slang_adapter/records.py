@@ -162,6 +162,7 @@ class ModuleInfo:
     ports_directive: str | None = None  # a conditional directive inside the port list
     params_directive: str | None = None  # ... inside the parameter port list
     disabled_names: dict[str, str] = field(default_factory=dict)  # identifier in directive-disabled text -> directive
+    disabled_macro: str | None = None  # the directive of the first disabled text that holds a macro usage or an include
     generate_decls: frozenset[str] = frozenset()  # nets and variables declared inside generate constructs
     generate_assigned: frozenset[str] = frozenset()  # base names assigned inside generate constructs
 

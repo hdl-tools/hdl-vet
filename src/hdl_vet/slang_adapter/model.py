@@ -153,6 +153,37 @@ def _disabled_names(syn: Any) -> dict[str, str]:
     return out
 
 
+_NOT_MACRO = {"`" + k for k in ("ifdef", "ifndef", "elsif", "else", "endif", "define", "undef")}
+
+
+def _disabled_macro(syn: Any) -> str | None:
+    """The directive of the first disabled text of `syn` that holds a macro usage or an `include`, or None.
+
+    Such a token starts with a backtick and is no other directive keyword: the text it expands to is not read.
+    """
+    out: list[str] = []
+    first = True
+
+    def scan(n: Any) -> None:
+        nonlocal first
+        if out or not isinstance(n, pyslang.parsing.Token):
+            return
+        if first:  # the trivia of the first token lies before the module
+            first = False
+            return
+        for t in n.trivia:
+            node: Any = t.syntax() if t.kind == pyslang.parsing.TriviaKind.Directive else None
+            for tok in getattr(node, "disabledTokens", None) or ():
+                if tok.kind == pyslang.parsing.TokenKind.Directive and tok.rawText not in _NOT_MACRO:
+                    kind = _DIRECTIVES.get(str(node.kind).rsplit(".", 1)[-1], "a conditional directive")
+                    expr = getattr(node, "expr", None)
+                    out.append(kind if expr is None else f"{kind} {str(expr).strip()}")
+                    return
+
+    syn.visit(scan)
+    return out[0] if out else None
+
+
 def _generate_names(syn: Any) -> tuple[frozenset[str], frozenset[str]]:
     """Names declared, and base names assigned, inside the generate constructs of a module."""
     sk = pyslang.syntax.SyntaxKind
@@ -413,6 +444,7 @@ class _ModelOps(_DesignHost):
             disabled_names={} if plain else _disabled_names(syn),
             generate_decls=gen_decls,
             generate_assigned=gen_assigned,
+            disabled_macro=None if plain else _disabled_macro(syn),
         )
 
     def _body_indent(self, syn: Any) -> str:

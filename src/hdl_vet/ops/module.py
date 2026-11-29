@@ -125,6 +125,8 @@ class Module:
         paths = self._confirm_instances("add_port")
         decl = f"{direction:<6} {type}{_range(width)} {name}"
         info = v._info(mod, [("ports", mod)])
+        v._refuse_conditional("add_port", mod, str(width or ""))
+        v._refuse_conditional("add_port", mod, type, True)
         v._commit(v._plan_add_port(mod, name, decl, info, paths, _judged_width(width)))
 
     def add_param(self, name: str, default: object, type: str = "int") -> None:
@@ -136,6 +138,8 @@ class Module:
             raise VetError(f"add_param {mod}: {name!r} is not a simple identifier (or is a SystemVerilog keyword)")
         paths = self._confirm_instances("add_param")
         info = v._info(mod, [("params", mod)])
+        v._refuse_conditional("add_param", mod, str(default))
+        v._refuse_conditional("add_param", mod, type, True)
         v._commit(v._plan_add_param(mod, name, type, default, info, paths))
 
     def add_wire(self, name: str, width: int | str | None = None, type: str = "logic") -> None:
@@ -148,6 +152,8 @@ class Module:
             raise VetError(f"add_wire {mod}: {name!r} is not a simple identifier (or is a SystemVerilog keyword)")
         type_text = f"{type}{_range(width)}"
         info = v._info(mod)
+        v._refuse_conditional("add_wire", mod, str(width or ""))
+        v._refuse_conditional("add_wire", mod, type, True)
         # Inside a group a `remove_wire` of this name is queued but not loaded, so `info`
         # still shows the declaration. Skipping on it signed off on a design without the
         # wire, and left the name undeclared for the next operation. The registered check of
@@ -287,6 +293,7 @@ class Module:
             if module is not None and inst.module != module:
                 raise DriftError(f"{op} {target}: the instance instantiates {inst.module!r}, not {module!r}")
             Instance(v, mod, name)._refuse_macro(op, inst)
+            v._refuse_disabled(op, mod, info, name)
             sharing = [i.name for i in info.instances if i.path == inst.path and i.stmt_start == inst.stmt_start]
             if len(sharing) > 1:
                 raise VetError(

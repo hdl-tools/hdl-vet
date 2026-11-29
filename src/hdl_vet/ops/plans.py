@@ -114,11 +114,25 @@ class _PlanOps(_VetHost):
 
     def _refuse_disabled(self, op: str, mod: str, info: ModuleInfo, name: str) -> None:
         """Refuse a name that conditional directives hide from this configuration but not from another."""
+        if info.disabled_macro is not None:
+            raise VetError(
+                f"{op} {mod}: a macro is used in text disabled by {info.disabled_macro}; the names it makes cannot "
+                f"be listed, so {name!r} may clash in another configuration. Edit it by hand or with a raw splice."
+            )
         directive = info.disabled_names.get(name)
         if directive is not None:
             raise VetError(
                 f"{op} {mod}: {name!r} appears in text disabled by {directive}; in another configuration "
                 f"the module would no longer compile. Edit it by hand or with a raw splice."
+            )
+
+    def _refuse_conditional(self, op: str, mod: str, text: str, as_type: bool = False) -> None:
+        """Refuse an expression that reads a name which `mod` declares inside a conditional directive."""
+        found = self.session.loaded.conditional_declarations(mod, text, as_type)
+        for name, directive in found.items():
+            raise VetError(
+                f"{op} {mod}: {name!r} is declared inside {directive}, so another configuration may not have it; "
+                f"the text written here lies outside that directive. Use a raw splice."
             )
 
     def _refresh_all_dirty(self) -> None:
@@ -295,6 +309,7 @@ class _PlanOps(_VetHost):
 
     def _plan_assign(self, mod: str, info: ModuleInfo, target: str, expr: object, planned_port: bool = False) -> _Plan:
         """`planned_port`: `target` is an output port this operation adds, so it is undriven."""
+        self._refuse_conditional("add_assign", mod, str(expr))
         if not planned_port:
             ports = {p.name: p for p in info.ports}
             names = set(ports) | {d.name for d in info.decls}

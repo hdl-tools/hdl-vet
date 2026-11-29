@@ -114,6 +114,7 @@ def _run(module: Module, net: str, value: str, enable: str, keep: str | None, wa
     fail = _failer(_OP, mod)
     info, port, decls, keep_name = _site(module, _OP, net, enable, keep, fail)
     ports = {p.name: p for p in info.ports}
+    v._refuse_conditional(_OP, mod, value)
     _refuse_other_pattern(module, net, ("insert_cell_on_net",), fail)
 
     # A second run: the net is driven by the assign that this operation writes.
