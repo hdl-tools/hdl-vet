@@ -21,53 +21,73 @@ Items that say so were not checked by a test.
   \apiname{Instance.connect}. Three always do: \apiname{Module.replace_expr},
   \apiname{Instance.set_param} and \apiname{Instance.replace_module}. These limits hold for
   them and for a raw splice:
+  % pinned: open
   \begin{itemize}
   \item A module with a raw splice is judged as a whole. A structural operation in the same
     module that changes the behaviour, such as another connection of a pin, makes the
     module \emph{not equivalent} too.
+    % pinned: open
   \item The check proves that the module is equal. It cannot prove that an intended change
     of function is right. Such a splice needs a waiver that names the check that covers it,
     for example a testbench.
+    % pinned: open
   \item A splice outside the modules is never compared. Its waiver is a statement of
     yours. A change in a package, in a macro or in a header can change a module that no
     splice touched. Nothing compares such a module.
+    % pinned: tests/ops/test_raw_splice.py::test_a_waived_splice_outside_the_modules_is_not_compared
   \item A splice that changes only blanks and comments leaves no mark. hdl-vet decides this
     from the syntax tree and from the tokens. A file that does not parse on its own, for
     example because of an unknown macro, is never judged as blanks and comments.
+    % pinned: open
   \item The limits of the engine hold (section~\ref{sec:equiv}). For example, a module
     with registers on more than one clock gives \code{error}.
+    % pinned: open
   \item A module that is read from outside, by a hierarchical name, is \code{error}
     (section~\ref{sec:equiv}). A waiver is the way on. Finding the names costs one walk
     over the design for the check, on each side.
+    % pinned: open
   \item A \code{bind} that is written outside a module and puts an instance into it makes
     the record \code{error}. A \code{bind} at file level makes it \code{error} too. hdl-vet
     reads what the compiler resolved, not how the target is written.
+    % pinned: tests/ops/test_stated_limits_splice.py::test_a_bind_at_file_level_makes_the_record_an_error,
+    %   tests/ops/test_raw_splice_review.py::test_a_module_with_a_bind_from_another_module_is_never_proved,
+    %   tests/ops/test_raw_splice_review.py::test_a_bind_is_found_however_its_target_is_written
   \item An edit that changes a parameter value that an instance uses makes the record of
     the module \code{error}. The check has one value for both sides. A raw splice that
     changes a default does this, and so does \apiname{Instance.set_param} on the instance of a
     module that is compared.
+    % pinned: open
   \item A child with a waived raw splice under a parent that is marked itself: hdl-vet compares
     the parent with the child inside. The waived change of the child shows in the record of
     the parent. Give the splice of the parent a waiver too.
+    % pinned: open
   \item A module that holds an \code{interface class} makes every raw splice in it outside the
     modules. So does another construct whose opening keyword pairs with the closing keyword
     of a declaration at file level.
+    % pinned: open
   \item A \code{fork}, a covergroup, a property and a \code{specify} block are sorted
     correctly. A \code{specify} block or a covergroup does not stop the comparison. A
     harmless edit beside one is \code{proved}. A property with an assertion and a
     \code{fork} give \code{error}, because Yosys does not read them.
+    % pinned: tests/docs/test_limits_pinned.py::test_a_harmless_edit_beside_a_construct
   \item A module with a type parameter at another type than its default is \code{error}.
     On a large generated design, three of five leaf modules that were tried had one. A
     harmless raw splice there needs a waiver.
+    % pinned: tests/ops/test_override_levels_review.py::test_a_type_parameter_at_another_type_is_never_proved
   \item A comment can be a directive for another tool, such as \code{// synopsys
     translate_off} or \code{// synopsys full_case}. hdl-vet reads it as a comment. A splice
     that adds or removes one needs nothing, and no comparison sees it.
+    % pinned: open
   \item \code{`__LINE__} changes when a line is added above it. The header line that hdl-vet
     writes into a changed file adds one.
+    % pinned: open
   \item The comparison reads the sources as a synthesis tool does. It does not see a change
     in what only a simulation runs. A changed text of a \code{$display} is \code{proved}.
     A changed delay gives \code{error}. A changed value of an \code{initial} block is
     never \code{proved}.
+    % pinned: tests/docs/test_limits_pinned.py::test_a_changed_display_text_is_not_seen,
+    %   tests/docs/test_limits_pinned.py::test_a_changed_delay_is_an_error,
+    %   tests/docs/test_limits_pinned.py::test_a_changed_value_of_an_initial_block_is_never_proved
   \item The reader of Yosys defines \code{SYNTHESIS}. The load of hdl-vet does not. A run
     with \code{`ifdef SYNTHESIS} showed both: hdl-vet saw the \code{`else} branch, and
     Yosys the other one. A change in the \code{`else} branch was \code{proved}. A change in
@@ -76,12 +96,17 @@ Items that say so were not checked by a test.
     So the comparison does not see a change in a branch that is active only without
     \code{SYNTHESIS}. This bears on the limit ``One configuration'' below. hdl-vet loads one
     configuration, and Yosys reads another.
+    % pinned: tests/ops/test_stated_limits_splice.py::test_a_change_in_the_branch_without_synthesis_is_not_seen,
+    %   tests/ops/test_stated_limits_splice.py::test_the_same_change_in_the_branch_with_synthesis_is_refuted
   \item A file that cannot be read by itself, for example because it uses a macro of a
     header, is never blanks and comments only. A comment added there marks the module.
+    % pinned: open
   \item A proof costs time. A harmless splice in the top module of a large generated design
     takes about a minute.
+    % pinned: none (a design too large to run)
   \item The session used by itself in Python, without \code{Vet}, has no marks and no
     comparison.
+    % pinned: tests/ops/test_stated_limits.py::test_the_session_by_itself_compares_nothing
   \end{itemize}
 
   A declaration that \apiname{Module.add_wire} writes has no structural expectation.
@@ -93,15 +118,19 @@ Items that say so were not checked by a test.
   \code{irq_o} of \code{periph_wrap} has no driver, and the top module reads it. The
   sign-off accepts the run. Checked operations see this case (chapter~\ref{ch:operations},
   \file{remove\_timer.py}).
+  % pinned: open
 \item \textbf{Operations that cancel each other.} A port, a parameter, a connection, a
   declaration and an assignment each hold one check for a module and a name. The later
   operation replaces the check of the earlier one, so a pair that cancels leaves nothing
   behind in any order. These cases still fail the sign-off:
+  % pinned: open
   \begin{itemize}
   \item a parameter of the input design that is removed and added again, because
     \apiname{Instance.set_param} registers the same expectation
+    % pinned: open
   \item a port of the input design that is removed and added again with another width,
     type or direction
+    % pinned: open
   \end{itemize}
   \apiname{Vet.punch_port} undone with \apiname{Module.remove_port} in each module of the
   path cancels too. Remove the port from the bottom module up. For an output that
@@ -143,6 +172,7 @@ Items that say so were not checked by a test.
   elaborated design cannot give them. Reading the drive strength of a primitive raises in
   pyslang 12.1.0 and in 12.2.0, which is reported upstream, and the elaborated delay
   carries no value.
+  % pinned: open
 \item \textbf{A driver in a generate branch that is not taken.} The compiler counts an
   assignment inside a generate branch as a driver, also when the elaboration does not take
   that branch. The signal then has no driver in the design that is built, and the compiler
@@ -156,20 +186,24 @@ Items that say so were not checked by a test.
 
   One case stays open, one level further in. A signal declared inside a generate block is
   not counted, so a driver lost on such a signal is not reported.
+  % pinned: open
 \item \textbf{One configuration.} The sign-off sees the design with the defines of the
   file list. An operation refuses a list that holds a conditional compilation directive,
   because it cannot check another configuration.
+  % pinned: open
 \item \textbf{An expression that names a signal of one configuration.} The value of
   \apiname{Module.override_net} and the expression of \apiname{Module.add_assign} are
   written into text that no directive guards. Such an expression can name a signal that
   only the active branch of a conditional directive declares. The edited design then does
   not compile in the other configuration, and the sign-off accepts the run. hdl-vet does
   not check an expression against the directives.
+  % pinned: open
 \item \textbf{Notes about unused signals.} A note stays only while the final design still
   gives its diagnostic. Two signals of one name in one module, one at the level of the
   module and one in a generate block, give the same message. The note of the one that is
   gone then stays while the other is there. A signal that is removed, added again and made
   unused again leaves the note of each operation that made it unused. When the final design cannot be loaded, every note stays.
+  % pinned: open
 \end{itemize}
 
 \lstinputlisting[style=script]{examples/scripts/logic_change.py}
@@ -191,149 +225,200 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   equals the input module while the override is off. It says nothing about the module with
   the enable at 1. That state is the one the override exists for, and no check of hdl-vet
   looks at it. The value you write is your responsibility.
+  % pinned: tests/ops/test_override.py::test_the_proof_is_of_the_edited_module_only
 \item \textbf{One module.} The proof is of the edited module only. The check does not
   prove what a connection of the enable does. The sign-off follows the enable up to the top
   module and looks at the connections (section~\ref{sec:enable}). That is not a proof.
+  % pinned: open
 \item \textbf{The way of an enable goes by the connection.} A pin is off only when it
   connects a constant 0 or a new input port of the parent. An enable that goes through a
   gate, a register or a wire is \emph{not off}, although it can be 0 in fact. Give the
   operation a waiver. The sign-off then passes, and it shows the waiver.
+  % pinned: tests/ops/test_override_levels.py::test_another_connection_at_the_top_is_not_off
 \item \textbf{A module that only carries an enable.} Such a module has no comparison. The
   sign-off trusts its connections as section~\ref{sec:enable} reads them.
+  % pinned: open
 \item \textbf{The top.} The way of an enable ends at a new input port of the top module of
   the session. If that module is a wrapper inside a larger design, the way ends at its new
   port. hdl-vet does not look above it.
+  % pinned: tests/ops/test_override_levels.py::test_an_enable_of_the_top_module_has_no_way_to_go
 \item \textbf{Not checked.} Nobody tested an inout port or an interface port of a black
   box, a parent that \apiname{Vet.add_file} or \apiname{Instance.replace_module} made, and
   \code{defparam}.
+  % pinned: none (it states what no test shows)
 \item \textbf{The enable must be new.} The check ties the enable to 0 in the edited module
   only. So the enable must be a port that the run added, with \apiname{Module.add_port} or
   \apiname{Vet.punch_port}. For an input port that the input design has, hdl-vet refuses
   the call.
+  % pinned: tests/ops/test_override_review.py::test_an_enable_that_the_input_design_has_is_refused
 \item \textbf{Clocks.} Every flop of the two modules must have the clock of one input
   port, with one edge, the same on both sides. A module with flops on more than one clock
   of its own is an \code{error}. This holds for a bridge between clock domains. When the
   check looks into the children of the module, their flops count too.
+  % pinned: open
 \item \textbf{What the check cannot model.} These cases give \code{error}:
+  % pinned: none (it leads into the list below)
   \begin{itemize}
   \item an initial value, such as \code{logic r = 1'b1;}, or an \code{initial} block, on
     either side, also when both sides are the same
+    % pinned: open
   \item a latch
+    % pinned: tests/equiv/test_equiv_limits.py::test_a_module_that_the_check_cannot_model_is_an_error
   \item a clock that reaches a flop through a multiplexer that is not tied, or through a
     divider
+    % pinned: tests/equiv/test_equiv_limits.py::test_a_module_that_the_check_cannot_model_is_an_error
   \item flops on both edges of one clock
+    % pinned: tests/equiv/test_equiv_limits.py::test_a_module_that_the_check_cannot_model_is_an_error
   \item an asynchronous set together with an asynchronous reset on one flop
+    % pinned: tests/equiv/test_equiv_limits.py::test_a_module_that_the_check_cannot_model_is_an_error
   \item an interface port
+    % pinned: open
   \item a memory that the tool cannot map to flops
+    % pinned: open
   \end{itemize}
 \item \textbf{Resets and the clock.} A step of the proof is half a clock period or a
   reset pulse. In a step that is no clock edge the flops hold, and an asynchronous reset,
   set or load still acts. So a reset pulse between two clock edges is compared. An inverter
   on the clock is read as the other edge of the input. Flops with different asynchronous
   resets are compared too.
+  % pinned: tests/equiv/test_equiv_reset.py::test_a_pair_that_differs_for_a_pulse_between_two_edges_is_never_proved,
+  %   tests/equiv/test_equiv_reset.py::test_an_inverted_clock_is_the_other_edge,
+  %   tests/equiv/test_equiv_reset.py::test_resets_that_are_swapped_between_two_flops_are_never_proved
 \item \textbf{Time.} A time limit of 300 seconds holds for each check. A wide multiplier
   that is written in another way, and a memory of 1000 words of 32 bits, reach it. The
   answer is \code{error}.
+  % pinned: none (the limit is reached only by a design too large to run)
 \item \textbf{Renamed registers.} A chain of two or more registers that are renamed
   between the two sides is \code{refuted}, also when the logic is the same. The clock is
   free in the proof, so it cannot take the registers as unchanged. A single renamed register
   is compared. A rewrite that keeps the name of an internal signal but changes what it
   carries is \code{refuted} too.
+  % pinned: open
 \item \textbf{A clock that is read as data.} The proof takes the data of a flop from the
   step before the clock edge, where the clock still has its old value. So the check gives
   \code{error} when the clock input reaches a data, enable or synchronous reset pin of a
   flop, on either side. The detail asks for a waiver. Such a module gives \code{error} for
   every edit.
+  % pinned: tests/equiv/test_equiv_reset.py::test_a_flop_that_reads_its_clock_as_data_is_an_error,
+  %   tests/equiv/test_equiv_reset.py::test_a_module_with_such_a_flop_is_an_error_for_every_edit
 \item \textbf{Memories with a reset.} A memory with an asynchronous reset makes the proof
   slower. A memory of 16 words of 8 bits takes about 10 seconds, and one of 64 words about
   two minutes. A larger one can reach the time limit, and the answer is then \code{error}.
+  % pinned: none (it states run times of a memory too large to run)
 \item \textbf{The first state.} After a proof, the check compares one more step. In that
   step a flop that both sides have under the same name starts with one shared value. A flop
   that only one side has starts with an undefined value. A gate that differs only before
   its first clock edge or its first reset is \code{refuted}. So is a gate that adds a flop
   of its own to an output.
+  % pinned: tests/equiv/test_equiv_first.py::test_a_gate_that_differs_only_in_its_first_state_is_refuted,
+  %   tests/equiv/test_equiv_first_shared.py::test_a_flop_of_the_gate_added_to_an_output_is_refuted_at_every_depth
 \item \textbf{Flops are matched by name.} A flop that is renamed between the two sides is
   not shared in the first step, and the gold is undefined where it shows. An edit that
   renames a flop and also adds a flop of its own to the same output is not seen by the
   first step. A flop with an asynchronous reset is shared only when both sides reset it
   to the same value.
+  % pinned: open
 \item \textbf{Flops that cannot be shared.} A flop with an asynchronous load of a net is
   not shared. Neither is a flop whose asynchronous reset comes from another flop, as
   behind a reset synchroniser. With such a flop on either side, the first step starts every
   flop with an undefined value. A gate that adds a flop of its own to an output that the
   gold takes from a flop is then \code{proved} although it differs.
+  % pinned: open
 \item \textbf{More that makes the first step start undefined.} The same holds in three
   more cases. The gold has a flop with an asynchronous reset that the gate does not have
   under that name. A flop has a name that is no plain word, such as an escaped identifier.
   A net of the design has a name that starts with \code{hv\_first\_}.
+  % pinned: open
 \item \textbf{An undefined value in the first step.} Two more shapes are \code{proved}
   although they differ. The gold cancels an undefined flop by an exclusive or with itself, and the
   gate puts a flop of its own there. Or the gate compares a flop
   of its own with the operator \code{===}, which has a defined answer for an undefined
   value.
+  % pinned: tests/equiv/test_equiv_first_shared_review.py::test_a_gold_that_cancels_an_undefined_flop_lets_the_gate_free,
+  %   tests/equiv/test_equiv_first_shared_review.py::test_a_case_equality_on_an_undefined_flop_is_defined_for_the_solver
 \item \textbf{An undefined value that cancels.} In the first step an undefined value does
   not cancel. Take a flop with no reset that only the gate has, and the exclusive or of that
   flop with itself. In hardware it is 0, and in the first step it is undefined. A gate that
   adds such a term to an output is \code{refuted} although it computes the same. Write the
   edit without the flop, or give a waiver.
+  % pinned: tests/equiv/test_equiv_first.py::test_an_undefined_value_that_cancels_is_refuted_although_it_is_right,
+  %   tests/equiv/test_equiv_first_shared.py::test_an_undefined_value_of_a_flop_of_the_gate_alone_does_not_cancel
 \item \textbf{The cost of the first step.} The first step leaves out a specify block and a
   \code{\$display}, because they are no logic. If it meets another cell that it cannot
   model, the answer is \code{error}. The step takes about 4 seconds on a large design. It
   can reach the time limit when an edit rewrites arithmetic in front of a wide multiplier,
   and the answer is then \code{error}.
+  % pinned: open
 \item \textbf{A combinational loop.} Before the proof the check looks for a combinational
   loop in each side. A loop on either side gives \code{error}, also when both sides have
   the same loop. A module that has such a loop on purpose cannot be proved, and every edit
   of it needs a waiver.
+  % pinned: tests/equiv/test_equiv_loop.py::test_a_loop_in_the_gate_is_an_error,
+  %   tests/equiv/test_equiv_loop.py::test_a_loop_in_the_gold_alone_is_an_error,
+  %   tests/equiv/test_equiv_loop.py::test_the_same_loop_on_both_sides_is_an_error
 \item \textbf{What the loop check does not see.} A loop through a child that is a black box
   is not seen. It shows when the parent is compared with the child flattened. A loop that
   nothing reads is not reported.
+  % pinned: open
 \item \textbf{A loop that is none.} Through an adder, a comparison or a shift the loop
   check takes every output bit as made from every input bit. A vector that feeds its own
   lower bits into such a cell gives \code{error} although it has no loop.
+  % pinned: open
 \item \textbf{A flop that loads its own output.} A flop with an asynchronous load passes
   its load value to its output while the load is active. If the load value depends on the
   output of the same flop, the loop check reports a loop. It does not ask whether the load
   can be active. Such a module gives \code{error} for every edit.
+  % pinned: tests/equiv/test_equiv_loop_review.py::test_a_flop_that_loads_its_own_output_is_an_error
 \item \textbf{A child that is not proved.} A module can have an override, and a child can
   have one too. If every comparison of the child is \code{proved}, the child is a black box
   in the comparison of the module. If the child is waived, refuted or not checked, hdl-vet
   compares the module with that child flattened. If the two then have flops on more than one
   clock, the answer is \code{error}, and the override of the upper module needs a waiver.
+  % pinned: open
 \item \textbf{A black box with other values.} The check gives \code{error} when an
   instance of a black box is on one side only. It gives \code{error} when the instance has
   other parameter values in the edited design than in the input design. It gives
   \code{error} when a pin of an enable is not the constant 0 after the ties. It gives
   \code{error} when the pin is on a net with more than one driver. It does not follow a pin
   through a gate, so a pin that is 0 only by logic gives \code{error}.
+  % pinned: open
 \item \textbf{A black box that the check cannot take.} The check cannot take the interface
   of a black box in two cases. A pin has a name that it cannot handle, as in an instance
   array or a generate loop. Or the child has a new port other than the enable pins. hdl-vet then
   compares the module with the child inside. This holds for the interface only, never for a
   pin that is not 0.
+  % pinned: open
 \item \textbf{A cell is off when its enable pin is 0.} \apiname{Module.insert_cell_on_net}
   proves the edited module equal to the input module with the enable at 0. A cell whose
   bypass is active at 1 is \code{refuted}. Wrap it in a module that inverts the pin, or
   give a waiver.
+  % pinned: tests/ops/test_insert_cell.py::test_a_cell_that_is_not_off_at_0_is_never_proved
 \item \textbf{A cell that the check cannot judge.} A clock gate with a latch is an
   \code{error}, and the call needs a waiver.
+  % pinned: open
 \item \textbf{A cell at the driver.} \apiname{Module.insert_cell_on_net} puts the cell at
   the driver, so every reader of the net is behind it. A cell in front of one reader only
   is not this operation.
+  % pinned: open
 \item \textbf{A cell with a port that is not plain.} A cell with an interface port, a
   non-ANSI port list or a port list from a macro is refused.
+  % pinned: open
 \item \textbf{A net with two widths.} \apiname{Module.insert_cell_on_net} refuses a net
   whose width is not the same in every elaboration of the module.
+  % pinned: open
 \item \textbf{A loop that a raw splice writes.} The engine says \code{proved} for a
   combinational loop that can hold more than one value.
   \apiname{Module.insert_cell_on_net} does not write one, because it refuses a connection
   that reads the net. A raw splice that writes a loop is not caught.
+  % pinned: open
 \item \textbf{A type as a parameter value.} A value in \code{params} that is a type, for
   a type parameter, is refused, because it is no expression.
+  % pinned: open
 \item \textbf{A new instance in the same run.} An operation on the instance that
   \apiname{Module.insert_cell_on_net} wrote, such as \apiname{Instance.connect} or
   \apiname{Instance.replace_module}, is refused for the rest of the run. The top does not
   know the instance, also after the design is loaded again.
+  % pinned: open
 \item \textbf{A loop through other nets.} \apiname{Module.override_net} refuses a value
   that reads the net itself. It also refuses one that reads a name which the net drives
   inside the same module. The walk follows every driver of a name, with two exceptions.
@@ -361,9 +446,11 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   always true. A value that reads a net which a child drives, and which does not in fact
   carry the loop, is refused as well. A package constant, such as \code{pk::W}, is refused
   although it can never be part of a loop. Its first name is not a member of the module.
+  % pinned: open
 \item \textbf{A rare answer of not the same.} The check compares the children that it does
   not look into. Two identical children with symmetric logic that has no names can come in
   another order. The answer is then an \code{error}, never a wrong \code{proved}.
+  % pinned: open
 \item \textbf{Wiring is not compared.} \apiname{Instance.connect} and
   \apiname{Module.add_assign} with a name, a select with a constant index, a concatenation,
   a replication or a constant need nothing. \code{connect("en_i", "en_i[1]")} and a tie to
@@ -371,72 +458,93 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   wiring only when the module resolves it to a net, a variable, a port or a parameter.
   Logic are a \code{let} name, a struct member (\code{s.v}), and a select
   with a package constant or an enum name as index. Such a call costs a proof or a waiver.
+  % pinned: open
 \item \textbf{A call that cannot be proved.} \apiname{Module.add_assign} gives a net that had
   no driver a driver, and \apiname{Instance.set_param} asks for another child. Such a call
   nearly always changes the function, so it nearly always needs a waiver that names the check
   that covers it. The comparison then documents what changed. An undefined value of the input
   design that can reach a port makes the answer \code{error}, not \code{proved}.
+  % pinned: open
 \item \textbf{Not compared.} \apiname{Instance.disconnect}, the removals,
   \apiname{Vet.punch_port} and \apiname{Vet.propagate_param} are not compared. A select
   bound with a call such as \code{\$clog2(W)} counts as logic.
+  % pinned: open
 \item \textbf{What a waiver covers.} A waiver covers the comparison of the module. When
   every logic operation and every raw splice of a module has a waiver, nothing else in the
   module is judged. A waiver covers no other check of the sign-off.
+  % pinned: open
 \item \textbf{Memory.} A large module needs memory. The comparison of the top module of a
   large generated design took about 2.3 GB in the Yosys process.
+  % pinned: none (a design too large to run)
 \item \textbf{Delays.} A driver with a delay, such as \code{assign #1 n = x;}, gives
   \code{error}.
+  % pinned: tests/docs/test_limits_pinned.py::test_a_changed_delay_is_an_error
 \item \textbf{Parameters.} A parameter with a string value gives \code{error}. The check
   does not cover a type parameter that an instance sets to another type than its default.
   The record of that module is \code{error}, and the detail names the parameter. The module
   is never a black box. A type parameter at its default is compared as before.
+  % pinned: tests/equiv/test_equiv_limits.py::test_a_parameter_with_a_string_value_is_an_error_at_the_sign_off,
+  %   tests/ops/test_override_levels_review.py::test_a_type_parameter_at_another_type_is_never_proved,
+  %   tests/ops/test_override_levels_review.py::test_a_type_parameter_at_its_default_is_compared
 \item \textbf{Values and names.}
   A define with a value that has a dollar sign, a backslash or a line break gives
   \code{error}. A file name or an include folder with a quote, a backslash, a dollar sign
   or a line break gives \code{error}.
+  % pinned: open
 \item \textbf{Changes that the proof does not see.} Some changes of a port are
   \code{proved}: its signedness, the order of the fields of a struct port, and the order of
   the ports. The module computes the same. A parent that connects by position or by field
   sees the change. The comparison of the structure reports it.
+  % pinned: open
 \item \textbf{Undefined values.} The engine can say \code{proved} when the input module has an
   undefined value, because the edited module can choose a value. The answer is \code{error}
   when that value can reach an output port or an input pin of a black box child.
   The way can pass any number of cells and flops. The check follows the netlist, so a child
   in a generate block counts. A net that nothing outside sees does not count.
+  % pinned: open
 \item \textbf{Limits of that check.} It does not see a value that cancels, such as
   \code{u ^ u}. It follows the netlist and not the logic. A value that other logic masks
   still gives \code{error}.
+  % pinned: open
 \item \textbf{A select that leaves its range.} Take \code{v[i +: 1]} with a \code{v} of
   3 bits and an \code{i} of 2 bits. The index can pass the end of \code{v}, which gives an
   undefined value. The check looks at the widths only. A select whose index stays in range
   by its logic still gives \code{error} when the width allows more.
+  % pinned: open
 \item \textbf{A division by zero.} A division or a modulo whose divisor can be zero makes
   an undefined value. The check counts it as it counts the select, from the netlist
   only. The divisor counts unless one of its bits is the constant 1. A divisor that the logic
   keeps from zero, as in \code{(d != 0) ? n / d : 0}, still gives \code{error}.
   A constant zero divisor is a constant undefined value, and on an output port or a pin of
   a black box child it gives \code{error}.
+  % pinned: open
 \item \textbf{A port tied to an undefined constant.} A module can have an output that is the
   constant \code{'z} or \code{'x}, or an output that nothing drives. Every logic edit of such
   a module gives \code{error}, also an edit that does not touch that output. Such an edit
   needs a waiver.
+  % pinned: open
 \item \textbf{A waiver on wiring.} A call that needs no proof, such as wiring, can still
   carry \code{waiver=}. That waiver leaves no record, because the call leaves no mark.
+  % pinned: tests/ops/test_logic_ops.py::test_a_waiver_on_wiring_leaves_no_record
 \item \textbf{A report that cannot be made.} The report of undefined values has a budget of
   30 seconds. If it fails or passes the budget, the engine still says \code{proved}, and the
   answer of the sign-off is \code{error}.
+  % pinned: none (it needs a report that runs out of time)
 \item \textbf{Struct members and enum indexes.} A struct member (\code{s.v}) is logic, as
   every name with a dot is. So is a select whose index is a package constant or an enum name.
   Such a call costs a proof or a waiver.
+  % pinned: open
 \item \textbf{What the sandbox is given.} The Yosys of the extra \code{equiv} runs as
   WebAssembly, and it sees only what the run gives it. The run gives it the \emph{first}
   part of each path it needs, because its runtime takes no deeper mountpoint. So a whole
   top-level folder is readable in the sandbox, not only the folder of a source. A design
   under \file{/Volumes} on macOS makes every mounted disk readable there. The Yosys
   process has the rights that you have, so this grants it nothing that you cannot read.
+  % pinned: none (it is about the runtime of a platform)
 \item \textbf{Where the design can lie.} The check needs each path it reads to be inside
   a top-level folder that it can read and enter. A path that is not gives \code{error},
   and the detail names it. A design in the root folder itself is such a path.
+  % pinned: open
 \end{itemize}
 
 \section{What the operations refuse}
@@ -447,42 +555,65 @@ or with a raw splice.
 \begin{itemize}
 \item instances in generate blocks and instance arrays, and instances that come from a
   macro
+  % pinned: tests/ops/test_ops_review.py::test_instance_operations_under_generate_or_arrays_say_so,
+  %   tests/ops/test_ops.py::test_connect_refuses_positional_wildcard_and_macro_instances
 \item hierarchical paths with an index
+  % pinned: tests/ops/test_hier.py::test_generate_blocks_and_arrays_on_the_path_are_refused
 \item connection lists with positional or \code{.*} connections, and parameter lists
   with positional overrides
+  % pinned: tests/ops/test_ops.py::test_connect_refuses_positional_wildcard_and_macro_instances,
+  %   tests/ops/test_stated_limits_calls.py::test_a_positional_parameter_override_is_not_edited
 \item modules with a non-ANSI port list (for port operations), and module headers with
   a macro
+  % pinned: tests/ops/test_ops.py::test_add_port_refuses_non_ansi_and_macro_headers
 \item ports and parameters inside conditional compilation directives
+  % pinned: tests/ops/test_ops_review.py::test_lists_with_conditional_compilation_are_refused
 \item any name that text disabled by a conditional directive holds. Such a name can stop
   the module compiling in the other configuration. Every operation that adds or removes a
   name refuses it, and so does \apiname{Module.override_net}, for the net and the name it
   keeps. The set of such names is coarse:
+  % pinned: tests/ops/test_instances_review.py::test_an_addition_refuses_a_name_that_disabled_text_declares,
+  %   tests/ops/test_instances_review.py::test_override_net_refuses_a_net_that_disabled_text_holds,
+  %   tests/ops/test_instances_review.py::test_a_name_used_only_in_disabled_text_is_not_removed
   \begin{itemize}
   \item every identifier of the disabled text counts, also one that it only reads
+    % pinned: tests/ops/test_stated_limits_calls.py::test_a_name_of_disabled_text_is_refused_as_a_new_name
   \item the name of a macro defined in that text counts, and so do the names of its
     arguments
+    % pinned: open
   \item a name that a macro spells is not seen at all, so nothing refuses it
+    % pinned: open
   \end{itemize}
 \item modules that are not instantiated under the top module
+  % pinned: tests/ops/test_ops.py::test_module_not_elaborated_under_the_top_is_refused
 \item modules that come from an added file. hdl-vet never edits an added file.
+  % pinned: tests/ops/test_instances.py::test_a_module_defined_in_an_added_file_is_not_editable,
+  %   tests/ops/test_instances.py::test_an_added_file_cannot_be_spliced
 \item interface ports. \apiname{Vet.punch_port} refuses to take an interface port as its
   \code{signal}. It does punch a plain new port into a module that has an interface port.
   \apiname{Instance.replace_module} refuses a module that has one. There is no operation
   that adds an interface port.
+  % pinned: tests/docs/test_limits_pinned.py::test_an_interface_port_cannot_be_the_signal_of_a_punch,
+  %   tests/docs/test_limits_pinned.py::test_a_plain_port_is_punched_into_a_module_that_has_an_interface_port,
+  %   tests/ops/test_replace_interface.py::test_a_module_with_an_interface_port_is_not_replaced
 \item a module that is named \code{\_\_hdlvet\_probe}. The tool uses that name to ask the
   compiler for the ports of a module. \apiname{Instance.replace_module} refuses such a module
   as the old or the new one.
+  % pinned: tests/ops/test_stated_limits.py::test_the_module_that_the_instance_has_cannot_have_the_name_of_the_helper,
+  %   tests/ops/test_replace_interface_review.py::test_a_module_with_the_name_of_the_helper_is_not_judged
 \item a replacement (\apiname{Instance.replace_module}) by a module whose port has another
   direction, width or type than the port that it replaces. The comparison is on the type
   that the port resolves to. A typedef or a type parameter that resolves to the same type
   is not a difference. The comparison uses the printed form of the type and marks every type that is not
   four-state. \code{accept_types} accepts a type difference per port, but nothing accepts
   a difference of direction or width.
+  % pinned: open
 \item a waiver with \code{accept_types} on a port whose width is reported as zero, such as an
   unpacked array or a \code{string}. For this port the type is the only check of hdl-vet,
   and the waiver removes it. The compiler then refuses the swap by a new diagnostic, which
   does not name the two ports. Inside a \code{group} the new diagnostics are compared once at
   the end. A later edit in the same group that retypes the connected net can hide that diagnostic.
+  % pinned: open
 \end{itemize}
 
 \section{Known problems}
@@ -493,6 +624,7 @@ or with a raw splice.
   the same files. A folder that hdl-vet cannot read leaves that part as the file list
   spelled it. The record can then name a path in another case than the tree holds. The
   tree itself is right.
+  % pinned: none (it needs a folder that the platform cannot read)
 \item \textbf{Escaped names in hierarchical paths.} An instance handle works with an
   escaped identifier, such as \texttt{\textbackslash u/esc}. A hierarchical path
   that goes through such an instance works when you write it as the design prints it, for
@@ -500,9 +632,11 @@ or with a raw splice.
   blank after it. \apiname{Vet.punch_port}, \apiname{Vet.propagate_param},
   \apiname{Vet.expect} and \apiname{Vet.permit} take this spelling. The spelling without
   the backslash and the blank is refused with an error, and nothing is edited.
+  % pinned: open
 \item \textbf{What a call does not parse.} Every operation refuses an argument of a wrong
   type with a \code{VetError} where you call it (chapter~\ref{ch:operations}). Six things
   stay open:
+  % pinned: none (it leads into the list below)
   \begin{itemize}
   \item A width that is a text is not computed at the call. The sign-off asks the compiler
     for the range in every instance. It fails when the range runs upward, as \code{[-1:0]}
@@ -510,49 +644,67 @@ or with a raw splice.
     raw splice such as \code{logic [N-2:0] w;}. A width can be 0 after a new generation, so
     run the script again. A type with no range in the design, such as \code{interconnect},
     fails for any width: give the range in brackets.
+    % pinned: open
   \item An argument whose \code{repr}, \code{str} or iteration raises gives that Python
     error and no \code{VetError}.
+    % pinned: open
   \item A type that is a text is not parsed, and neither is a width in brackets. A text such as
     \code{logic x1; logic} is caught only at the sign-off.
+    % pinned: tests/ops/test_stated_limits_calls.py::test_a_type_text_is_caught_only_at_the_sign_off,
+    %   tests/ops/test_width_check.py::test_a_range_of_the_script_and_a_number_are_not_judged
   \item A value that is a text is not parsed, because the value of a type parameter is a type
     and no expression. A value such as \code{8;} for \apiname{Instance.set_param} fails at
     the sign-off.
+    % pinned: tests/ops/test_stated_limits_calls.py::test_a_value_text_is_caught_only_at_the_sign_off
   \item The kind of \apiname{Vet.expect} and \apiname{Vet.permit} is not compared with the
     kinds that exist. A kind that is spelled wrong is a text, so it is accepted. For
     \apiname{Vet.expect} the sign-off reports that it did not see the change. For
     \apiname{Vet.permit} nothing reports it.
+    % pinned: tests/ops/test_stated_limits_calls.py::test_a_kind_that_is_spelled_wrong_is_taken
   \item \apiname{Vet.restore} raises \code{SessionError}, not \code{VetError}, for a file
     that is not there or cannot be read.
+    % pinned: open
   \end{itemize}
 \item \textbf{Time.} An operation that reads a list that an earlier operation edited
   loads the whole design again. On a large design, a script with many such operations takes
   a long time. The load count rose after a \code{connect} that follows an
   \code{add_port}. The times were not measured.
+  % pinned: open
 \item \textbf{Paths after a replacement.} After \apiname{Instance.replace_module}, hdl-vet
   refuses a hierarchical operation (\apiname{Vet.punch_port}, \apiname{Vet.propagate_param})
   whose path ends at that instance or passes through it. The path is resolved against the
   original design, and the instance has another module now. The refusal also holds after a
   replacement back. Do such operations before the replacement, or in another run.
+  % pinned: tests/ops/test_replaced_path.py::test_a_path_that_ends_at_a_replaced_instance_is_refused,
+  %   tests/ops/test_replaced_path.py::test_a_path_that_passes_through_a_replaced_instance_is_refused,
+  %   tests/ops/test_replaced_path.py::test_the_refusal_holds_after_a_replacement_back
 \item \textbf{The count after a replacement.} The argument \code{instances} of
   \apiname{Vet.module} counts the instances of the design at the start of the run. After
   \apiname{Instance.replace_module} the count that a script must give is still that one,
   for the old module and for the new one.
+  % pinned: tests/ops/test_replaced_path.py::test_the_count_of_instances_is_the_one_of_the_start_of_the_run
 \item \textbf{Scopes and shared modules.} hdl-vet refuses \apiname{Vet.punch_port} and
   \apiname{Vet.propagate_param} in a scope whose module the design instantiates more than
   once. The scope takes the name of a module, not an instance path. The check for
   references that reach outside a scope does not see a name in code that the compiler does
   not elaborate. Its message names only one reference when a block adds several.
+  % pinned: open
 \item \textbf{Added files.} A relative file name in \apiname{Vet.add_file} starts from the
   folder of the script. It starts from the current folder when no file of that name is next
   to the script. So the folder you run the script from can still decide which file it adds.
   The rule is for \apiname{Vet.add_file} alone. Another path that a script builds starts
   from the current folder.
+  % pinned: open
 \item \textbf{Saved sessions of an older version.} hdl-vet refuses a session that an
   older version saved. Run the scripts again.
+  % pinned: tests/cli/test_save_resume.py::test_an_archive_of_format_one_is_refused,
+  %   tests/ops/test_raw_splice_review.py::test_an_archive_of_an_older_version_is_refused
 \item \textbf{Replacing a folder.} \opt{--force} with \opt{-o} replaces any folder that is
   not part of the input tree. This includes a folder with your own files in it. The rules
   are in chapter~\ref{ch:cli}.
+  % pinned: tests/cli/test_output_cli.py::test_cli_force_and_existing_output
 \item \textbf{Old output trees.} An output tree that an older version wrote has no list
   of files in \file{hdl-vet.json}. \opt{--force} refuses it when the folder comes from the
   project file.
+  % pinned: tests/cli/test_project_review.py::test_force_does_not_delete_a_directory_that_only_has_a_file_of_that_name
 \end{itemize}
