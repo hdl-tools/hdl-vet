@@ -746,7 +746,10 @@ or with a raw splice.
   once. The scope takes the name of a module, not an instance path. The check for
   references that reach outside a scope does not see a name in code that the compiler does
   not elaborate. Its message names only one reference when a block adds several.
-  % pinned: open
+  % pinned: tests/ops/test_scope.py::test_hierarchical_operations_need_a_scope_module_elaborated_once,
+  %   tests/ops/test_scope_review.py::test_a_scope_takes_the_name_of_a_module_and_no_instance_path,
+  %   tests/ops/test_scope_review.py::test_a_reference_in_a_property_that_nothing_uses_is_not_seen,
+  %   tests/ops/test_scope_review.py::test_the_message_names_one_reference_when_a_block_adds_two
 \item \textbf{Added files.} A relative file name in \apiname{Vet.add_file} starts from the
   folder of the script. It starts from the current folder when no file of that name is next
   to the script. So the folder you run the script from can still decide which file it adds.
