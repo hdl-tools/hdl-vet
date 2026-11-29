@@ -38,6 +38,11 @@ STATED LIMITS
 - Two shapes of issue #164 come from the gold and are not touched: a gold that cancels an
   undefined flop, and a flop of the gold with no partner of its kind. Both stay pinned as a wrong
   "proved" in test_equiv_first_shared_review.py and test_equiv_first_groups_review.py.
+- The review of this rule found a right pair that it refutes: a flop that is renamed between
+  the two sides and is read with `===` on both. The flop of the gold has no partner and starts
+  undefined, so `(b === 1'b0)` is a defined 0 there. The flop of the gate is defined, and the
+  solver finds the value for which the gate gives 1. The pair was "proved" before. With the same
+  name on both sides the flop is shared and the pair is "proved". Pinned by a test.
 """
 
 from __future__ import annotations
@@ -171,3 +176,24 @@ def test_in_a_fallback_pair_the_old_answers_hold(tmp_path):
     gold = module(SHARED + LOAD + "  assign q = g ^ k;\n  assign o = d;\n")
     gate = module(SHARED + LOAD + OWN + "  assign q = g ^ k;\n  assign o = (a ^ a) | d;\n")
     refuted_in_the_first_state(answer(tmp_path, gold, gate))
+
+
+# --- the stated limit of a renamed flop that is read with === ---------------------------------------
+
+
+def renamed(name: str) -> str:
+    return module(
+        SHARED + f"  logic {name};\n  always_ff @(posedge clk) {name} <= {name};\n"
+        f"  assign q = g;\n  assign o = ({name} === 1'b0);\n"
+    )
+
+
+@needs_yosys
+def test_a_renamed_flop_that_is_read_with_case_equality_is_refuted_although_it_is_right(tmp_path):
+    """Stated limit: the same hardware under another name of the flop."""
+    refuted_in_the_first_state(answer(tmp_path, renamed("b"), renamed("a")))
+
+
+@needs_yosys
+def test_the_same_flop_read_with_case_equality_is_proved(tmp_path):
+    assert answer(tmp_path, renamed("b"), renamed("b")).status == "proved"

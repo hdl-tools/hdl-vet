@@ -32,13 +32,18 @@ value. This is decided from the netlists that `prepared.json` holds (no Yosys, n
   such a flop are answered as hardware does. The constraint is on that bit only; the visible net of a plain flop
   is its own state in the first step (the clock sample starts as no edge), so it rules out no value of another
   flop or of an input (measured: with the bit defined, a model exists for each input at 0 and at 1, and for the
-  bit at 0 and at 1). In the gold it starts undefined (`-set-all-undef-at`, rule I34) and the gate may have any
-  value where it shows. A bit with an asynchronous reset to a constant and no partner is not constrained when it
-  is in the gate: its net is forced by the reset while it is active, so a constraint on the net would rule out the
-  inputs that have the reset active. It is left free, so it may start with any value, defined or undefined, and
-  nothing is said about it, so that cannot rule out a value of another flop. The same bit in the gold is other
-  state (rule I20, the fallback): free in the gold, it would have every defined value in turn, and a gate that
-  only renames it would be "refuted".
+  bit at 0 and at 1). In the gold it starts undefined (`-set-all-undef-at`, rule I34), and the gate may have any
+  value where that undefined value reaches an output as an undefined value. Where the gold reads the bit with
+  `===` or `!==`, the undefined start gives a defined value at the output, and the gate is held to it. A limit
+  that follows: a flop that is renamed between the two sides and read with `===` on both is a right pair that is
+  "refuted" (the flop of the gold has no partner and starts undefined, so `(b === 1'b0)` is a defined 0 there; the
+  flop of the gate is defined, and the solver finds the value for which the gate gives 1). It was "proved" before
+  rule I30; test_equiv_first_defined.py pins it. A bit with an asynchronous reset to a constant and no partner is
+  not constrained when it is in the gate: its net is forced by the reset while it is active, so a constraint on
+  the net would rule out the inputs that have the reset active. It is left free, so it may start with any value,
+  defined or undefined, and nothing is said about it, so that cannot rule out a value of another flop. The same
+  bit in the gold is other state (rule I20, the fallback): free in the gold, it would have every defined value in
+  turn, and a gate that only renames it would be "refuted".
 - Fallback (rules I17 and I28, `constraints` returns None): when either side has any other state (a load of a net,
   a state cell of another kind or with other outputs, a plain bit that no usable net holds, a reset bit of the
   gold with no partner, a shared reset that does not come from the inputs alone), or when a bit of one side has
