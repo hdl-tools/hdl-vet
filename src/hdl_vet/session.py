@@ -216,13 +216,20 @@ def lost_drivers(before: Design, after: Design) -> list[tuple[str, str]]:
     # one pass per design: asking `drivers_in` per signal re-walks every instance each time (#58)
     lost = before.driven_signals() - after.driven_signals()
     elaborated = after.elaborated_modules()  # a module the run left out of the design is not a lost driver
-    for module in sorted({m for m, _ in lost} & elaborated):
+    # a signal of a generate block is a signal of its own kind, named by its scope (`g.mid`), compared with its own kind
+    scoped = before.generated_driven() - after.generated_driven()
+    if scoped:  # the declared signals are listed only when there is a candidate (H8)
+        scoped &= after.generated_declared()  # a signal whose block is gone has not lost a driver (H4)
+    read = after.generated_reads(scoped) if scoped else frozenset()
+    for module in sorted(({m for m, _ in lost} | {m for m, _ in scoped}) & elaborated):
         try:
             info = after.module(module)
         except AdapterError:
             continue
         outputs = {p.name for p in info.ports if p.direction != "input"}
         declared = outputs | {d.name for d in info.decls}  # a name `after` no longer declares is not a lost driver
+        # nothing reads a scoped signal that `read` lacks: it is allowed to lose its driver (D3)
+        out.extend((module, n) for m, n in sorted(read) if m == module)
         for name in sorted(n for m, n in lost if m == module and n in declared):
             if (module, name) in unused:
                 continue
