@@ -20,8 +20,9 @@ value. This is decided from the netlists that `prepared.json` holds (no Yosys, n
   an asynchronous load of a constant (`$aldff`), which counts as a reset. The net of a shared flop depends on
   nothing but the state of that flop and on the inputs, which are defined, so the constraint on it does not rule
   out a value of another flop.
-- A flop with no asynchronous pin that is not shared (the other side has no flop of that name) starts undefined
-  (`-set-all-undef-at`). A flop of the gate with an asynchronous reset to a constant that is not shared is not
+- A flop with no asynchronous pin that is not shared starts undefined (`-set-all-undef-at`). It is not shared when
+  the other side has no flop of its name, or has one of another kind or another width, or when two flops of the
+  gold fit one flop of the gate. A flop of the gate with an asynchronous reset to a constant that is not shared is not
   constrained: its net is forced by the reset while it is active, so an undefined constraint would rule out the
   inputs that have the reset active. It is left free, so it may start with any value, defined or undefined, and
   nothing is said about it, so that cannot rule out a value of another flop. The same flop in the gold is other
@@ -40,9 +41,11 @@ value. This is decided from the netlists that `prepared.json` holds (no Yosys, n
 - Each net is told to `sat` once (a second constraint on the same bits replaces the first, silently, measured).
   The flops are separate cells, so their bits are disjoint. A flop is renamed to `hv_first_...` first, so a name
   like `stage[1].r` needs no care. `equiv._FILES` puts a folder in front of `gold.f`, `gate.json` and the like
-  when the run is mounted, so a flop is renamed in its own module, by its bare name, before the miter. A flop
-  that only has names of ports is renamed in the miter, which the rewrite does not touch for a name other than
-  those.
+  when the run is mounted, so a flop is renamed in its own module, by its bare name, before the miter. The name
+  that is used is the one name that both sides have for a shared flop, and the first name that is not a port for
+  a flop that is not shared. When the name that is used is a port (the flop may have other names), the flop is
+  renamed in the miter instead, which the rewrite does not touch; a port that is called `f`, `json` or `il` is
+  not used as a name of a flop.
 
 `hdl_vet.equiv` runs a `sat` with the options and no goal first: its log must say that a model was found, or the
 constraints could not be met and every proof would pass with nothing checked (rule I13). That guard cannot see two
