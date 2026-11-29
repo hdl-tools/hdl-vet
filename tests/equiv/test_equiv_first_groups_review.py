@@ -36,6 +36,12 @@ STATED LIMITS
 
 - I28: an edit that gives two flops of the gold the names of each other's bits in some net falls
   back, with the limit of the fallback.
+- Partners of another kind are not shared. The second review found what that costs: a gate that
+  gives a flop of the gold an asynchronous reset (one that is never active, so the induction is
+  content) and also adds a flop of its own to the same output is a wrong "proved". The flop of
+  the gold has no partner of its kind, starts undefined, and so the output of the gold is
+  undefined and free. `main` had this before this part. Pinned by a test, and noted on issue
+  #164, which collects the cases where an undefined value of the gold hides the gate.
 """
 
 from __future__ import annotations
@@ -125,4 +131,28 @@ def test_a_register_known_as_a_whole_on_one_side_and_by_words_on_the_other(tmp_p
     """The two sides have the name `r` in common, and that is enough."""
     gold = module(WORDS + EACH + "  assign q = ^lo ^ ^hi;\n" + TAIL)
     gate = module(WORDS + OWN + "  assign q = ^r ^ a;\n" + TAIL)
+    refuted_in_the_first_state(answer(tmp_path, gold, gate))
+
+
+# --- the stated limit of partners of another kind ---------------------------------------------------
+
+NEVER = "  logic trst;\n  assign trst = 1'b0;\n"
+WITH_RESET = (
+    "  logic v, w;\n"
+    "  always_ff @(posedge clk or posedge trst) if (trst) v <= 1'b0; else v <= d;\n"
+    "  always_ff @(posedge clk or posedge trst) if (trst) w <= 1'b0; else w <= e;\n"
+)
+
+
+@needs_yosys
+def test_a_reset_that_the_gate_adds_to_a_flop_hides_a_hole_on_its_output(tmp_path):
+    """Stated limit, a wrong "proved". When this test fails because the pair is refuted, the limit is gone."""
+    gate = module(NEVER + WITH_RESET + OWN + "  assign q = w ^ v ^ a;\n" + TAIL)
+    assert answer(tmp_path, GOLD, gate).status == "proved"
+
+
+@needs_yosys
+def test_the_same_hole_on_another_output_is_refuted(tmp_path):
+    gold = module(FLOPS + "  assign q = w ^ v;\n  assign o = 1'b0;\n")
+    gate = module(NEVER + WITH_RESET + OWN + "  assign q = w ^ v;\n  assign o = a;\n")
     refuted_in_the_first_state(answer(tmp_path, gold, gate))
