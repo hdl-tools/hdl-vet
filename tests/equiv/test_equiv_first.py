@@ -172,12 +172,11 @@ def test_a_hole_beside_what_is_no_logic_is_refuted(tmp_path, construct):
 
 
 @needs_yosys
-def test_an_undefined_value_that_cancels_is_refuted_although_it_is_right(tmp_path):
-    """Stated limit: `a ^ a` is 0 in hardware and undefined in the model of the first step."""
+def test_a_value_of_a_flop_of_the_gate_that_cancels_is_proved(tmp_path):
+    """This was a stated limit, a wrong "refuted", until rule I30 (test_equiv_first_defined.py)."""
     gate = module(FF + "  always_ff @(posedge clk) a <= d;\n  assign q = (a ^ a) | d;\n")
     result = answer(tmp_path, WIRE, gate)
-    assert result.status == "refuted", result
-    assert "first state" in result.detail, result
+    assert result.status == "proved", result
 
 
 @needs_yosys
