@@ -35,6 +35,8 @@ T11  `Vet.expect` and `Vet.permit` take that spelling too, and the expectation i
      not refuse the other spelling: a path is a pattern for them. Such an expectation matches
      nothing, and the sign-off says that it did not see the change. The chapter said until now
      that all four calls refuse it.
+T12  The name of a macro that disabled text defines counts as a name of that text, and so do the
+     names of its arguments: `add_wire` refuses them. Another name is taken.
 """
 
 from __future__ import annotations
@@ -216,3 +218,29 @@ def test_an_expectation_in_the_other_spelling_is_taken_and_matches_nothing(escap
     result = escaped.finish()
     assert not result.ok
     assert "expected change not seen: port-added" in result.report(), result.report()
+
+
+# --- T12: a macro that disabled text defines ------------------------------------------------------
+
+DEFINES = (
+    "module top (input logic a, output logic y);\n"
+    "`ifdef OTHER_CONFIG\n`define MAC(arg_a) (arg_a)\n`endif\n"
+    "  leaf u (.a(a), .y(y));\nendmodule\n"
+)
+
+
+@pytest.mark.parametrize("name", ["MAC", "arg_a"])
+def test_the_name_of_a_macro_that_disabled_text_defines_is_refused_as_a_new_name(tmp_path, name):
+    vet = build(tmp_path, DEFINES)
+    with pytest.raises(VetError) as caught:
+        vet.module("top").add_wire(name)
+    message = str(caught.value)
+    assert message.startswith("add_wire top: "), message
+    assert name in message and "disabled by" in message, message
+    assert list(vet.log) == []
+
+
+def test_another_name_is_taken_in_that_module(tmp_path):
+    vet = build(tmp_path, DEFINES)
+    vet.module("top").add_wire("fresh")
+    assert [(r.op, r.status) for r in vet.log] == [("add_wire", "applied")]

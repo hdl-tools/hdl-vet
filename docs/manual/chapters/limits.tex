@@ -608,13 +608,16 @@ or with a raw splice.
   the module compiling in the other configuration. Every operation that adds or removes a
   name refuses it, and so does \apiname{Module.override_net}, for the net and the name it
   keeps. The set of such names is coarse:
-  % pinned: open
+  % pinned: tests/ops/test_instances_review.py::test_an_addition_refuses_a_name_that_disabled_text_declares,
+  %   tests/ops/test_instances_review.py::test_a_name_used_only_in_disabled_text_is_not_removed,
+  %   tests/ops/test_instances_review.py::test_override_net_refuses_a_net_that_disabled_text_holds,
+  %   tests/ops/test_instances_review.py::test_override_net_refuses_a_keep_name_that_disabled_text_holds
   \begin{itemize}
   \item every identifier of the disabled text counts, also one that it only reads
     % pinned: tests/ops/test_stated_limits_calls.py::test_a_name_of_disabled_text_is_refused_as_a_new_name
   \item the name of a macro defined in that text counts, and so do the names of its
     arguments
-    % pinned: open
+    % pinned: tests/ops/test_stated_limits_calls.py::test_the_name_of_a_macro_that_disabled_text_defines_is_refused_as_a_new_name
   \item a name that a macro or an included file spells in that text is not seen at all.
     So a module with a macro or an include in disabled text is refused by every such
     operation, whatever the name is
