@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from typing import Any
 
 import pyslang
@@ -14,6 +14,26 @@ from hdl_vet.slang_adapter.records import AdapterError, BindRef, Driver, DriverD
 from hdl_vet.slang_adapter.text import _first_token
 
 _HEAD_RE = re.compile(r"\s*([A-Za-z_][A-Za-z0-9_$]*)")
+
+
+def _generated(scope: Any, prefix: str = "") -> Iterator[tuple[str, Any]]:
+    """`(scoped name, symbol)` of each net or variable in the elaborated generate blocks of `scope`, at any depth.
+
+    A block name, a loop pass as `name[index]`, then the name: `g.mid`, `g[1].t`. An unnamed block has
+    the name the compiler gives it (`genblk1`). A block that the elaboration does not take is skipped.
+    """
+    sk = pyslang.ast.SymbolKind
+    for m in scope:
+        if getattr(m, "isUninstantiated", False):
+            continue
+        if m.kind == sk.GenerateBlock:
+            yield from _generated(m, f"{prefix}{m.name}.")
+        elif m.kind == sk.GenerateBlockArray:
+            for p in m:
+                if p.kind == sk.GenerateBlock and not p.isUninstantiated:
+                    yield from _generated(p, f"{prefix}{m.name}[{p.arrayIndex}].")
+        elif prefix and m.kind in (sk.Net, sk.Variable) and m.name:
+            yield prefix + str(m.name), m
 
 
 _SK = pyslang.syntax.SyntaxKind
@@ -143,6 +163,27 @@ class _HierRefOps(_DesignHost):
                 out.append(Driver(False))
         return out
 
+    def _bodies_by_module(self) -> dict[str, list[Any]]:
+        """The canonical bodies of the elaborated design, each once, by module name (one walk of the instances)."""
+        self._analyze()  # the canonical bodies are known only after the analysis
+        bodies: dict[str, list[Any]] = {}
+        for sym in self._instances():
+            body = sym.canonicalBody or sym.body
+            seen = bodies.setdefault(body.definition.name, [])
+            if not any(b is body for b in seen):
+                seen.append(body)
+        return bodies
+
+    def _is_driven(self, member: Any) -> bool:
+        """True when `member` has a driver or a declaration initialiser (a member that is no net or variable: False)."""
+        try:
+            drivers = self._analyze().getDrivers(member)
+        except TypeError:
+            return False
+        return getattr(member, "initializer", None) is not None or any(
+            d.isInputPort or d.containingSymbol.kind != pyslang.ast.SymbolKind.InstanceBody for d in drivers
+        )
+
     def driven_signals(self) -> frozenset[tuple[str, str]]:
         """Every `(module, name)` net or variable that has a driver in some elaborated body.
 
@@ -150,32 +191,74 @@ class _HierRefOps(_DesignHost):
         asking `drivers_in` per name re-walks every instance each time (`_canonical_bodies`),
         so a scan over all signals cost modules times signals times instances. Here the
         instances are walked once and each member is read once. A declaration initialiser
-        counts as a driver. A member that is not a net or variable is not listed.
+        counts as a driver. A member that is not a net or variable is not listed. The signals
+        of generate blocks are not here: `generated_driven` has them, as a set of its own.
         """
         sk = pyslang.ast.SymbolKind
-        an = self._analyze()  # the canonical bodies are known only after the analysis
-        bodies: dict[str, list[Any]] = {}
-        for sym in self._instances():
-            body = sym.canonicalBody or sym.body
-            seen = bodies.setdefault(body.definition.name, [])
-            if not any(b is body for b in seen):
-                seen.append(body)
-        out: set[tuple[str, str]] = set()
-        for module, module_bodies in bodies.items():
-            for body in module_bodies:
-                for member in body:
-                    name = getattr(member, "name", "")
-                    if not name or member.kind not in (sk.Net, sk.Variable):
-                        continue
-                    try:
-                        drivers = an.getDrivers(member)
-                    except TypeError:
-                        continue
-                    if getattr(member, "initializer", None) is not None or any(
-                        d.isInputPort or d.containingSymbol.kind != sk.InstanceBody for d in drivers
-                    ):
-                        out.add((module, str(name)))
-        return frozenset(out)
+        return frozenset(
+            (module, str(member.name))
+            for module, module_bodies in self._bodies_by_module().items()
+            for body in module_bodies
+            for member in body
+            if getattr(member, "name", "") and member.kind in (sk.Net, sk.Variable) and self._is_driven(member)
+        )
+
+    def generated_driven(self) -> frozenset[tuple[str, str]]:
+        """Every `(module, scoped name)` of a generate-block net or variable that has a driver (#117).
+
+        A set apart from `driven_signals`: a module signal with an escaped name that reads `g.mid` and the
+        signal `mid` of a block `g` read the same, and are two signals.
+        """
+        return frozenset(
+            (module, scoped)
+            for module, module_bodies in self._bodies_by_module().items()
+            for body in module_bodies
+            for scoped, member in _generated(body)
+            if self._is_driven(member)
+        )
+
+    def generated_declared(self) -> frozenset[tuple[str, str]]:
+        """Every `(module, scoped name)` of a net or variable that an elaborated generate block declares."""
+        return frozenset(
+            (module, scoped)
+            for module, module_bodies in self._bodies_by_module().items()
+            for body in module_bodies
+            for scoped, _ in _generated(body)
+        )
+
+    def generated_reads(self, names: Iterable[tuple[str, str]]) -> frozenset[tuple[str, str]]:
+        """The `(module, scoped name)` of `names` that some expression of the design names.
+
+        Meant for signals that have no driver: every expression that names one is then a read. A
+        reference by hierarchical path counts, from any module. Each symbol is told apart by its
+        own hierarchical path, so two blocks with a signal of one name are two signals.
+        """
+        wanted = set(names)
+        bare = {scoped.rsplit(".", 1)[-1] for _, scoped in wanted}
+        keys: dict[str, tuple[str, str]] = {}
+        canonical: dict[str, Any] = {}
+        for inst in self._instances():
+            module = str(inst.body.definition.name)
+            body = inst.canonicalBody or inst.body
+            canonical.setdefault(str(body.hierarchicalPath), body)
+            for b in {id(x): x for x in (inst.body, body)}.values():
+                for scoped, sym in _generated(b):
+                    if (module, scoped) in wanted:
+                        keys[str(sym.hierarchicalPath)] = (module, scoped)
+        hit: set[tuple[str, str]] = set()
+
+        def visit(node: Any) -> Any:
+            if isinstance(node, pyslang.ast.GenerateBlockSymbol) and node.isUninstantiated:
+                return pyslang.ast.VisitAction.Skip  # a block that is not elaborated reads nothing
+            if isinstance(node, pyslang.ast.ValueExpressionBase) and node.symbol.name in bare:
+                found = keys.get(str(node.symbol.hierarchicalPath))
+                if found is not None:
+                    hit.add(found)
+            return None
+
+        for body in canonical.values():
+            body.visit(visit)
+        return frozenset(hit)
 
     def elaborated_modules(self) -> frozenset[str]:
         """The names of the modules with at least one instance under the top (one walk, for the whole design)."""

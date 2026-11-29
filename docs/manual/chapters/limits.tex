@@ -184,8 +184,17 @@ Items that say so were not checked by a test.
   one way to reach the case, and \code{if (0)} alone is enough. A generate case behaves in
   the same way.
 
-  One case stays open, one level further in. A signal declared inside a generate block is
-  not counted, so a driver lost on such a signal is not reported.
+  A signal that a generate block declares is counted too. The report names it with the
+  names of its blocks, for example \code{g[1].t}. A signal that a procedural block
+  declares is not counted.
+  % pinned: tests/core/test_lost_driver.py::test_a_parameter_change_that_drops_a_driver_is_reported,
+  %   tests/core/test_lost_driver_generate.py::test_a_driver_lost_on_a_signal_of_a_generate_block_is_reported,
+  %   tests/core/test_lost_driver_generate.py::test_a_pass_of_a_loop_is_named_with_its_index
+\item \textbf{A driver lost in one of several instances.} The count of drivers joins the
+  instances of a module. A signal counts as driven when one instance drives it, whatever
+  the parameter values of that instance are. A module can have two instances, and a run
+  can change one of them. The signal that loses its driver there is hidden by the other
+  instance, and the sign-off accepts the run.
   % pinned: open
 \item \textbf{One configuration.} The sign-off sees the design with the defines of the
   file list. An operation refuses a list that holds a conditional compilation directive,
