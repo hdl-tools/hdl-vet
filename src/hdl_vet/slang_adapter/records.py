@@ -81,6 +81,7 @@ class DeclInfo:
     stmt_start: int = -1  # the whole declaration statement; -1 when it cannot be edited as text
     stmt_end: int = -1
     stmt_count: int = 1  # names the statement declares
+    directive: str | None = None  # a conditional directive inside the statement
 
 
 @dataclass(frozen=True)

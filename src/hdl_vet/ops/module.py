@@ -10,6 +10,7 @@ from hdl_vet.listedit import edit_list, line_rule, remove_all
 from hdl_vet.ops import args
 from hdl_vet.ops.common import DriftError, VetError, _Check, _Plan
 from hdl_vet.ops.insert_cell import insert_cell_on_net as _insert_cell_on_net
+from hdl_vet.ops.insert_text import insert_text as _insert_text
 from hdl_vet.ops.instance import Instance
 from hdl_vet.ops.override import override_net as _override_net
 from hdl_vet.ops.raw import _check_waiver
@@ -400,6 +401,24 @@ class Module:
         expression the assign has now. Without Yosys the call needs a waiver.
         """
         _replace_expr(self, target, expr, was, waiver)
+
+    def insert_text(
+        self,
+        text: str,
+        *,
+        before: str | None = None,
+        after: str | None = None,
+        kind: str | None = None,
+        waiver: str | None = None,
+    ) -> None:
+        """Raw `text` on lines of its own: before or after the statement of a named instance, declaration or
+        assign, or (`before="endmodule"`) in front of `endmodule`.
+
+        `kind` ("instance", "declaration" or "assign") settles a name that is more than one. The text is not
+        parsed: the sign-off proves the module equal (blanks and comments need nothing), or `waiver` says why not.
+        Without Yosys the call needs a waiver. The same text at the same place is skipped.
+        """
+        _insert_text(self, text, before, after, kind, waiver)
 
     def remove_assign(self, target: str, was: object | None = None) -> None:
         v, mod, op = self.vet, self._name, "remove_assign"

@@ -173,6 +173,7 @@ OPERATIONS = {
         "add_wire",
         "add_assign",
         "replace_expr",
+        "insert_text",
         "override_net",
         "remove_instance",
         "remove_wire",

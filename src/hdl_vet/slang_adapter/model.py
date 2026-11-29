@@ -465,6 +465,7 @@ class _ModelOps(_DesignHost):
                             s0,
                             s1,
                             len(names),
+                            _conditional_directive(mem),
                         )
                     )
             elif mem.kind == sk.ContinuousAssign:
