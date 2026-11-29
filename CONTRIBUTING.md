@@ -112,6 +112,8 @@ uv run --no-sync pytest -q
 
 Some corpus tests prove a module of a large design. They have the marker `bigproof`. Each one takes about one minute and about 2.5 GB of memory. In CI, one job runs them. To run all tests but these, add `-m "not bigproof"`.
 
+The workflow `nightly.yml` runs once a night and on request. One job runs `tests/ops/test_fuzz.py` with many seeds. The other job runs the tests with the marker `bigproof` on Linux, on Windows and on macOS. A failed fuzz run has the seed and the script in its log. The same script is in the artifact of the run, in the file `fuzz-SEED.py`. To repeat the failure, run `vet apply -s fuzz-SEED.py` on the design that the log names.
+
 If you change the output of a command, the transcripts of the manual and of the README change. If you change the scripting API, the same command rewrites `docs/manual/api.tex`. Rewrite them with this command. Before you commit, read the diff.
 
 ```sh
