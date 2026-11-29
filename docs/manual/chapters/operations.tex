@@ -971,8 +971,9 @@ is judged as a raw splice is.
 \item[Refused] hdl-vet refuses the operation in these cases:
   \begin{itemize}
   \item a name that the module does not have (with suggestions), or not in that kind
-  \item a port that the header of the module declares: use \apiname{Module.add_port},
-    or \code{before="endmodule"}
+  \item a port, wherever it is declared: use \apiname{Module.add_port}, or
+    \code{before="endmodule"}
+  \item an instance array
   \item a statement that comes from a macro or an include, is in a generate block, or
     holds a conditional directive
   \item a statement that declares or assigns more than this one name

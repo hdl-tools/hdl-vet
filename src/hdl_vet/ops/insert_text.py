@@ -59,7 +59,8 @@ def insert_text(module: Module, text: object, before: object, after: object, kin
         else:
             nl = data.find(b"\n", end)
             rest = data[end : len(data) if nl < 0 else nl].strip(b" \t\r")
-            block = rest.startswith(b"/*") and rest.endswith(b"*/") and rest.find(b"*/") == len(rest) - 2
+            # shortcut: a block comment counts only when its first `*/` after the opening is the end of the line
+            block = rest.startswith(b"/*") and rest.find(b"*/", 2) == len(rest) - 2
             if nl < 0 or not (rest == b"" or rest.startswith(b"//") or block):
                 raise VetError(f"{label}: other text stands behind {anchor!r} on its last line")
             place = nl + 1
@@ -67,8 +68,12 @@ def insert_text(module: Module, text: object, before: object, after: object, kin
     new = str(text).replace("\r\n", "\n").replace("\n", eol.decode()).encode()
     if not new.endswith(eol):
         new += eol
-    lines_at = data[place - len(new) : place] if before is not None else data[place : place + len(new)]
-    if (before is None or place >= len(new)) and lines_at == new:
+    if before is None:
+        same = data[place : place + len(new)] == new
+    else:  # the match must start a line: `new` ends with a line end, and `place` starts one
+        low = place - len(new)
+        same = low >= 0 and data[low:place] == new and (low == 0 or data[low - 1 : low] == b"\n")
+    if same:
         v._commit(_Plan(_OP, mod, skip=True))
         return
     if v._scope is not None:
@@ -107,11 +112,15 @@ def _statement(label: str, info: ModuleInfo, name: str, kind: object) -> tuple[i
     }
     in_header = any(p.name == name for p in info.ports)
     kinds = [k for k in _KINDS if (kind is None or k == kind) and (found[k] or (k == "declaration" and in_header))]
+    in_array = any(i.name == name and i.is_array and not i.in_generate for i in info.instances)
     generated = {
-        "instance": any(i.name == name and (i.in_generate or i.is_array) for i in info.instances),
+        "instance": any(i.name == name and i.in_generate for i in info.instances),
         "declaration": name in info.generate_decls,
         "assign": name in info.generate_assigned,
     }
+    array = f"{label}: {name!r} is an instance array; use a raw splice"
+    if in_array and kinds == ["instance"]:
+        raise VetError(array)
     if not kinds:
         if kind is not None:
             if generated[str(kind)]:
@@ -127,7 +136,7 @@ def _statement(label: str, info: ModuleInfo, name: str, kind: object) -> tuple[i
     which = kinds[0]
     if which == "declaration" and in_header:
         raise VetError(
-            f"{label}: {name!r} is declared in the header of the module, which has no lines of its own; "
+            f"{label}: {name!r} is a port, and a port is no place for text; "
             f'add a port with add_port, or put the text before="endmodule"'
         )
     if len(found[which]) > 1:
