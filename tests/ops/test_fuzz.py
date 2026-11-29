@@ -58,9 +58,12 @@ STATED LIMITS
   their own tests.
 - A sequence is at most `steps` calls on one design. Scopes, groups and raw splices are not
   generated.
-- Found by the first runs and left out of the generator until it is fixed (issue #170): two
-  `add_wire` in one module are written in another order when the session is saved and restored
-  between them.
+- The first runs found issue #170 (two `add_wire` in one module were written in another order
+  when the session was saved and restored between them). It is fixed, and the generator adds more
+  than one wire to a module again.
+- A net is driven once in a sequence. A script that drives a net, removes the driver and drives
+  it with another expression is refused on its second run, because the net is driven already.
+  That is how a second run is meant to behave, so such a sequence is not generated.
 - The invariants say nothing about a sequence whose sign-off fails, but that it must fail in the
   same way when it is saved and resumed (N6).
 """

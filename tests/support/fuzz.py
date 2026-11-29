@@ -96,6 +96,9 @@ class Generator:
         self.count = 0
         self.added: dict[tuple[str, str], list[str]] = {}  # (module, kind) -> names that this run added
         self.assigned: dict[str, list[str]] = {}
+        # A net is driven once in a run: a script that drives it with a second expression after a
+        # removal is refused on its second run (the net is already driven), and that is no fault.
+        self.driven: dict[str, set[str]] = {}
 
     def name(self, kind: str) -> str:
         self.count += 1
@@ -112,11 +115,6 @@ class Generator:
         mod = str(self.pick(self.mods))
         info = self.vet.module(mod).info
         if op == "add_wire":
-            # Issue #170 (seed 12, N6): two add_wire calls in one module are written in another order when
-            # the session is saved and restored between them. One wire at a time here; this exclusion goes
-            # when the issue is fixed.
-            if self.mine(mod, "w"):
-                return None
             width = rng.choice([None, 1, 4, 8])
             return ("module", mod, op, (self.name("w"),) if width is None else (self.name("w"), width))
         if op == "add_port":
@@ -135,7 +133,7 @@ class Generator:
             }[op]
             return ("module", mod, op, (self.pick(existing),)) if existing else None
         if op == "add_assign":
-            own = [w for w in self.mine(mod, "w") if w not in self.assigned.get(mod, [])]
+            own = [w for w in self.mine(mod, "w") if w not in self.driven.get(mod, set())]
             if not own:
                 return None
             ports = [p.name for p in info.ports if p.direction == "input"]
@@ -186,6 +184,7 @@ class Generator:
                 self.mine(mod, kind).remove(args[0])
             elif op == "add_assign":
                 self.assigned.setdefault(mod, []).append(args[0])
+                self.driven.setdefault(mod, set()).add(args[0])
             elif op == "remove_assign" and args[0] in self.assigned.get(mod, []):
                 self.assigned[mod].remove(args[0])
         elif call[1] == "punch_port":

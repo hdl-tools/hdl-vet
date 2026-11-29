@@ -27,6 +27,7 @@ C6  (Part 3.) The bypass in the top together with an override in `aon_wrapper`,
 from __future__ import annotations
 
 import os
+import sys
 import time
 
 import pytest
@@ -86,7 +87,8 @@ def test_the_bypass_of_the_four_reset_synchronisers_is_proved(demo):
             f"assign bag_rst_D_{domain}_n = dft_en_i ? rst_{domain.lower()}_n : bag_rst_D_{domain}_n_pre;"
             in result.diff
         )
-    assert took < 120
+    # The bound is for Linux and Windows. The macOS runner took 173 s in the first nightly run.
+    assert took < (300 if sys.platform == "darwin" else 120)
 
 
 def test_a_second_run_is_skipped(demo):
