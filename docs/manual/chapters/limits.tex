@@ -345,20 +345,24 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   under that name. A flop has a name that is no plain word, such as an escaped identifier.
   A net of the design has a name that starts with \code{hv\_first\_}.
   % pinned: open
-\item \textbf{An undefined value in the first step.} Two more shapes are \code{proved}
-  although they differ. The gold cancels an undefined flop by an exclusive or with itself, and the
-  gate puts a flop of its own there. Or the gate compares a flop
-  of its own with the operator \code{===}, which has a defined answer for an undefined
-  value.
-  % pinned: tests/equiv/test_equiv_first_shared_review.py::test_a_gold_that_cancels_an_undefined_flop_lets_the_gate_free,
-  %   tests/equiv/test_equiv_first_shared_review.py::test_a_case_equality_on_an_undefined_flop_is_defined_for_the_solver
-\item \textbf{An undefined value that cancels.} In the first step an undefined value does
-  not cancel. Take a flop with no reset that only the gate has, and the exclusive or of that
-  flop with itself. In hardware it is 0, and in the first step it is undefined. A gate that
-  adds such a term to an output is \code{refuted} although it computes the same. Write the
-  edit without the flop, or give a waiver.
-  % pinned: tests/equiv/test_equiv_first.py::test_an_undefined_value_that_cancels_is_refuted_although_it_is_right,
-  %   tests/equiv/test_equiv_first_shared.py::test_an_undefined_value_of_a_flop_of_the_gate_alone_does_not_cancel
+\item \textbf{An undefined value of the gold.} One more shape is \code{proved} although it
+  differs. The gold cancels an undefined flop by an exclusive or with itself, and the gate
+  puts a flop of its own there. A flop that only the gate has starts with every defined
+  value, but a flop that only the gold has starts undefined.
+  % pinned: tests/equiv/test_equiv_first_shared_review.py::test_a_gold_that_cancels_an_undefined_flop_lets_the_gate_free
+\item \textbf{A renamed flop that is compared with an undefined value.} Take a flop that is
+  renamed between the two sides and that both sides read with the operator \code{===}. The
+  flop of the gold starts undefined, and the operator has a defined answer for that. The
+  flop of the gate starts defined. The pair is \code{refuted} although it is the same
+  hardware.
+  % pinned: tests/equiv/test_equiv_first_defined.py::test_a_renamed_flop_that_is_read_with_case_equality_is_refuted_although_it_is_right
+\item \textbf{An undefined value in a pair that falls back.} When the first step starts
+  every flop undefined, the flops of the gate are undefined too. The exclusive or of
+  such a flop with itself stays undefined there. A gate with such a term is \code{refuted}
+  although it computes the same. A gate that compares such a flop with
+  \code{===} is \code{proved} although it differs.
+  % pinned: tests/equiv/test_equiv_first_defined.py::test_in_a_fallback_pair_the_old_answers_hold,
+  %   tests/equiv/test_equiv_first_defined.py::test_in_a_fallback_pair_a_case_equality_hides_the_flop
 \item \textbf{The cost of the first step.} The first step leaves out a specify block and a
   \code{\$display}, because they are no logic. If it meets another cell that it cannot
   model, the answer is \code{error}. The step takes about 4 seconds on a large design. It

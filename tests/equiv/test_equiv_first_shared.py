@@ -287,8 +287,8 @@ def test_a_word_of_a_memory_is_shared(tmp_path):
 
 
 @needs_yosys
-def test_an_undefined_value_of_a_flop_of_the_gate_alone_does_not_cancel(tmp_path):
-    """Stated limit: right, and refuted."""
+def test_a_value_of_a_flop_of_the_gate_alone_cancels(tmp_path):
+    """This was a stated limit, a wrong "refuted", until rule I30 (test_equiv_first_defined.py)."""
     gold = module("  assign q = d;\n" + TAIL)
     gate = module(OWN + "  assign q = (a ^ a) | d;\n" + TAIL)
-    refuted_in_the_first_state(answer(tmp_path, gold, gate))
+    assert answer(tmp_path, gold, gate).status == "proved"
