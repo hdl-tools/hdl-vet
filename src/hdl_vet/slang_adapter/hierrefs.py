@@ -9,6 +9,7 @@ from typing import Any
 import pyslang
 
 from hdl_vet.slang_adapter.host import _DesignHost
+from hdl_vet.slang_adapter.model import _DIRECTIVES
 from hdl_vet.slang_adapter.records import AdapterError, BindRef, Driver, DriverDetail, HierRef, InstanceSite
 from hdl_vet.slang_adapter.text import _first_token
 
@@ -33,6 +34,90 @@ def _generated(scope: Any, prefix: str = "") -> Iterator[tuple[str, Any]]:
                     yield from _generated(p, f"{prefix}{m.name}[{p.arrayIndex}].")
         elif prefix and m.kind in (sk.Net, sk.Variable) and m.name:
             yield prefix + str(m.name), m
+
+
+_SK = pyslang.syntax.SyntaxKind
+_Region = tuple[Any, int, int, str]  # buffer, start, end, the directive that opens it
+
+
+def _kind(node: Any) -> str:
+    return str(node.kind).rsplit(".", 1)[-1]
+
+
+def _paths(text: str, as_type: bool = False) -> list[tuple[list[str], list[str]]]:
+    """The names of the expression `text` (or of the type `text`), each as its parts split at `::` and `.`.
+
+    A path is a pair: the plain names, and the same parts with their selects (`u[0]`).
+
+    A part of a path is a plain name; `a::b` and `a.b.c` are one path each. Read from the syntax tree.
+    """
+    if not text.strip():
+        return []
+    if as_type:
+        wrapped = f"module _p;\n{text} _v;\nendmodule\n"
+    else:
+        wrapped = f"module _p;\nassign _x = _e ? {text} : _k;\nendmodule\n"
+    tree = pyslang.syntax.SyntaxTree.fromText(wrapped)
+    members = list(getattr(tree.root, "members", []))
+    names = (_SK.IdentifierName, _SK.IdentifierSelectName)
+    out: list[tuple[list[str], list[str]]] = []
+
+    def flat(n: Any, selects: bool) -> list[str]:
+        if n.kind == _SK.ScopedName:
+            return [*flat(n.left, selects), str(n.separator.rawText), *flat(n.right, selects)]
+        if n.kind not in names:
+            return []
+        return [str(n).strip() if selects else str(n.identifier.valueText)]
+
+    def visit(n: Any) -> None:
+        kind = getattr(n, "kind", None)
+        parent = getattr(n, "parent", None)
+        if kind not in (*names, _SK.ScopedName) or getattr(parent, "kind", None) == _SK.ScopedName:
+            return
+        parts = flat(n, False)
+        if parts and all(parts):  # a missing name (a text that does not parse) is left to the sign-off
+            out.append((parts, flat(n, True)))
+
+    try:
+        # Only the sub-tree of the user's text is walked, so no spelling of a name is taken for the wrapper's own.
+        if as_type:
+            sub = members[0].type if len(members) == 1 else None
+        else:
+            sub = members[0].assignments[0].right.left if len(members) == 1 else None
+        if sub is None:
+            return []
+        sub.visit(visit)
+    except (RuntimeError, AttributeError, IndexError):  # a text that does not parse: the sign-off reports it
+        return []
+    return out
+
+
+_SCOPES = ("Instance", "InstanceArray", "InstanceBody", "GenerateBlock", "GenerateBlockArray")
+_STRUCTS = ("PackedStructType", "UnpackedStructType", "PackedUnionType", "UnpackedUnionType", "TaggedUnionType")
+
+
+def _is_scope(sym: Any) -> bool:
+    return sym is not None and str(sym.kind).rsplit(".", 1)[-1] in _SCOPES
+
+
+def _is_struct(scope: Any) -> bool:
+    return scope is not None and str(getattr(scope, "kind", "")).rsplit(".", 1)[-1] in _STRUCTS
+
+
+def _lookup(scope: Any, name: str) -> Any:
+    try:
+        return scope.lookupName(name)
+    except RuntimeError:
+        return None
+
+
+def _guard_name(trivia: list[Any], i: int) -> str | None:
+    """The macro that the first directive after `trivia[i]` defines, or None."""
+    for t in trivia[i + 1 :]:
+        if t.kind == pyslang.parsing.TriviaKind.Directive:
+            node = t.syntax()
+            return str(node.name.valueText) if node is not None and _kind(node) == "DefineDirective" else None
+    return None
 
 
 class _HierRefOps(_DesignHost):
@@ -473,3 +558,199 @@ class _HierRefOps(_DesignHost):
             for i in inst.instances
             if i.kind == pyslang.syntax.SyntaxKind.HierarchicalInstance and i.decl is not None
         ]
+
+    def conditional_declarations(self, module: str, text: str, as_type: bool = False) -> dict[str, str]:
+        """The names of the expression `text` that `module` finds declared inside a conditional directive.
+
+        Each path of the expression is looked up in the body of every elaborated instance of `module`
+        (`Scope.lookupName`: the body, an import, a package, the compilation unit, an instance, a member
+        of a child). The first symbol and the last one count, and for a path that stops at a variable
+        (`s.b`) the fields of its struct type. A symbol counts when its declaration lies inside a
+        conditional region (see `_regions`), or its file was included from inside one, or a macro that
+        holds a conditional directive made it. A symbol of a package that the path does not name
+        (`PC`) came through an import: it counts when an import of that package stands in a region.
+        A name that resolves to nothing is left out. The answer maps the path text to the directive.
+        """
+        paths = _paths(text, as_type)
+        if not paths:
+            return {}
+        try:
+            bodies = list(self._canonical_bodies(module).values())
+        except AdapterError:
+            return {}
+        out: dict[str, str] = {}
+        for body in bodies:
+            for parts, full in paths:
+                for sym in self._symbols_of(body, parts, full):
+                    unresolved = isinstance(sym, str)
+                    label = _UNRESOLVED if unresolved else self._conditional(body, sym, "::" in parts)
+                    if label is not None:
+                        out.setdefault(sym if unresolved else str(sym.name), label)
+        return out
+
+    def _symbols_of(self, body: Any, parts: list[str], full: list[str]) -> list[Any]:
+        """The symbol of each part of the path, as the compiler finds it, and the fields behind a variable.
+
+        The prefix of the path up to a part is looked up with its selects (`u_arr[0].x`). A part behind a
+        variable is a field of its type (an element type for an array). A part that cannot be found while
+        the head of a longer path can is answered as its name (a str): the caller refuses it, fail safe.
+        """
+        if "::" in parts:
+            sym = _lookup(body, "".join(full))
+            return [] if sym is None else [sym]
+        names, texts = parts[::2], full[::2]
+        found: list[Any] = []
+        last: Any = None
+        for k, name in enumerate(names):
+            sym = _lookup(body, ".".join(texts[: k + 1])) or _lookup(body, ".".join(names[: k + 1]))
+            if sym is not None and sym.name in (name, ""):  # an element of an array of instances has no name
+                found.append(sym)
+                last = sym
+                continue
+            scope = getattr(getattr(last, "type", None), "canonicalType", None)
+            while scope is not None and hasattr(scope, "elementType"):
+                scope = scope.elementType.canonicalType
+            field = scope.find(name) if scope is not None and hasattr(scope, "find") else None
+            if field is not None:
+                found.append(field)
+                last = field
+            elif found and len(names) > 1 and (_is_scope(last) or _is_struct(scope)):
+                found.append(name)
+                break
+            else:
+                break
+        return found
+
+    def _conditional(self, body: Any, sym: Any, scoped: bool) -> str | None:
+        """The directive that makes `sym` conditional for the module `body`, or None."""
+        if getattr(sym, "location", None) is None:
+            return None
+        sm = self._sm
+        loc = sym.location
+        while sm.isMacroLoc(loc):  # a macro whose text holds a conditional directive
+            macro = str(sm.getMacroName(loc))
+            if any(macro in self._tree_facts(t)[1] for t in self._trees.values()):
+                return f"a conditional directive in the macro `{macro}"
+            loc = sm.getExpansionLoc(loc)
+        tree = self._tree_of(loc)
+        regions = [] if tree is None else self._tree_facts(tree)[0]
+        mod = body.definition.syntax
+        mod_loc = self._original(mod.getFirstToken().location)
+        mod_end = mod.getLastToken().range.end.offset
+        label = self._region_at(loc, regions, (mod_loc, mod_end))
+        if label is not None:
+            return label
+        top = getattr(sym, "syntax", None)
+        while top is not None and top.parent is not None:
+            top = top.parent
+        if top is not None and _kind(top) == "PackageDeclaration" and not scoped:
+            return self._import_label(body, str(top.header.name.valueText), str(sym.name))
+        return None
+
+    def _region_at(self, loc: Any, regions: list[_Region], holds: tuple[Any, int] | None = None) -> str | None:
+        """The directive of the region that holds `loc`, or that holds an include line that led to its file.
+
+        A region that holds the whole module `holds` = (its first location, its end offset) does not count.
+        """
+        while True:
+            for buffer, start, end, label in regions:
+                whole = holds is not None and buffer == holds[0].buffer and start <= holds[0].offset and end >= holds[1]
+                if buffer == loc.buffer and start < loc.offset < end and not whole:
+                    return label
+            loc = self._sm.getIncludedFrom(loc.buffer)
+            if loc is None or loc.buffer.id == 0:
+                return None
+
+    def _import_label(self, body: Any, package: str, name: str) -> str | None:
+        """The directive of an import of `package` (wildcard, or of `name`) in a region, visible to `body`."""
+        syn = body.definition.syntax
+        tree = self._tree_of(self._original(syn.getFirstToken().location))
+        if tree is None:
+            return None
+        regions = self._tree_facts(tree)[0]
+        found: list[str] = []
+        outside = False
+
+        def visit(n: Any) -> None:
+            nonlocal outside
+            if getattr(n, "kind", None) != _SK.PackageImportDeclaration:
+                return
+            up, unit, nested = n.parent, None, False
+            while up is not None and unit is None:  # what holds the import: a module, or a subroutine or block first
+                if _kind(up) in _UNITS:
+                    unit = up
+                elif _kind(up) in _INNER:
+                    nested = True
+                up = up.parent
+            mine = unit is not None and unit.getFirstToken().location == syn.getFirstToken().location
+            if nested or (unit is not None and not mine):
+                return  # the import does not reach the module
+            for item in n.items:
+                if str(item.package.valueText) == package and item.item.rawText in ("*", name):
+                    at = self._original(item.getFirstToken().location)
+                    hit = self._region_at(at, regions)
+                    found.extend([] if hit is None else [hit])
+                    outside = outside or hit is None
+
+        tree.root.visit(visit)
+        return found[0] if found and not outside else None  # one import outside every region is enough
+
+    def _tree_of(self, loc: Any) -> Any:
+        """The syntax tree of the file that holds `loc`, through the include lines that lead to its buffer."""
+        buffer = loc.buffer
+        while (at := self._sm.getIncludedFrom(buffer)).buffer.id != 0:
+            buffer = at.buffer
+        path = self._buffer_path(buffer)
+        return None if path is None else self._trees.get(path)
+
+    def _tree_facts(self, tree: Any) -> tuple[list[_Region], frozenset[str]]:
+        """The conditional regions of `tree`, and its macros whose text holds an `ifdef` or `ifndef`.
+
+        A region runs from an `ifdef` or `ifndef` to its `endif`. An include guard (`ifndef NAME` with
+        `define NAME` as the first directive in it) is no region.
+        """
+        root = tree.root
+        cache: dict[int, tuple[list[_Region], frozenset[str]]] = self.__dict__.setdefault("_cond_cache", {})
+        hit = cache.get(id(tree))
+        if hit is not None:
+            return hit
+        open_: list[tuple[Any, int, str, bool]] = []
+        regions: list[_Region] = []
+        macros: set[str] = set()
+
+        def scan(n: Any) -> None:
+            if not isinstance(n, pyslang.parsing.Token):
+                return
+            trivia = list(n.trivia)
+            for i, t in enumerate(trivia):
+                node: Any = t.syntax() if t.kind == pyslang.parsing.TriviaKind.Directive else None
+                if node is None:
+                    continue
+                name = _kind(node)
+                kind = _DIRECTIVES.get(name)
+                if name == "DefineDirective":
+                    if any(k.kind == pyslang.parsing.TokenKind.Directive and k.rawText in _COND for k in node.body):
+                        macros.add(str(node.name.valueText))
+                elif kind in ("`ifdef", "`ifndef"):
+                    at = node.directive.location
+                    expr = str(node.expr).strip()
+                    guard = kind == "`ifndef" and _guard_name(trivia, i) == expr
+                    open_.append((at.buffer, at.offset, f"{kind} {expr}", guard))
+                elif kind == "`endif" and open_:
+                    buffer, start, label, guard = open_.pop()
+                    if not guard:
+                        regions.append((buffer, start, node.directive.location.offset, label))
+
+        root.visit(scan)
+        if (eof := getattr(root, "endOfFile", None)) is not None:  # an `endif` at the end of a file is its trivia
+            scan(eof)
+        # A tree of one member has no end-of-file token to read: what is still open ends with the file.
+        regions += [(buffer, start, 1 << 62, label) for buffer, start, label, guard in open_ if not guard]
+        cache[id(tree)] = (regions, frozenset(macros))
+        return cache[id(tree)]
+
+
+_COND = frozenset({"`ifdef", "`ifndef"})
+_INNER = ("FunctionDeclaration", "TaskDeclaration", "GenerateBlock", "IfGenerate", "LoopGenerate", "CaseGenerate")
+_UNRESOLVED = "a place that hdl-vet cannot look up"
+_UNITS = ("ModuleDeclaration", "InterfaceDeclaration", "ProgramDeclaration", "PackageDeclaration")

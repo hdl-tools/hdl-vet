@@ -156,6 +156,7 @@ class Instance:
         self._port_check("connect", inst, im, port)
         host = v._info(self._mod)
         names = {*host.param_kinds, *host.other_names}
+        v._refuse_conditional("connect", self._mod, str(expr))
         v._logic_commit(
             self._plan_connect(inst, im, paths, port, expr, was),
             f"connect {self.target}",
@@ -251,6 +252,7 @@ class Instance:
         args.name(f"set_param {self.target}", "name", name)
         args.value(f"set_param {self.target}", "value", value)
         inst, im = self._lookup(("overrides",), ("params",))
+        v._refuse_conditional("set_param", self._mod, str(value))
         self._guard_overrides("set_param", inst)
         paths = self._paths("set_param")
         kind = im.param_kinds.get(name)
@@ -392,6 +394,8 @@ class Instance:
         inst = v._instance_info(self._mod, self._name)
         self._refuse_connection_list(op, inst)
         host = v._info(self._mod)
+        for given in (*connect.values(), *set_params.values()):
+            v._refuse_conditional(op, self._mod, given)
         if sum(1 for i in host.instances if i.path == inst.path and i.stmt_start == inst.stmt_start) > 1:
             raise VetError(
                 f"{op} {target}: the statement declares several instances, which would all change module; "

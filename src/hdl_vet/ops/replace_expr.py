@@ -40,6 +40,7 @@ def replace_expr(module: Module, target: str, expr: object, was: object | None, 
     v.session.refresh()  # drivers depend on everything queued
     v._sync()
     info = v._info(mod)
+    v._refuse_conditional(_OP, mod, text)
     assign = module._one_assign(_OP, info, target, was)
     if assign is None:
         raise VetError(f"{label}: {_why_none(module, info, target)}")

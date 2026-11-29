@@ -200,12 +200,36 @@ Items that say so were not checked by a test.
   file list. An operation refuses a list that holds a conditional compilation directive,
   because it cannot check another configuration.
   % pinned: open
-\item \textbf{An expression that names a signal of one configuration.} The value of
-  \apiname{Module.override_net} and the expression of \apiname{Module.add_assign} are
-  written into text that no directive guards. Such an expression can name a signal that
-  only the active branch of a conditional directive declares. The edited design then does
-  not compile in the other configuration, and the sign-off accepts the run. hdl-vet does
-  not check an expression against the directives.
+\item \textbf{An expression that names something of one configuration.} An argument that
+  an operation writes as an expression or a value can use a name that only one branch
+  of a conditional directive declares. The edited design would then not compile in the
+  other configuration. hdl-vet looks each name up from the module and refuses the call
+  when the declaration stands inside a conditional directive, whatever it declares. It
+  refuses the expression also inside the same directive, and it does not see a name that
+  every configuration declares with another meaning. A directive around the whole module
+  and a plain include guard do not count.
+  % pinned: tests/ops/test_conditional_names.py::test_an_expression_that_names_a_signal_of_one_configuration_is_refused,
+  %   tests/ops/test_conditional_scope_review.py::test_a_name_is_refused_wherever_its_declaration_stands_inside_a_directive,
+  %   tests/ops/test_conditional_scope_review.py::test_a_name_of_an_import_inside_a_directive_is_refused,
+  %   tests/ops/test_conditional_scope_review.py::test_a_declaration_of_a_file_included_inside_a_directive_is_refused,
+  %   tests/ops/test_conditional_scope_review.py::test_a_declaration_of_a_macro_that_holds_a_directive_is_refused,
+  %   tests/ops/test_conditional_scope_review.py::test_a_name_of_a_guarded_package_is_taken,
+  %   tests/ops/test_conditional_scope_review.py::test_the_width_and_the_default_are_looked_at,
+  %   tests/ops/test_conditional_scope_review.py::test_every_part_of_a_path_counts_also_behind_an_index,
+  %   tests/ops/test_conditional_scope_review.py::test_the_type_text_is_looked_at,
+  %   tests/ops/test_conditional_names.py::test_the_value_of_an_override_is_refused_too,
+  %   tests/ops/test_conditional_names.py::test_the_signal_of_the_else_branch_is_refused_in_the_other_configuration,
+  %   tests/ops/test_conditional_names_review.py::test_a_name_declared_inside_a_directive_is_refused_whatever_it_declares,
+  %   tests/ops/test_conditional_names_review.py::test_a_port_of_a_header_that_a_directive_chooses_is_refused,
+  %   tests/ops/test_conditional_names_review.py::test_the_value_of_set_param_is_looked_at,
+  %   tests/ops/test_conditional_names_review.py::test_the_maps_of_replace_module_are_looked_at
+\item \textbf{A port, a parameter or a module of one configuration.} An operation
+  can take the name of a port, a parameter or a module of another module. It does not
+  look at where that name is declared. \apiname{Instance.connect}, \apiname{Instance.set_param},
+  \apiname{Vet.propagate_param} and \apiname{Instance.replace_module} accept a name that
+  only one branch of a conditional directive declares. The other configuration then does
+  not compile, and the sign-off accepts the run. The same holds for a field of a struct
+  that an expression reaches through a call, a cast or a constant of a package.
   % pinned: open
 \item \textbf{Notes about unused signals.} A note stays only while the final design still
   gives its diagnostic. Two signals of one name in one module, one at the level of the
@@ -599,8 +623,12 @@ or with a raw splice.
   \item the name of a macro defined in that text counts, and so do the names of its
     arguments
     % pinned: open
-  \item a name that a macro spells is not seen at all, so nothing refuses it
-    % pinned: open
+  \item a name that a macro or an included file spells in that text is not seen at all.
+    So a module with a macro or an include in disabled text is refused by every such
+    operation, whatever the name is
+    % pinned: tests/ops/test_conditional_names.py::test_a_module_with_a_macro_in_disabled_text_is_not_edited_by_name,
+    %   tests/ops/test_conditional_names_review.py::test_an_include_in_disabled_text_hides_names_as_a_macro_does,
+    %   tests/ops/test_conditional_names_review.py::test_an_instance_that_disabled_text_reads_is_not_removed
   \end{itemize}
 \item modules that are not instantiated under the top module
   % pinned: tests/ops/test_ops.py::test_module_not_elaborated_under_the_top_is_refused
