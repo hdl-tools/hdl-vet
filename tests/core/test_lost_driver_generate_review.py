@@ -16,11 +16,11 @@ H8  A run that loses no driver pays nothing for the generate blocks beyond the o
 STATED LIMIT, open as an issue
 
 - The scan joins every instance of a module under the name of the module. A signal counts as
-  driven when one instance drives it. When two instances have the same parameter values and a
-  run changes one of them, the signal that loses its driver in that one is hidden by the other,
-  and the sign-off says ok. This holds for a signal of the module body too, since #58. The limit
-  "one instance of each module with each set of parameter values" of the first file does not say
-  it, and this one does.
+  driven when one instance drives it, whatever the parameter values of that instance are. When a
+  module has two instances and a run changes one of them, the signal that loses its driver in
+  that one is hidden by the other, and the sign-off says ok. This holds for a signal of the
+  module body too, since #58. A second, narrow review showed it for two instances with the same
+  values and for two with different values.
 """
 
 from __future__ import annotations
