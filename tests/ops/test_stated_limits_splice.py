@@ -14,6 +14,7 @@ U3  Yosys defines `SYNTHESIS`, and the tool loads the design without it. A chang
     not see it. The same change in the `ifdef` branch is "refuted".
 U4  A comment that is a directive for another tool is a comment: a splice that adds
     `// synopsys translate_off` around an assignment signs off with no comparison.
+    A splice that takes such a comment away does the same.
 U5  A change of an attribute of a gate primitive is "proved". A change of its delay or of its
     drive strength is a change of the structure, which the sign-off reports as not expected.
 """
@@ -125,6 +126,13 @@ def test_a_directive_comment_of_another_tool_is_a_comment(tmp_path):
     files = {"top.sv": top("  assign y = a;\n")}
     new = "// synopsys translate_off\n  assign y = a;\n  // synopsys translate_on"
     result = run(tmp_path, files, "top.sv", "assign y = a;", new)
+    assert result.ok, result.report()
+    assert records(result) == []
+
+
+def test_the_removal_of_such_a_comment_needs_nothing_either(tmp_path):
+    files = {"top.sv": top("  // synopsys translate_off\n  assign y = a;\n  // synopsys translate_on\n")}
+    result = run(tmp_path, files, "top.sv", "// synopsys translate_off\n", "\n")
     assert result.ok, result.report()
     assert records(result) == []
 
