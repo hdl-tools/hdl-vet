@@ -114,6 +114,7 @@ Operation & Edits the text of & \code{was} & Second run \\
 \apiname{Module.remove_assign} & the module & the right-hand side now there, optional check & skipped \\
 \apiname{Module.remove_port} & the module, and every module that instantiates it & none & skipped \\
 \apiname{Module.remove_param} & the module, and every module that instantiates it & none & skipped \\
+\apiname{Module.insert_text} & the module & none. Raw text needs a proof or a \code{waiver=} & skipped \\
 \apiname{Vet.splice} & the file that you name & none. \code{old=} guards the bytes. A raw splice needs a proof or a \code{waiver=} & none \\
 \bottomrule
 \end{tabular}
@@ -954,6 +955,45 @@ them. It sees the structure of the design and the diagnostics (chapter~\ref{ch:s
 
 A raw edit of logic needs more: a proof or a waiver. A \term{raw splice} is a call of
 \apiname{Vet.splice} by your script. A splice that an operation makes is not raw.
+\apiname{Module.insert_text} writes raw text too, at a place that you name, and its text
+is judged as a raw splice is.
+
+\begin{entry}{\sig{Module.insert_text}}
+\item[Writes] The operation writes \code{text} on lines of its own at a named place of
+  the module. Give exactly one of \code{before=} and \code{after=}. The value is a name,
+  or \code{"endmodule"} for \code{before=}. The text is written with the line ends of
+  the file, and it gets a line end if it has none.
+\item[Place] A name is an instance, a declaration (a net, a variable or a port) or the
+  target of a continuous assignment. The text goes in front of the first line of that
+  statement, or behind its last line. If more than one of the three has the name, give
+  \code{kind=} with \code{"instance"}, \code{"declaration"} or \code{"assign"}. A net
+  with an assignment needs it.
+\item[Refused] hdl-vet refuses the operation in these cases:
+  \begin{itemize}
+  \item a name that the module does not have (with suggestions), or not in that kind
+  \item a port, wherever it is declared: use \apiname{Module.add_port}, or
+    \code{before="endmodule"}
+  \item an instance array
+  \item a statement that comes from a macro or an include, is in a generate block, or
+    holds a conditional directive
+  \item a statement that declares or assigns more than this one name
+  \item a statement that shares its first or its last line with other text (a comment
+    behind it is allowed)
+  \item an \code{endmodule} that does not start its line
+  \item a text that is empty, or a waiver that is not one line of text
+  \end{itemize}
+\item[Again] hdl-vet skips the operation when the lines at the place are exactly the
+  text already.
+\item[Waiver] The text is raw. Blanks and comments need nothing. Any other text marks
+  the module, and it needs a proof or \code{waiver=} as a raw splice does. The label in
+  the record is \code{splice MODULE}. hdl-vet does not read the text: the sign-off
+  reports what the compiler reports.
+\item[Example] \file{note.py} writes a comment behind the instance \code{u\_periph}.
+\end{entry}
+
+\lstinputlisting[style=script]{examples/scripts/note.py}
+
+\lstinputlisting[style=console]{examples/console/insert_text.txt}
 
 \begin{entry}{\sig{Vet.splice}}
 \item[Writes] The operation replaces the bytes from \code{start} up to \code{end} of the
