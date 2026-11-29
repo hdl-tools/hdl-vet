@@ -73,7 +73,7 @@ Items that say so were not checked by a test.
   \item A module with a type parameter at another type than its default is \code{error}.
     On a large generated design, three of five leaf modules that were tried had one. A
     harmless raw splice there needs a waiver.
-    % pinned: tests/ops/test_override_levels_review.py::test_a_type_parameter_at_another_type_is_never_proved
+    % pinned: open
   \item A comment can be a directive for another tool, such as \code{// synopsys
     translate_off} or \code{// synopsys full_case}. hdl-vet reads it as a comment. A splice
     that adds or removes one needs nothing, and no comparison sees it.
@@ -234,7 +234,7 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   connects a constant 0 or a new input port of the parent. An enable that goes through a
   gate, a register or a wire is \emph{not off}, although it can be 0 in fact. Give the
   operation a waiver. The sign-off then passes, and it shows the waiver.
-  % pinned: tests/ops/test_override_levels.py::test_another_connection_at_the_top_is_not_off
+  % pinned: open
 \item \textbf{A module that only carries an enable.} Such a module has no comparison. The
   sign-off trusts its connections as section~\ref{sec:enable} reads them.
   % pinned: open
@@ -281,9 +281,7 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   set or load still acts. So a reset pulse between two clock edges is compared. An inverter
   on the clock is read as the other edge of the input. Flops with different asynchronous
   resets are compared too.
-  % pinned: tests/equiv/test_equiv_reset.py::test_a_pair_that_differs_for_a_pulse_between_two_edges_is_never_proved,
-  %   tests/equiv/test_equiv_reset.py::test_an_inverted_clock_is_the_other_edge,
-  %   tests/equiv/test_equiv_reset.py::test_resets_that_are_swapped_between_two_flops_are_never_proved
+  % pinned: open
 \item \textbf{Time.} A time limit of 300 seconds holds for each check. A wide multiplier
   that is written in another way, and a memory of 1000 words of 32 bits, reach it. The
   answer is \code{error}.
@@ -299,8 +297,7 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   \code{error} when the clock input reaches a data, enable or synchronous reset pin of a
   flop, on either side. The detail asks for a waiver. Such a module gives \code{error} for
   every edit.
-  % pinned: tests/equiv/test_equiv_reset.py::test_a_flop_that_reads_its_clock_as_data_is_an_error,
-  %   tests/equiv/test_equiv_reset.py::test_a_module_with_such_a_flop_is_an_error_for_every_edit
+  % pinned: open
 \item \textbf{Memories with a reset.} A memory with an asynchronous reset makes the proof
   slower. A memory of 16 words of 8 bits takes about 10 seconds, and one of 64 words about
   two minutes. A larger one can reach the time limit, and the answer is then \code{error}.
@@ -310,8 +307,7 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   that only one side has starts with an undefined value. A gate that differs only before
   its first clock edge or its first reset is \code{refuted}. So is a gate that adds a flop
   of its own to an output.
-  % pinned: tests/equiv/test_equiv_first.py::test_a_gate_that_differs_only_in_its_first_state_is_refuted,
-  %   tests/equiv/test_equiv_first_shared.py::test_a_flop_of_the_gate_added_to_an_output_is_refuted_at_every_depth
+  % pinned: open
 \item \textbf{Flops are matched by name.} The match is bit by bit, through every net name
   that both sides have. A register that is an array or a struct is matched in this way too.
   A flop that is renamed between the two sides is not shared in the first step, and the
@@ -583,9 +579,7 @@ or with a raw splice.
   the module compiling in the other configuration. Every operation that adds or removes a
   name refuses it, and so does \apiname{Module.override_net}, for the net and the name it
   keeps. The set of such names is coarse:
-  % pinned: tests/ops/test_instances_review.py::test_an_addition_refuses_a_name_that_disabled_text_declares,
-  %   tests/ops/test_instances_review.py::test_override_net_refuses_a_net_that_disabled_text_holds,
-  %   tests/ops/test_instances_review.py::test_a_name_used_only_in_disabled_text_is_not_removed
+  % pinned: open
   \begin{itemize}
   \item every identifier of the disabled text counts, also one that it only reads
     % pinned: tests/ops/test_stated_limits_calls.py::test_a_name_of_disabled_text_is_refused_as_a_new_name
