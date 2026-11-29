@@ -20,7 +20,7 @@ from hdl_vet.ops.text import (
 )
 from hdl_vet.paths import same_file
 from hdl_vet.session import SessionError
-from hdl_vet.slang_adapter import AdapterError, InstanceInfo, ModuleInfo, driven_bases
+from hdl_vet.slang_adapter import AdapterError, InstanceInfo, ModuleInfo, driven_bases, value_identifiers
 
 
 class _PlanOps(_VetHost):
@@ -114,11 +114,24 @@ class _PlanOps(_VetHost):
 
     def _refuse_disabled(self, op: str, mod: str, info: ModuleInfo, name: str) -> None:
         """Refuse a name that conditional directives hide from this configuration but not from another."""
+        if info.disabled_macro is not None:
+            raise VetError(
+                f"{op} {mod}: a macro is used in text disabled by {info.disabled_macro}; the names it makes cannot "
+                f"be listed, so {name!r} may clash in another configuration. Edit it by hand or with a raw splice."
+            )
         directive = info.disabled_names.get(name)
         if directive is not None:
             raise VetError(
                 f"{op} {mod}: {name!r} appears in text disabled by {directive}; in another configuration "
                 f"the module would no longer compile. Edit it by hand or with a raw splice."
+            )
+
+    def _refuse_conditional(self, op: str, mod: str, info: ModuleInfo, text: str) -> None:
+        """Refuse an expression that reads a signal which only some configurations declare."""
+        for name in sorted(value_identifiers(text) & info.conditional_names.keys()):
+            raise VetError(
+                f"{op} {mod}: {name!r} is declared inside {info.conditional_names[name]}, so another configuration "
+                f"may not have it; the text written here lies outside that directive. Use a raw splice."
             )
 
     def _refresh_all_dirty(self) -> None:
@@ -295,6 +308,7 @@ class _PlanOps(_VetHost):
 
     def _plan_assign(self, mod: str, info: ModuleInfo, target: str, expr: object, planned_port: bool = False) -> _Plan:
         """`planned_port`: `target` is an output port this operation adds, so it is undriven."""
+        self._refuse_conditional("add_assign", mod, info, str(expr))
         if not planned_port:
             ports = {p.name: p for p in info.ports}
             names = set(ports) | {d.name for d in info.decls}

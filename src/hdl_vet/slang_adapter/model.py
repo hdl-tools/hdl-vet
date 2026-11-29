@@ -153,6 +153,68 @@ def _disabled_names(syn: Any) -> dict[str, str]:
     return out
 
 
+_NOT_MACRO = {"`" + k for k in ("ifdef", "ifndef", "elsif", "else", "endif", "define", "undef", "include")}
+
+
+def _directive_facts(syn: Any) -> tuple[str | None, dict[str, str]]:
+    """What the conditional directives of `syn` hide from the loaded configuration.
+
+    The first: the directive of the first disabled text that holds a macro usage (a token that starts
+    with a backtick and is no directive keyword), or None. The second: each net, variable or port
+    declared in text that a conditional region encloses -> the directive that opens the region.
+    """
+    macro: str | None = None
+    where: dict[tuple[Any, int], str] = {}
+    stack: list[str] = []
+    first = True
+
+    def scan(n: Any) -> None:
+        nonlocal macro, first
+        if not isinstance(n, pyslang.parsing.Token):
+            return
+        if first:  # the trivia of the first token lies before the module
+            first = False
+            return
+        for t in n.trivia:
+            if t.kind != pyslang.parsing.TriviaKind.Directive:
+                continue
+            node = t.syntax()
+            kind = _DIRECTIVES.get(str(node.kind).rsplit(".", 1)[-1]) if node is not None else None
+            if kind in ("`ifdef", "`ifndef"):
+                stack.append(f"{kind} {str(getattr(node, 'expr', '')).strip()}")
+            elif kind == "`endif" and stack:
+                stack.pop()
+            if macro is None:
+                for tok in getattr(node, "disabledTokens", None) or ():
+                    if tok.kind == pyslang.parsing.TokenKind.Directive and tok.rawText not in _NOT_MACRO:
+                        expr = getattr(node, "expr", None)
+                        macro = kind if expr is None else f"{kind} {str(expr).strip()}"
+                        break
+        if stack:
+            where[(n.location.buffer, n.location.offset)] = stack[-1]
+
+    syn.visit(scan)
+    names: dict[str, str] = {}
+    sk = pyslang.syntax.SyntaxKind
+
+    def decls(n: Any) -> None:
+        if isinstance(n, pyslang.parsing.Token):
+            return
+        if n.kind in (sk.DataDeclaration, sk.NetDeclaration, sk.PortDeclaration):
+            items = [d.name.valueText for d in _items(n.declarators)]
+        elif n.kind == sk.ImplicitAnsiPort:
+            items = [n.declarator.name.valueText]
+        else:
+            return
+        tok = n.getFirstToken()
+        label = where.get((tok.location.buffer, tok.location.offset))
+        if label is not None:
+            names.update(dict.fromkeys(items, label))
+
+    syn.visit(decls)
+    return macro, names
+
+
 def _generate_names(syn: Any) -> tuple[frozenset[str], frozenset[str]]:
     """Names declared, and base names assigned, inside the generate constructs of a module."""
     sk = pyslang.syntax.SyntaxKind
@@ -382,6 +444,7 @@ class _ModelOps(_DesignHost):
         syn.visit(visit)
         decls, assigns = self._body_items(syn, param_kinds, hdr.parameters is None, path)
         gen_decls, gen_assigned = _generate_names(syn)
+        disabled_macro, conditional = (None, {}) if plain else _directive_facts(syn)
         return ModuleInfo(
             name=name,
             path=path,
@@ -413,6 +476,8 @@ class _ModelOps(_DesignHost):
             disabled_names={} if plain else _disabled_names(syn),
             generate_decls=gen_decls,
             generate_assigned=gen_assigned,
+            disabled_macro=disabled_macro,
+            conditional_names=conditional,
         )
 
     def _body_indent(self, syn: Any) -> str:

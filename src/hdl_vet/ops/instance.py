@@ -156,6 +156,7 @@ class Instance:
         self._port_check("connect", inst, im, port)
         host = v._info(self._mod)
         names = {*host.param_kinds, *host.other_names}
+        v._refuse_conditional("connect", self._mod, host, str(expr))
         v._logic_commit(
             self._plan_connect(inst, im, paths, port, expr, was),
             f"connect {self.target}",
