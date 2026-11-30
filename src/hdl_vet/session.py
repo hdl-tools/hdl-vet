@@ -70,6 +70,7 @@ class Result:
     added: dict[str, bytes] = field(default_factory=dict)  # output-relative POSIX path -> bytes
     dangling: list[Diag] = field(default_factory=list)  # dangling entries the baseline did not have
     lost_drivers: list[tuple[str, str]] = field(default_factory=list)  # (module, signal) driven before, not after
+    undriven_rise: list[tuple[str, str, int, int]] = field(default_factory=list)  # (module, signal, before, after)
     equivalence: list[Record] = field(default_factory=list)  # one record for each comparison of the proof
     enables: list[Enable] = field(default_factory=list)  # one record for each pin of an enable that was looked at
     outside: list[Outside] = field(default_factory=list)  # the raw splices outside the modules, each with its waiver
@@ -99,6 +100,10 @@ class Result:
             lines.append(f"  left dangling: {d.message} in module {d.module} ({where})")
         for module, signal in self.lost_drivers:
             lines.append(f"  last driver removed: signal '{signal}' of module {module} has no driver now")
+        for module, signal, before, after in self.undriven_rise:
+            lines.append(
+                f"  driver lost: signal '{signal}' of module {module}, instances with no driver:{before} -> {after}"
+            )
         for c in self.unexpected_changes:
             name = f" {c.name}" if c.name else ""
             lines.append(f"  unexpected change: {c.kind} {c.path}{name}: {c.before!r} -> {c.after!r}")
@@ -237,6 +242,41 @@ def lost_drivers(before: Design, after: Design) -> list[tuple[str, str]]:
             if name in outputs and (module, name) not in connected and not after.reads_port(module, name):
                 continue
             out.append((module, name))
+    return out
+
+
+def undriven_rise(before: Design, after: Design, lost: Sequence[tuple[str, str]]) -> list[tuple[str, str, int, int]]:
+    """Signals that more instances leave without a driver in `after` than in `before` (#180), and that are live.
+
+    The liveness is the one of `lost_drivers`. A signal that `lost` already holds is left out. A signal
+    that `after` declares and no instance drives has a count there, so no list of the declared names is needed.
+    """
+    plain_b, scoped_b = before.undriven_counts()
+    plain_a, scoped_a = after.undriven_counts()
+    rise_plain = {k: v for k, v in plain_a.items() if v > plain_b.get(k, 0)}
+    rise_scoped = {k: v for k, v in scoped_a.items() if v > scoped_b.get(k, 0)}
+    if not rise_plain and not rise_scoped:
+        return []
+    unused = after.unused_names()
+    connected = _connected_ports(after)
+    read = after.generated_reads(rise_scoped) if rise_scoped else frozenset()
+    held = set(lost)
+    out: list[tuple[str, str, int, int]] = []
+    for module in sorted({m for m, _ in rise_plain} | {m for m, _ in rise_scoped}):
+        try:
+            info = after.module(module)
+        except AdapterError:
+            continue
+        outputs = {p.name for p in info.ports if p.direction != "input"}
+        for name in sorted(n for m, n in rise_scoped if m == module and (m, n) in read):
+            if (module, name) not in held:
+                out.append((module, name, scoped_b.get((module, name), 0), rise_scoped[module, name]))
+        for name in sorted(n for m, n in rise_plain if m == module):
+            if (module, name) in held or (module, name) in unused:
+                continue
+            if name in outputs and (module, name) not in connected and not after.reads_port(module, name):
+                continue
+            out.append((module, name, plain_b.get((module, name), 0), rise_plain[module, name]))
     return out
 
 
@@ -872,8 +912,9 @@ class Session:
         added_paths = {path for path, _ in self._added.values()}
         dangling = _grown(dangling_set(self._baseline, added_paths), dangling_set(self._design, added_paths))
         lost = lost_drivers(self._baseline, self._design)
+        rise = undriven_rise(self._baseline, self._design, lost)
         ok = not new and not unexpected and not unmatched and not new_files and not failed and not dangling and not lost
-        ok = ok and all(r.passed for r in records) and all(e.passed for e in found.enables)
+        ok = ok and not rise and all(r.passed for r in records) and all(e.passed for e in found.enables)
         return Result(
             ok,
             new,
@@ -888,6 +929,7 @@ class Session:
             added=self.added,
             dangling=dangling,
             lost_drivers=lost,
+            undriven_rise=rise,
             equivalence=records,
             enables=found.enables,
             outside=found.outside,

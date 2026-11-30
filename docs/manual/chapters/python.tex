@@ -59,6 +59,8 @@ A saved session holds no \code{"cancelled"}. \code{vet.notes} is the list of not
     outside the modules)
   \item \code{lost_drivers} (the pairs of module and signal that had a driver before the run
     and have none after it)
+  \item \code{undriven_rise} (for each signal that more instances leave without a driver
+    than before: the module, the signal, and the count before and after)
   \item \code{enables} (one record for each pin of an enable that the sign-off looked at)
   \item \code{notes} (the notes of the operations, set by \apiname{Vet.finish} and
     \apiname{Vet.check})
