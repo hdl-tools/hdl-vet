@@ -191,12 +191,25 @@ Items that say so were not checked by a test.
   % pinned: tests/core/test_lost_driver.py::test_a_parameter_change_that_drops_a_driver_is_reported,
   %   tests/core/test_lost_driver_generate.py::test_a_driver_lost_on_a_signal_of_a_generate_block_is_reported,
   %   tests/core/test_lost_driver_generate.py::test_a_pass_of_a_loop_is_named_with_its_index
-\item \textbf{A driver lost in one of several instances.} The count of drivers joins the
-  instances of a module. A signal counts as driven when one instance drives it, whatever
-  the parameter values of that instance are. A module can have two instances, and a run
-  can change one of them. The signal that loses its driver there is hidden by the other
-  instance, and the sign-off accepts the run.
-  % pinned: open
+\item \textbf{A driver that moves from one instance to another.} For each signal the
+  sign-off counts the instances that leave it without a driver, before and after the run.
+  It reports a count that rises. A run can take the driver in one instance and give one to
+  another instance of the same module. A run can also remove an instance that had no
+  driver for the signal. The count is then the same, and the sign-off accepts the run.
+  % pinned: tests/core/test_lost_driver_instances.py::test_a_driver_that_moves_from_one_instance_to_another_is_not_seen,
+  %   tests/core/test_lost_driver_instances_review.py::test_an_instance_without_a_driver_that_goes_hides_a_lost_driver
+\item \textbf{A driver that reaches a signal from outside its body.} A module can drive a
+  signal of an interface through a port. An assignment by a hierarchical name can drive a
+  signal of another module. Instances with the same parameter values share one body in
+  the compiler, and such a driver counts for each of them. A signal that loses its driver
+  in one of them is not reported.
+  % pinned: tests/core/test_lost_driver_instances_review.py::test_a_signal_of_an_interface_is_not_counted_for_each_instance,
+  %   tests/core/test_lost_driver_instances_review.py::test_a_driver_by_a_hierarchical_name_counts_for_each_like_instance
+\item \textbf{An open output of a new instance.} The sign-off judges for the module, not
+  for the instance, whether something reads a signal. A run can add an instance whose
+  output has no driver and is left open. The sign-off reports that output when another
+  instance of the module connects it.
+  % pinned: tests/core/test_lost_driver_instances_review.py::test_an_added_instance_with_an_open_output_without_a_driver_is_reported
 \item \textbf{One configuration.} The sign-off sees the design with the defines of the
   file list. An operation refuses a list that holds a conditional compilation directive,
   because it cannot check another configuration.

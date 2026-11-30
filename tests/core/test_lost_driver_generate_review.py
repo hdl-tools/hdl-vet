@@ -13,14 +13,11 @@ H7  A signal of the module body and a signal of a generate block are two signals
 H8  A run that loses no driver pays nothing for the generate blocks beyond the one walk of the
     drivers: the set of declared signals is built only when a candidate exists.
 
-STATED LIMIT, open as an issue
+A LIMIT THAT IS GONE
 
-- The scan joins every instance of a module under the name of the module. A signal counts as
-  driven when one instance drives it, whatever the parameter values of that instance are. When a
-  module has two instances and a run changes one of them, the signal that loses its driver in
-  that one is hidden by the other, and the sign-off says ok. This holds for a signal of the
-  module body too, since #58. A second, narrow review showed it for two instances with the same
-  values and for two with different values.
+- The review also showed that a driver lost in one instance was hidden by another instance that
+  still drives the signal, for a signal of the module body too, since #58. That was issue #180.
+  test_lost_driver_instances.py has the rules that close it.
 """
 
 from __future__ import annotations

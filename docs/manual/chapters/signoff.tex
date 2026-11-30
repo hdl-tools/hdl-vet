@@ -77,6 +77,12 @@ of each kind.
   this when the driver sat in a generate branch the elaboration does not take. So hdl-vet
   counts the drivers itself, before and after the run.
 
+\item[driver lost: signal 'SIG' of module MODULE, instances with no driver: N -> M]
+  The signal still has a driver in one instance of the module, and it lost the driver in
+  another one. The two numbers count the instances that leave the signal without a driver,
+  before and after the run. A run that adds an instance without a driver for the signal
+  gets this line too.
+
 \item[unexpected change: KIND PATH NAME: BEFORE -> AFTER] The structure of the
   design changed in a way that no operation and no \code{expect} or \code{permit}
   explains. \code{KIND} is the kind of change (see \apiname{Vet.expect}). \code{PATH}
