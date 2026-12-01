@@ -16,9 +16,7 @@ from hdl_vet.paths import same_file, true_case
 from hdl_vet.slang_adapter.records import AdapterError
 from hdl_vet.slang_adapter.text import _BOM, _key, _read
 
-# Warnings slang leaves off by default but that a port-level edit can trigger:
-# an undeclared name in a port connection becomes an implicit net, and a wrong
-# width is only truncated or extended. Deliberately not -Wextra / -Wconversion.
+# ADR-0013 D1
 _ALWAYS_WARN = ("ImplicitNet", "PortWidthTruncate", "PortWidthExpand", "WidthTruncate", "EmptyInputPortConn")
 
 
@@ -148,11 +146,7 @@ class _Shared:
         self.fl = fl
         self._names: dict[str, str] = {}
         self._root = Path(fl.root.anchor) / "__hdlvet__"
-        # Two questions, two answers. `real` maps a path slang reports back to the file
-        # it stands for, and its key is folded, because slang can report another case of
-        # it on Windows. `given` records the buffers slang already holds, and its member
-        # is the path exactly as spelled, because `assignText` is case-sensitive: two
-        # spellings of one header are two buffers, and each `include needs its own.
+        # ADR-0012 D1
         self.real: dict[str, Path] = {}  # synthetic buffer path, folded -> real path
         self.given: set[str] = set()  # the synthetic paths slang holds, as spelled
         self.hbytes: dict[Path, bytes] = {}  # raw bytes of every header registered
@@ -290,9 +284,7 @@ class _Loader:
             cand = self.cache.resolved(base / name)
             if cand in self.overrides or cand.is_file():
                 real = true_case(cand)
-                # `normpath` collapses '..' as text where `resolve()` followed symlinks, so
-                # the asked-for place is only a key when it really is this header. Decided
-                # here, because a re-load must answer from this cache without a syscall.
+                # ADR-0012 D2
                 asked = Path(os.path.normpath(base / name))
                 found = (real, asked if same_file(asked, real) else real)
                 break
@@ -336,10 +328,7 @@ class _Loader:
                 keys = [Path(name)] if name.isascii() else []
                 child_raw = Path(os.path.normpath(name)).parent if keys else None
             else:
-                # Where slang looks first: next to the includer. Register that key only
-                # when the file really resolves there: a header found through an include
-                # directory must not appear next to its includer, or its own relative
-                # includes would resolve from the wrong directory.
+                # ADR-0012 D3
                 keys = []
                 if self.cache.resolved(real_dir / name) == self.cache.resolved(header):
                     keys.append(self.mirror(Path(os.path.normpath(real_dir / name))))
@@ -347,10 +336,7 @@ class _Loader:
                         raw = Path(os.path.normpath(raw_dir / name))
                         keys.append(raw)
                         child_raw = raw.parent
-            # Where slang looks: the spelling the `include asked for. On Windows
-            # `resolve()` canonicalises case, so the real path can differ from it, and a
-            # header asked for in another case would not be found at all. `_resolve` has
-            # already checked that the place is this header.
+            # ADR-0012 D4
             keys.append(self.mirror(asked))
             keys.append(self.mirror(header))
             fresh = False
@@ -426,9 +412,7 @@ class _Loader:
         if not headers <= deps:
             unexpected = True
         if unexpected and self.cache.reuse:
-            # slang bound an include the scan did not predict (a name built by a macro):
-            # it may have found a header an earlier load registered. This state's
-            # history matters from now on, so it is not kept.
+            # ADR-0011 D4
             sh.unsafe = True
             if self.strict:
                 raise _Unsafe()

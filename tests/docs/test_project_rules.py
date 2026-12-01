@@ -91,7 +91,7 @@ def test_the_package_does_not_import_the_tests(path: Path):
 # --- invisible characters ------------------------------------------------------------
 
 
-# Tab and newline are the only control characters a source file has any business holding.
+# Tab, newline and carriage return are the only control characters a source file has any business holding.
 ALLOWED_CONTROL = {"\t", "\n", "\r"}
 # Characters that are not control codes but still show as nothing, or as an ordinary
 # space, so a reader cannot tell them from what they expect.

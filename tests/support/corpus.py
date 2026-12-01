@@ -56,8 +56,7 @@ def _run_bag(*args: str) -> str:
 
 @functools.lru_cache(maxsize=1)
 def _bag_version() -> str:
-    # One subprocess per test run, not per design: at about 0.65 s each this was
-    # over a minute of every run across the corpus files.
+    # ADR-0016 D1
     return _run_bag("--version").strip()
 
 
@@ -114,7 +113,7 @@ def _stamp(path: Path) -> object:
 
 
 def _sample_workbook(cache: Path, version: str) -> Path:
-    # Each template write has a different sha256, so write it once per bag version.
+    # ADR-0016 D2
     book = cache / "_sample" / "sample.xlsx"
     stamp = book.with_name("sample.version")
     if not (book.is_file() and stamp.is_file() and stamp.read_text(encoding="utf-8") == version):

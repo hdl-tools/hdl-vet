@@ -40,7 +40,6 @@ from hdl_vet.session import Session
 IFC = "interface ifc;\n  logic v;\n  modport mp (input v);\nendinterface\n"
 PKG = "package pkg;\n  typedef logic [1:0] two_t;\n  typedef struct packed { logic a; logic b; } pair_t;\nendpackage\n"
 
-# The port `i` of each leaf, by the name of the form.
 FORMS = {
     "plain": "ifc i",
     "modport": "ifc.mp i",

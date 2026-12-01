@@ -82,10 +82,10 @@ def test_roundtrip_included_header_is_untouched():
 @pytest.mark.parametrize(
     "body",
     [
-        b"module m;\r\n  logic a;\r\nendmodule\r\n",  # CRLF
-        b"module m;\n\tlogic\ta;\t// tab\n endmodule\n",  # tabs, leading space
-        "module m; // café µm 中\n  logic a;\nendmodule\n".encode(),  # UTF-8
-        b"module m;\n  logic a;\nendmodule",  # no final newline
+        b"module m;\r\n  logic a;\r\nendmodule\r\n",
+        b"module m;\n\tlogic\ta;\t// tab\n endmodule\n",
+        "module m; // café µm 中\n  logic a;\nendmodule\n".encode(),
+        b"module m;\n  logic a;\nendmodule",
         b"\n\n// only trivia before\nmodule m; endmodule\n\n\n// trailing trivia\n",
     ],
     ids=["crlf", "tabs", "utf8", "no-final-newline", "leading-trailing-trivia"],

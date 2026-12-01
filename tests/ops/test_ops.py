@@ -497,7 +497,6 @@ def test_disconnect_refuses_inputs(vet):
     with pytest.raises(VetError, match="input") as e:
         vet.module("mid").instance("u_l1").disconnect("d")
     message = str(e.value)
-    # The error tells the author the two acceptable ways out.
     assert "'d'" in message and "u_l1" in message
     assert "tie it to a value" in message and "connect('d', <value>, was='a')" in message
     assert "remove the port" in message

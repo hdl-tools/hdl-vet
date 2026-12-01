@@ -211,7 +211,7 @@ def _plan(args: argparse.Namespace, project: Project | None) -> _Plan:
     filelist, base, top = args.filelist, args.base, args.top
     if args.resume is None:
         if project is not None:
-            if filelist is None:  # a file list brings its own base: the project's belongs to the project's file list
+            if filelist is None:  # ADR-0001 D1
                 filelist = project.filelist
                 if base is None:
                     base = project.base

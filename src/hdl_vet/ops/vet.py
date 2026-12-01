@@ -93,7 +93,7 @@ class Vet(_RawOps, _ScopeOps, _PlanOps, _HierOps):
         self.notes: list[str] = []
         self._kept: list[tuple[int, str]] = []  # (index in `notes`, text) the last finish or check gave
         self._depth = 0  # open `group` blocks (a checked operation counts as one while it runs)
-        self._scope: _Scope | None = None  # the open `scope` block, if any
+        self._scope: _Scope | None = None
         # (module, instance) -> modules the instance's baseline path had before `replace_module`
         self._swapped: dict[tuple[str, str], set[str]] = {}
         # (module, signal) pairs that a removed connection or assignment used to drive
@@ -587,7 +587,7 @@ class Vet(_RawOps, _ScopeOps, _PlanOps, _HierOps):
     def group(self) -> Iterator[None]:
         """`with vet.group():` the comparison of the checked operations is made once, at the end."""
         if self._depth:
-            # Part of the outer group (compared at its end), but taken back on its own when it fails.
+            # ADR-0006 D6
             st = self._begin("group")
             self._depth += 1
             try:

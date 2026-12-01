@@ -105,7 +105,7 @@ def starts(notes: list[str], module: str) -> list[str]:
 
 def test_a_pair_that_cancels_leaves_no_note(vet):
     unused(leaf(vet))
-    assert starts(vet.notes, "leaf"), vet.notes  # the note was made
+    assert starts(vet.notes, "leaf"), vet.notes
     leaf(vet).remove_wire("dbg")
     result = vet.finish()
     assert result.ok, result.report()

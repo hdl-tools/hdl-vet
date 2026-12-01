@@ -145,8 +145,7 @@ def _disabled_names(syn: Any) -> dict[str, str]:
             label = kind if expr is None else f"{kind} {str(expr).strip()}"
             for tok in disabled:
                 if tok.kind == ident:
-                    # valueText, not rawText: IEEE 1800 says an escaped identifier of simple-identifier characters
-                    # IS that simple identifier, so '\hidden ' must key as 'hidden'.
+                    # ADR-0013 D2
                     out.setdefault(tok.valueText, label)
 
     syn.visit(scan)
@@ -311,9 +310,7 @@ class _ModelOps(_DesignHost):
         if name == _PROBE:
             raise AdapterError(f"module {name!r}: the name is taken by the tool, rename the module")
         info = self.module(name)
-        # A module with a parameter that has no default cannot be a top. A wrapper instantiates it with a legal
-        # value for each such parameter (`1`, or `logic` for a type): the kind of a port does not depend on the value.
-        # A value that fails a check of the body only adds a diagnostic of the probe, which nobody reads.
+        # ADR-0014 D1
         bs = "\\"  # an escaped identifier takes any name
         given = ", ".join(
             f".{bs}{p.name} ({'logic' if info.param_kinds.get(p.name) == 'type' else '1'})"
@@ -321,7 +318,7 @@ class _ModelOps(_DesignHost):
             if p.default is None and info.param_kinds.get(p.name) != "local"
         )
         text = f"module {_PROBE};\n  {bs}{name} #({given}) __p ();\nendmodule\n"
-        # An option bag of its own: the shared one is not touched (restoring its parameter overrides crashes pyslang).
+        # ADR-0014 D2
         driver = pyslang.driver.Driver()
         driver.addStandardArgs()
         if not driver.parseCommandLine("slang -", pyslang.driver.CommandLineOptions()) or not driver.processOptions():
@@ -345,7 +342,7 @@ class _ModelOps(_DesignHost):
                 sym = pyslang.ast.SymbolKind
                 found = frozenset(p.name for p in inst.body.portList if p.kind == sym.InterfacePort)
         del inst, root, comp  # the symbols go before their compilation
-        if found is None:  # an answer that is not known is not "no interface port"
+        if found is None:  # ADR-0003 D5
             raise AdapterError(f"module {name!r}: cannot be elaborated to read its ports")
         self._ifc_ports[name] = found
         return found

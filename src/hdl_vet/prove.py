@@ -40,7 +40,7 @@ if TYPE_CHECKING:
 __all__ = ["LogicOp", "Outside", "Proof", "Record", "prove"]
 
 _STATUSES = ("proved", "refuted", "error")
-_ENABLED = ("override_net", "insert_cell_on_net")  # the kinds of operation that have an enable
+_ENABLED = ("override_net", "insert_cell_on_net")
 
 
 @dataclass(frozen=True)
@@ -169,7 +169,8 @@ def prove(session: Session, design: Design, ops: Sequence[LogicOp], outside: Seq
     logic = set(by_module) | _moved_modules(session, design)
     below = {module: _below(design, module) for module in by_module}
     reads = _read_from_outside(session, design, list(by_module))
-    order = sorted(by_module, key=lambda module: len(below[module] & set(by_module)))  # stable: ties keep script order
+    # stable: ties keep the order of `ops` (logic checks, then marks)
+    order = sorted(by_module, key=lambda module: len(below[module] & set(by_module)))
     done: dict[str, list[Record]] = {}
     inert: dict[str, list[str]] = {}
     with tempfile.TemporaryDirectory(prefix="hdl_vet_proof_", ignore_cleanup_errors=True) as folder:
@@ -251,9 +252,7 @@ def _judge(
     except Exception as exc:
         status, detail = "error", f"the check could not be run: {type(exc).__name__}: {exc}"
         used = {}
-    # The gold can leave a value undefined, so the gate may "choose" it: equal by that freedom only. It is no
-    # proof when the value can be seen from outside the module (a port, or a pin of a child kept as a box). The
-    # engine decides that from the netlist of the gold (`equiv._leads_outside`), not from names.
+    # ADR-0005 D1
     if status == "proved" and seen:
         status, detail = "error", f"not proved, because the input design is undefined at a port: {detail}"
     if status not in _STATUSES:  # only the engine's three answers count
@@ -421,7 +420,7 @@ def _moved_modules(session: Session, design: Design) -> set[str]:
                         found.add(here.module)
         return found
     except Exception:
-        return set(design.modules())  # a doubt costs time, never a wrong proof
+        return set(design.modules())  # ADR-0003 D3
 
 
 def _same_children(session: Session, design: Design, module: str, logic: set[str], memo: dict[str, bool]) -> list[str]:
@@ -435,7 +434,7 @@ def _same_children(session: Session, design: Design, module: str, logic: set[str
         children = {inst.module for inst in design.module(module).instances}
         return sorted(c for c in children if _identical(session, design, c, logic, memo, ()))
     except Exception:
-        return []  # a doubt costs time (the engine looks into the child), never a wrong proof
+        return []  # ADR-0003 D4
 
 
 def _outside_changed(session: Session, design: Design, path: Path) -> bool:

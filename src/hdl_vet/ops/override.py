@@ -121,8 +121,7 @@ def _run(module: Module, net: str, value: str, enable: str, keep: str | None, wa
     wanted = f"{enable} ? {value} : {keep_name}"
     mine = [a for a in info.assigns if a.left == net]
     old_ports = _old_ports(v, mod)
-    # One override for a net. What the run registered decides. A mux of the input design counts only
-    # when it looks like the output of an earlier run: its select is a port that the input design has.
+    # ADR-0009 D1
     key = ("override_net", mod, net)
     known = next((c for c in v._checks if c.key == key and c.kind == _OP), None)
     if known is not None:
@@ -168,7 +167,7 @@ def _run(module: Module, net: str, value: str, enable: str, keep: str | None, wa
         expects=expects,
         check=_Check(("override_net", mod, net), _OP, (mod, net, enable, value, keep_name, waiver)),
     )
-    # Every refusal comes before the commit: `_retarget` only decides here and moves the checks after it.
+    # ADR-0009 D2
     moves = _retarget(module, net, keep_name, found, _OP)
     v._commit_all(_OP, [plan])
     if found.kind == "instance":
@@ -328,10 +327,7 @@ def _retarget(module: Module, net: str, keep: str, found: _Found, op: str) -> di
     for c in v._checks:
         if found.kind == "assign" and c.kind == "add_assign" and c.args[:2] == (mod, net):
             moved = (c.key[0], c.key[1], keep, *c.key[3:])
-            # This rewrite does not go through `_set_check`, so it has to refuse a key that
-            # another post-condition already holds. An assignment and its removal share one
-            # key, so a `keep` name an earlier operation of this run touched would give two
-            # checks under one key. `save` accepts that and `restore` refuses it as damaged.
+            # ADR-0009 D3
             if any(other.key == moved for other in v._checks if other is not c):
                 raise VetError(
                     f"{op} {mod}: the keep name {keep!r} already has a post-condition from an "
