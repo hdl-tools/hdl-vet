@@ -44,6 +44,8 @@ STATED LIMITS
 - An undefined value does not cancel in the first step. `a ^ a` with a flop `a` that has no reset
   is 0 in hardware and undefined in the model. A gate `(a ^ a) | d` against the gold `d` is
   "refuted", and that is wrong. Write the edit without the flop, or give a waiver.
+  (Lifted by rule I30 of test_equiv_first_defined.py: a flop that only the gate has starts
+  with a defined value, and this pair is "proved". A test of this file shows it.)
 - I6 is not shown by a test. No construct was found that passes every check before the proof,
   is "proved" by the induction, and has a cell with no model other than the two of I5.
 - The first step costs time: about 4 seconds on the large generated design, measured before

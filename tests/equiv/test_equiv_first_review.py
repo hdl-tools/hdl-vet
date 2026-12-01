@@ -29,6 +29,8 @@ STATED LIMITS (the first is shown by a test)
 
 - An undefined value does not cancel in the first step, also in a mux written with gates:
   `(s & d) | (~s & d)` with a flop `s` is "refuted" against `d`, and that is wrong.
+  (Lifted by rule I30 of test_equiv_first_defined.py: a flop that only the gate has starts
+  with a defined value. The test of this limit now asks for "proved".)
 - I8 shares only what is the same. A pair with flops, whose edit rewrites arithmetic that feeds
   a wide multiplier on a path with no flop to an output, can still reach the time limit. The
   answer is then "error", and the detail says "timed out".

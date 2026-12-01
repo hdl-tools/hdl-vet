@@ -45,7 +45,9 @@ STATED LIMITS
 - A flop of the same name that carries another value on the two sides is "refuted" (it was so
   before, by the induction).
 - An undefined value of a flop that only the gate has does not cancel: `(a ^ a) | d` is "refuted"
-  against `d` when the gold has no flop `a`.
+  against `d` when the gold has no flop `a`. (Lifted by rule I30 of
+  test_equiv_first_defined.py: such a flop starts with a defined value, and the pair is
+  "proved". A test of this file shows it.)
 """
 
 from __future__ import annotations
