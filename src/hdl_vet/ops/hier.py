@@ -189,7 +189,6 @@ class _HierOps(_VetHost):
                             f"another signal"
                         )
 
-        # the data type of the new ports
         if type is not None or width is not None:
             base, pwidth = (type if type is not None else "logic"), width
             if sig is not None:

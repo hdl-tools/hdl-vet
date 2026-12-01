@@ -68,6 +68,10 @@ The tests are in folders by area:
 | `perf` | the cost of a load |
 | `support` | helpers and designs that the tests share |
 
+## Decision records
+
+The folder `docs/adr` holds the decision records. A record states the decisions of one design area and the reason for each. In the code, a pointer is a comment such as `# ADR-0003 D4`. It names decision 4 of record 0003. The file `tests/docs/test_adr.py` states the rules.
+
 ## Set up
 
 You need Python 3.11 or newer. CI uses uv. Create a virtual environment and install hdl-vet with the tools for development:

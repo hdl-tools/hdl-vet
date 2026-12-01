@@ -29,7 +29,8 @@ class RawSplice:
     end: int
     text: bytes
     waiver: str | None
-    modules: tuple[str, ...]  # the modules whose text holds the range (none or two: not one)
+    # the modules whose text holds the range (only a range in exactly one module is judged as inside it)
+    modules: tuple[str, ...]
     marked: bool = False
 
 

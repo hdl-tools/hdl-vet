@@ -25,8 +25,7 @@ def true_case(path: Path) -> Path:
     if path.name in names:
         return path
     folded = path.name.casefold()
-    # sorted(): if a case-sensitive directory holds several matches, one of them wins the
-    # same way every run, so a design does not load differently from one run to the next.
+    # ADR-0010 D1
     return next((path.with_name(n) for n in sorted(names) if n.casefold() == folded), path)
 
 
@@ -56,10 +55,7 @@ def within(path: Path, parent: Path) -> bool:
     path, parent = Path(path).resolve(), Path(parent).resolve()
     if path == parent or parent in path.parents:
         return True
-    # A spelling that `resolve()` cannot canonicalise still has to be placed, because the
-    # callers are guards against replacing or deleting the user's files. Asking about the
-    # parts of `path` that exist is enough: `parent` cannot hold a path without holding
-    # that path's nearest existing ancestor.
+    # ADR-0010 D2
     return any(same_file(step, parent) for step in (path, *path.parents))
 
 
@@ -101,8 +97,7 @@ class Spelling:
             name = path.name
             if name not in held:
                 folded = name.casefold()
-                # sorted(): a case-sensitive directory holding several matches picks the
-                # same one every run, so a design does not load differently each time.
+                # ADR-0010 D1
                 name = next((n for n in sorted(held) if n.casefold() == folded), name)
             out = real_parent / name
         self._known[path] = out

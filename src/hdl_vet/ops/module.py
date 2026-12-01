@@ -154,11 +154,7 @@ class Module:
         info = v._info(mod)
         v._refuse_conditional("add_wire", mod, str(width or ""))
         v._refuse_conditional("add_wire", mod, type, True)
-        # Inside a group a `remove_wire` of this name is queued but not loaded, so `info`
-        # still shows the declaration. Skipping on it signed off on a design without the
-        # wire, and left the name undeclared for the next operation. The registered check of
-        # the removal says so without a re-load, which would place the declaration above the
-        # one an earlier call of this run added instead of below it (#57).
+        # ADR-0007 D1
         gone = any(c.kind == "remove_wire" and c.key == ("wire", mod, name) for c in v._checks)
         existing = None if gone else next((d for d in info.decls if d.name == name), None)
         if existing is not None:
@@ -185,9 +181,7 @@ class Module:
         eol = _eol(data)
         text = info.body_indent.encode() + f"{type_text} {name};".encode() + eol
         v._need_editable(f"add_wire {mod}", info.path)
-        # Behind the last wire that an earlier call added and a load put into the text, so the
-        # order of the calls is kept (#170). The registered checks are in the order of the calls,
-        # are saved, and name only wires still added (a removal replaces the check of its wire).
+        # ADR-0007 D2
         where = nl + 1
         mine = {c.key[2] for c in v._checks if c.kind == "add_wire" and c.key[:2] == ("wire", mod)}
         for d in info.decls:
@@ -505,10 +499,7 @@ class Module:
                         f"{op} {mod}: port {nxt.name!r} takes its direction and type from {name!r}; "
                         f"remove or declare it first"
                     )
-            # An expectation of port-added means this run added the port, so the pair cancels
-            # and neither change can be seen. The cancel goes on the plan: `run` can be tried
-            # again after a re-load, so it must only read (#57). A real removal still expects
-            # port-removed when the design we started from had the port.
+            # ADR-0006 D3
             base = v.session.baseline_snapshot()
             had = any(name in base[p].ports for p in paths if p in base)
             added = set(v.session.expected_at("port-added", name))
@@ -547,10 +538,7 @@ class Module:
                     v._drove.extend(
                         (host, base) for c in inst.connections if c.port == name for base in driven_bases(c.expr)
                     )
-                # The connection of this port goes, so the check of a `connect` to it can say nothing.
-                # The retirement is data on the plan, applied at the commit: a refusal later in this
-                # loop must not lose the check. The expectation of that `connect` is forgotten when the
-                # first design had no such connection (#57).
+                # ADR-0006 D4
                 seg = _segment(inst.name)
                 at_paths = [f"{b}.{seg}" for b in v.module_paths(host) if f"{b}.{seg}" in snap]
                 cancels = [
@@ -612,8 +600,7 @@ class Module:
                     splices = [(info.name_end, info.params_close + 1, _list_gap(data, info.params_close))]
                 else:
                     splices = [remove_all(data, decls)]
-            # If this run added the parameter, the pair cancels (#57). The baseline decides here,
-            # not an expectation: `_expect_param` registers param-changed for a change that stays.
+            # ADR-0006 D5
             base = v.session.baseline_snapshot()
             undone = all(name not in base[p].params for p in paths if p in base)
             hosts = v._instances_of(mod)

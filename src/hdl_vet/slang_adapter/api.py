@@ -43,8 +43,7 @@ def load(
     fl = filelist if isinstance(filelist, Filelist) else read_filelist(filelist, base=base)
     if cache is None:
         ov = {Path(k).resolve(): bytes(v) for k, v in (overrides or {}).items()}
-        # Even one load asks for the same header many times; a private cache
-        # covers that. Nothing of it outlives the load.
+        # ADR-0011 D2
         use = LoadCache(reuse=False)
     else:
         cache.bind(fl)
@@ -66,9 +65,7 @@ def load(
         except _Unsafe:
             shared = use._shared = None  # redo the load on a fresh state
         except BaseException as e:
-            # Entries are stored only once whole, so a refusal before any registration
-            # (bad UTF-8, top not found) leaves the state valid; anything else may
-            # have left a half-registered header or version behind.
+            # ADR-0011 D3
             if shared.dirty or not isinstance(e, AdapterError):
                 use._shared = None
                 if reused and not isinstance(e, AdapterError):

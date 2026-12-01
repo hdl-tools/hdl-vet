@@ -170,9 +170,6 @@ def equivalent_bytes(a: bytes, b: bytes) -> bool:
         return False
 
 
-# Directives that reach text beyond the place where they stand (an unknown name is a use of a macro).
-
-
 _OPEN_CLOSE = {
     "module": "endmodule",
     "macromodule": "endmodule",
@@ -207,6 +204,7 @@ def _why_not_inside(text: bytes, which: str) -> str | None:
     return None
 
 
+# Directives that reach text beyond the place where they stand (an unknown name is a use of a macro).
 _DIRECTIVES = frozenset(
     {
         "include",

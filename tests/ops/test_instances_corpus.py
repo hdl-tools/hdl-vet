@@ -99,7 +99,7 @@ def test_reset_synchronisers_swapped_for_a_tech_cell_on_demo_ss(demo, cell):
     assert r.added == {"hdl_vet_added/tech_rst_sync.sv": TECH_CELL.encode()}
     paths = {f"{TOP}.u_bag_rst_sync_D_{dom}" for dom in DOMAINS}
     assert {c.path for c in r.changes if c.kind == "module-changed"} == paths
-    assert {c.path for c in r.changes} == paths  # nothing changed anywhere else
+    assert {c.path for c in r.changes} == paths
     assert [(rec.op, rec.status) for rec in vet.log] == [("add_file", "applied")] + [("replace_module", "applied")] * 4
     assert vet.notes == []
 

@@ -50,17 +50,7 @@ class _Plan:
     expects: list[tuple[str, str, str]] = field(default_factory=list)
     permits: list[tuple[str, str, str]] = field(default_factory=list)
     check: _Check | None = None
-    # The inverses, for an operation that undoes one of this run (see `_commit`). They are
-    # data on the plan, not something the operation does while it looks at the design.
-    #
-    # The rule a checked body has to keep is narrower than "only read", which this comment
-    # used to say. A body runs inside `Vet._begin` / `Vet._rollback`, which take back the
-    # text, the queue, the stages, the expectations, the added files, the loaded design,
-    # `log`, `notes`, `_checks`, `_swapped` and the tail of `_drove`. A mutation of any of
-    # those is safe, because a refusal or a rolled-back group restores it; `remove_instance`
-    # relies on that for `drop_expects`, `_drop_registered` and `_drove` (#95, checked, not
-    # reachable). Anything the checkpoint does NOT hold must go on the plan instead, and so
-    # must a decision that the body would otherwise make twice.
+    # ADR-0006 D1
     cancels: list[tuple[str, str, str]] = field(default_factory=list)  # expectations to forget
     retires: list[tuple[str, ...]] = field(default_factory=list)  # keys of checks to drop at the commit
     forgets: list[str] = field(default_factory=list)  # paths whose required expectations (and below) go

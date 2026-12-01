@@ -284,7 +284,7 @@ def test_an_escaped_name_that_is_a_keyword_or_a_plain_name(tmp_path: Path, writt
         top.remove_instance(written, module="leaf")
         top.remove_port("y")
     assert again.finish().ok
-    assert LEAF  # shared with test_manual_findings.py
+    assert LEAF  # LEAF comes from findings_design.py; this keeps its import in use
 
 
 # --- H6 -----------------------------------------------------------------------------------------

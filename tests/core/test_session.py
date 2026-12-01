@@ -262,8 +262,7 @@ def test_pure_rename_gives_no_new_diagnostic(kit):
 
 
 def test_renaming_a_warning_bearing_net_is_reported(kit):
-    # Conservative by design: inside edited text a warning must match exactly,
-    # because "one implicit net went, another came" is also what a typo looks like.
+    # ADR-0005 D2
     s = Session(kit.filelist, top="top")
     replace(s, kit.top, b"spare_q", b"spare_q_renamed")
     s.expect("connection-changed", "top.u_spare", "q")

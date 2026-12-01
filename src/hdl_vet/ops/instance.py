@@ -585,7 +585,6 @@ class Instance:
             raise VetError(f"{op} {target}: cannot find the module name in the text")
         splices.append((inst.module_start, inst.module_end, module.encode()))
 
-        # connections
         conns = inst.connections
         drop = {i for i, c in enumerate(conns) if c.port in drop_ports}
         w = _common_width(
@@ -615,7 +614,6 @@ class Instance:
                 raise VetError(f"{op} {target}: cannot find the name of connection {c.port!r} in the text")
             splices.append((a, a + len(c.port), ports[c.port].encode()))
 
-        # parameter overrides, then the added ones
         ovs = inst.param_overrides
         odrop = {i for i, o in enumerate(ovs) if o.name in drop_params}
         replaced = {
@@ -664,8 +662,7 @@ class Instance:
         v._logic_gate(f"{op} {target}", waiver)
 
         before = v.session.loaded
-        # The first module of each instance is the one of the design the session started from:
-        # putting it back is no change, so the expectation is not made and the earlier ones go.
+        # ADR-0006 D2
         base = v.session.baseline_snapshot()
         back = [p for p in paths if p in base and base[p].module == module]
         fresh_paths = [p for p in paths if p not in back]

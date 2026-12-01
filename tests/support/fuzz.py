@@ -96,8 +96,7 @@ class Generator:
         self.count = 0
         self.added: dict[tuple[str, str], list[str]] = {}  # (module, kind) -> names that this run added
         self.assigned: dict[str, list[str]] = {}
-        # A net is driven once in a run: a script that drives it with a second expression after a
-        # removal is refused on its second run (the net is already driven), and that is no fault.
+        # ADR-0018 D1
         self.driven: dict[str, set[str]] = {}
 
     def name(self, kind: str) -> str:
@@ -244,7 +243,6 @@ def check(
     script: list[str] = []
     stage = "N1"
     try:
-        # The run.
         stage = "run"
         fl = _copy(original, Path(filelist), work / "in1")
         vet = Vet(Session(fl, top=top))

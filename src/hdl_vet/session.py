@@ -218,7 +218,7 @@ def lost_drivers(before: Design, after: Design) -> list[tuple[str, str]]:
     unused = after.unused_names()
     connected = _connected_ports(after)
     out: list[tuple[str, str]] = []
-    # one pass per design: asking `drivers_in` per signal re-walks every instance each time (#58)
+    # ADR-0015 D1
     lost = before.driven_signals() - after.driven_signals()
     elaborated = after.elaborated_modules()  # a module the run left out of the design is not a lost driver
     # a signal of a generate block is a signal of its own kind, named by its scope (`g.mid`), compared with its own kind
@@ -347,8 +347,7 @@ class Session:
         self._orig: dict[Path, bytes] = {}
         for p in self._fl.files:
             self._orig[p] = self._read(p)
-        # File-system answers (which file an include resolves to) cannot change
-        # between this session's loads: it re-loads from its own bytes.
+        # ADR-0011 D1
         self._load_cache = LoadCache()
         self._load_fl: Filelist = self._fl  # what the design is loaded from: `_fl` plus the added files
         self._added: dict[str, tuple[Path, bytes]] = {}  # output name -> (real path, bytes), in the order added
@@ -582,9 +581,7 @@ class Session:
     def _refresh(self) -> None:
         if not any(len(q) for q in self._queue.values()):
             return
-        # If the edited text cannot be loaded, put everything back: otherwise the
-        # text would be ahead of the loaded design, and a script that caught the
-        # error would plan its next edit on a model that no longer matches it.
+        # ADR-0006 D7
         text, queue, waiting = dict(self._text), self._queue, self._waiting
         maps = {p: list(stages) for p, stages in self._maps.items()}
         self._apply_queue()
@@ -938,7 +935,8 @@ class Session:
     def _run_proof(self, proof: Callable[[Session, Design], Proof] | None, design: Design, failed: list[str]) -> Proof:
         """The records of the equivalence check. An exception of the check is a failed check, not an escape."""
         if proof is None:
-            # No comparison was given: a marked module cannot be called equal. (`Vet.finish` always gives one.)
+            # No comparison was given: a marked module cannot be called equal.
+            # (`Vet.finish` gives one when a check or a mark exists.)
             marked: dict[str, list[str]] = {}
             for m in self._marks:
                 if m.kind in ("splice", "logic"):

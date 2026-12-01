@@ -120,7 +120,7 @@ def _ev_override_net(session: Session, a: tuple[Any, ...], design: Design) -> st
     m = _module_of(design, mod)
     if m is None:
         return _MISSING.format(f"override_net {mod} {net}")
-    # The text may have been edited by hand since (the proof judges what it does), so only the mux is looked for.
+    # ADR-0008 D1
     if not any(x.left == net and {enable, keep} <= set(tokens(x.right)) for x in m.assigns):
         return f"override_net {mod} {net}: no assignment of {net} uses {enable} and {keep} any more"
     return None

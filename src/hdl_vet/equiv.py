@@ -375,12 +375,12 @@ def _unknown_parameters(gold: Source, gate: Source, module: str, params: Mapping
     """
     if not params:
         return None
-    from hdl_vet import slang_adapter  # here and not at the top: the adapter loads pyslang, which is large
+    from hdl_vet import slang_adapter  # ADR-0002 D1
 
     for label, side in (("gold", gold), ("gate", gate)):
         try:
             known = slang_adapter.parameter_names(side.files, side.incdirs, side.defines, module)
-        except Exception as exc:  # any refusal of the reader is an answer, not an exception
+        except Exception as exc:  # ADR-0003 D1
             return f"cannot read the parameters of {module} in the {label}: {exc}"
         for name in params:
             if name not in known:
@@ -467,7 +467,7 @@ def _parameters_differ(gold: Source, gate: Source, module: str, params: Mapping[
     The netlist holds the parameters only as they were used, so the reader of `hdl_vet.slang_adapter` is
     asked, for the instances that the child found as boxes. A doubt is an answer, not a pass.
     """
-    from hdl_vet import slang_adapter  # here and not at the top: the adapter loads pyslang, which is large
+    from hdl_vet import slang_adapter  # ADR-0002 D1
 
     try:
         wanted = [(str(m), str(p)) for m, p in json.loads(boxes.read_text(encoding="utf-8"))]
@@ -480,7 +480,7 @@ def _parameters_differ(gold: Source, gate: Source, module: str, params: Mapping[
             found[label] = slang_adapter.instance_parameters(
                 side.files, side.incdirs, side.defines, module, params, names
             )
-        except Exception as exc:  # any refusal of the reader is an answer, not an exception
+        except Exception as exc:  # ADR-0003 D1
             return f"cannot read the parameter values of the inert children in the {label}: {exc}"
     for child, path in wanted:
         before, after = found["gold"].get(path), found["gate"].get(path)
@@ -523,9 +523,7 @@ def _write_list(path: Path, side: Source, seen: Callable[[Path | str], str]) -> 
     for folder in side.incdirs:
         lines.append(f'-I "{seen(folder)}"')
     for name, value in side.defines.items():
-        # Inside the double quotes of the reader's file only four things are special: the quote itself,
-        # the backslash, `$` (an environment variable, dropped when unknown) and the line break.
-        # The quote is escaped. The other three cannot be passed on, so the define is refused.
+        # ADR-0004 D1
         if not _MACRO_NAME.match(name):
             raise _Refused(f"the define {name!r} has a name that Yosys cannot take (a plain identifier is needed)")
         if value is None:
@@ -540,8 +538,7 @@ def _write_list(path: Path, side: Source, seen: Callable[[Path | str], str]) -> 
 
 def _posix(path: Path | str) -> str:
     text = Path(path).resolve().as_posix()
-    # Inside the quotes of the reader's file `$` starts an environment variable that is dropped
-    # when it is unknown, and a backslash or a quote ends or escapes the text. None is passed on.
+    # ADR-0004 D2
     if any(c in text for c in '"\\$\n\r'):
         raise _Refused(
             f"the path {text!r} has a character (a quote, backslash, $ or line break) that Yosys cannot take"
@@ -582,8 +579,7 @@ class _Seen:
 # --- the Yosys scripts (pure text, built from checked names) ---------------------------------------
 
 
-# `memory -nomap` of Yosys 0.71 without `opt_mem` (it makes a bit only written with a constant that constant, #159)
-# and without `memory_bmux2rom` and `opt_mem_widen` (not needed, left out in doubt).
+# ADR-0004 D3
 _MEMORY_PASSES = (
     "opt_mem_priority",
     "opt_mem_feedback",
@@ -1294,8 +1290,7 @@ def _decide(spec: Mapping[str, Any]) -> tuple[str, str]:
     code, log = _run_yosys(prepare_script(module, free, ties, drop), "prepare")
     if code != 0:
         return "error", _problem(log)
-    # The clocks come first (a module that cannot be judged costs no proof), and they are read after
-    # the ties and a clean-up: a clock mux with a tied select is its input.
+    # ADR-0004 D4
     gold_clean, gate_clean = _load("check.json", "gold"), _load("check.json", "gate")
     if gold_clean is None or gate_clean is None:
         return "error", "the netlist for the clock check is missing"
@@ -1481,7 +1476,7 @@ def _child(spec_path: str) -> int:
     try:
         spec = json.loads(Path(spec_path).read_text(encoding="utf-8"))
         status, detail = _decide(spec)
-    except BaseException as exc:  # a trap or crash of the tool is an answer, not an exception
+    except BaseException as exc:  # ADR-0003 D2
         status, detail = "error", f"Yosys crashed: {type(exc).__name__}: {exc}"
     Path("result.json").write_text(json.dumps({"status": status, "detail": detail}), encoding="utf-8")
     return 0
