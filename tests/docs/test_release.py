@@ -70,7 +70,8 @@ LEFT OPEN
 - (Done after the release of 0.1.0: the README and the manual say
   `pip install hdl-vet`.)
 - The README's relative links do not work on the PyPI page.
-- Actions are pinned by tag, not by commit hash.
+- Actions are pinned by tag, not by commit hash. The two actions of rule P13, which
+  build and publish the packages in release.yml, are pinned by commit hash.
 """
 
 from __future__ import annotations
