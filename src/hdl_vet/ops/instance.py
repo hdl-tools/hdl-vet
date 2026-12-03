@@ -157,6 +157,7 @@ class Instance:
         host = v._info(self._mod)
         names = {*host.param_kinds, *host.other_names}
         v._refuse_conditional("connect", self._mod, str(expr))
+        v._refuse_member("connect", self._mod, inst.module, port)
         v._logic_commit(
             self._plan_connect(inst, im, paths, port, expr, was),
             f"connect {self.target}",
@@ -253,6 +254,7 @@ class Instance:
         args.value(f"set_param {self.target}", "value", value)
         inst, im = self._lookup(("overrides",), ("params",))
         v._refuse_conditional("set_param", self._mod, str(value))
+        v._refuse_member("set_param", self._mod, inst.module, name, kind="parameter")
         self._guard_overrides("set_param", inst)
         paths = self._paths("set_param")
         kind = im.param_kinds.get(name)
@@ -433,6 +435,12 @@ class Instance:
             return
         if was is not None and cur != was:
             raise DriftError(f"{op} {target}: the instance instantiates {cur!r}, not {was!r} (or {module!r})")
+        v._refuse_member(op, self._mod, module, None)
+        # every name the statement has after the call; a name that is taken away (dropped, or renamed) is not one
+        pnames = [ports.get(c.port, c.port) for c in inst.connections if c.port and c.port not in drop_ports]
+        v._refuse_member(op, self._mod, module, *connect, *pnames, *ports.values(), *unconnected)
+        onames = [params.get(o.name, o.name) for o in inst.param_overrides if o.name and o.name not in drop_params]
+        v._refuse_member(op, self._mod, module, *set_params, *onames, *params.values(), kind="parameter")
         paths = self._paths(op)
 
         old_info, new_info = v._info(cur), v._info(module)

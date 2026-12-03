@@ -50,10 +50,9 @@ D17  The `type=` text of `add_wire`, `add_port` and `add_param` is an argument t
 D18  A name that an import outside every directive brings is taken, also when a second import of
      the same package stands inside a directive.
 
-- STATED LIMIT, open as an issue: the name of a port, a parameter or a module of ANOTHER module
-  is no expression, and it is not looked at. `connect` to a port, `set_param` and
-  `propagate_param` of a parameter, and `replace_module` to a module that only one configuration
-  declares are accepted, and the other configuration does not compile.
+- A LIMIT THAT IS GONE: the name of a port, a parameter or a module of ANOTHER module is no
+  expression, and it was not looked at. That was issue #178. test_conditional_other_module.py
+  has the rules D22 to D27 that refuse such a name.
 - STATED LIMIT: a guard with another directive between its `ifndef` and its `define` is no guard
   for D14, and a name from such a file is refused.
 

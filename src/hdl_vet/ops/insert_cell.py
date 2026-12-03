@@ -155,6 +155,9 @@ def _run(
     _guards(module, _OP, info, enable, keep_name, waiver, _old_ports(v, mod), fail)
     for expr in (*pins.values(), *given.values()):
         v._refuse_conditional(_OP, mod, expr)
+    v._refuse_member(_OP, mod, cell, None)
+    v._refuse_member(_OP, mod, cell, *three, *pins, *open_pins)
+    v._refuse_member(_OP, mod, cell, *given, kind="parameter")
     if (other := v._other_use(info, name, "instance")) is not None:
         raise fail(f"the name {name!r} is already used by {other}")
     v._refuse_disabled(_OP, mod, info, name)

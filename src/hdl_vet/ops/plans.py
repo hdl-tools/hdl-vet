@@ -135,6 +135,17 @@ class _PlanOps(_VetHost):
                 f"the text written here lies outside that directive. Use a raw splice."
             )
 
+    def _refuse_member(self, op: str, mod: str, module: str, *names: str | None, kind: str = "port") -> None:
+        """Refuse a port or parameter of `module`, or `module` itself (None), that one configuration declares."""
+        for name in names:
+            directive = self.session.loaded.conditional_member(module, name)
+            if directive is not None:
+                what = f"{kind} {name!r} of module {module}" if name is not None else f"module {module!r}"
+                raise VetError(
+                    f"{op} {mod}: {what} is declared inside {directive}, so another configuration may not have it; "
+                    f"the text written here lies outside that directive. Use a raw splice."
+                )
+
     def _refresh_all_dirty(self) -> None:
         """Re-load when anything this Vet edited since the last load is still waiting."""
         self._sync()
