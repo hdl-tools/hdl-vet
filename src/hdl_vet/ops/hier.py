@@ -221,7 +221,12 @@ class _HierOps(_VetHost):
             if out and i == n:
                 assert sig is not None  # noqa: S101 - an output always has a source signal
                 plans.append(self._plan_assign(m, infos[m], name, sig, planned_port=not port_plan.skip))
+        if signal is not None:  # an expression of the module that reads it
+            self._refuse_conditional(op, mods[-1] if out else mods[0], signal)
+        if out or signal is None:  # the first module's own port is what its instance connects
+            self._refuse_member(op, name, mods[0], name)
         for (host, iname), child in sorted(targets.items()):
+            self._refuse_member(op, name, child, name)  # a port the module already has is connected here
             handle = Instance(self, host, iname)  # type: ignore[arg-type]  # self is a Vet: this is one of its mixins
             inst = self._instance_info(host, iname)
             handle._refuse_connection_list("connect", inst)
@@ -255,6 +260,7 @@ class _HierOps(_VetHost):
         if kind != "value":
             what = "a localparam" if kind == "local" else "a type parameter"
             raise VetError(f"{op}: parameter {name!r} of module {mods[-1]!r} is {what}, not an overridable value")
+        self._refuse_member(op, mods[-1], mods[-1], name, kind="parameter")
         pinfo = next((p for p in dest.params if p.name == name), None)
         if pinfo is None:
             raise VetError(
@@ -273,6 +279,8 @@ class _HierOps(_VetHost):
         while k > 0 and passes_on(k - 1):
             k -= 1
         plans: list[_Plan] = []
+        for m in mods[1 : k + 1]:  # the instance of each of these gets `.NAME(NAME)`
+            self._refuse_member(op, m, m, name, kind="parameter")
         if k > 0:
             for m in mods[:k]:
                 if name in infos[m].param_kinds:

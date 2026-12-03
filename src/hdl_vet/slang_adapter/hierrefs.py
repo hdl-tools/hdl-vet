@@ -37,7 +37,7 @@ def _generated(scope: Any, prefix: str = "") -> Iterator[tuple[str, Any]]:
 
 
 _SK = pyslang.syntax.SyntaxKind
-_Region = tuple[Any, int, int, str]  # buffer, start, end, the directive that opens it
+_Region = tuple[Any, int, int, str, bool]  # buffer, start, end, the directive that opens it, has an else branch
 
 
 def _kind(node: Any) -> str:
@@ -664,19 +664,7 @@ class _HierRefOps(_DesignHost):
         """The directive that makes `sym` conditional for the module `body`, or None."""
         if getattr(sym, "location", None) is None:
             return None
-        sm = self._sm
-        loc = sym.location
-        while sm.isMacroLoc(loc):  # a macro whose text holds a conditional directive
-            macro = str(sm.getMacroName(loc))
-            if any(macro in self._tree_facts(t)[1] for t in self._trees.values()):
-                return f"a conditional directive in the macro `{macro}"
-            loc = sm.getExpansionLoc(loc)
-        tree = self._tree_of(loc)
-        regions = [] if tree is None else self._tree_facts(tree)[0]
-        mod = body.definition.syntax
-        mod_loc = self._original(mod.getFirstToken().location)
-        mod_end = mod.getLastToken().range.end.offset
-        label = self._region_at(loc, regions, (mod_loc, mod_end))
+        label = self._label_at(sym.location, body.definition.syntax, True)
         if label is not None:
             return label
         top = getattr(sym, "syntax", None)
@@ -686,14 +674,71 @@ class _HierRefOps(_DesignHost):
             return self._import_label(body, str(top.header.name.valueText), str(sym.name))
         return None
 
+    def _label_at(self, loc: Any, mod: Any, leave_out_module: bool) -> str | None:
+        """The directive that holds `loc`: a macro with a directive, or a region (one around `mod` may be left out)."""
+        sm = self._sm
+        while sm.isMacroLoc(loc):  # a macro whose text holds a conditional directive
+            macro = str(sm.getMacroName(loc))
+            if any(macro in self._tree_facts(t)[1] for t in self._trees.values()):
+                return f"a conditional directive in the macro `{macro}"
+            loc = sm.getExpansionLoc(loc)
+        tree = self._tree_of(loc)
+        regions = [] if tree is None else self._tree_facts(tree)[0]
+        holds = None
+        if leave_out_module:
+            head, tail = mod.getFirstToken().location, mod.getLastToken().location
+            # fail safe: a module that starts or ends in a macro, or in two files, is not "whole" in one file
+            if not (sm.isMacroLoc(head) or sm.isMacroLoc(tail)) and head.buffer == tail.buffer:
+                holds = (head, mod.getLastToken().range.end.offset)
+        return self._region_at(loc, regions, holds)
+
+    def conditional_member(self, module: str, name: str | None = None) -> str | None:
+        """The directive that makes a port or a parameter `name` of `module` (or `module` itself) conditional.
+
+        Read from the syntax of the definition, so a module with no instance works. A port or a parameter counts
+        when a declaration of it stands inside a conditional region (a region round the whole module does not
+        count). With no name, the definition of the module is judged, and every region counts.
+        """
+        found = self._comp.tryGetDefinition(module, self._comp.getRoot()).definition
+        if found is None or found.syntax is None:
+            return None
+        mod = found.syntax
+        if name is None:
+            return self._label_at(mod.getFirstToken().location, mod, False)
+        labels: list[str | None] = []
+
+        def visit(n: Any) -> None:
+            ident = getattr(n, "name", None)
+            if _kind(n) not in _NAMED or ident is None or ident.valueText != name:
+                return
+            up, member = n, False
+            # the module's own port or parameter: no subroutine, block or nested unit lies between
+            while up is not None and not (
+                _kind(up) in _UNITS and up.getFirstToken().location == mod.getFirstToken().location
+            ):
+                if _kind(up) in _INNER or _kind(up) in _UNITS:
+                    return
+                member = member or _kind(up) in _MEMBERS
+                up = up.parent
+            if member and self._sm.isMacroLoc(ident.location):  # shortcut: every name a macro makes is refused
+                labels.append(
+                    f"a macro (`{self._sm.getMacroName(ident.location)}) that may differ in another configuration"
+                )
+            elif member:
+                labels.append(self._label_at(ident.location, mod, True))
+
+        mod.visit(visit)
+        return next((x for x in labels if x is not None), None)
+
     def _region_at(self, loc: Any, regions: list[_Region], holds: tuple[Any, int] | None = None) -> str | None:
         """The directive of the region that holds `loc`, or that holds an include line that led to its file.
 
         A region that holds the whole module `holds` = (its first location, its end offset) does not count.
         """
         while True:
-            for buffer, start, end, label in regions:
+            for buffer, start, end, label, branched in regions:
                 whole = holds is not None and buffer == holds[0].buffer and start <= holds[0].offset and end >= holds[1]
+                whole = whole and not branched  # with an `else` the other configuration can have another module
                 if buffer == loc.buffer and start < loc.offset < end and not whole:
                     return label
             loc = self._sm.getIncludedFrom(loc.buffer)
@@ -748,12 +793,24 @@ class _HierRefOps(_DesignHost):
         A region runs from an `ifdef` or `ifndef` to its `endif`. An include guard (`ifndef NAME` with
         `define NAME` as the first directive in it) is no region.
         """
-        root = tree.root
         cache: dict[int, tuple[list[_Region], frozenset[str]]] = self.__dict__.setdefault("_cond_cache", {})
         hit = cache.get(id(tree))
         if hit is not None:
             return hit
-        open_: list[tuple[Any, int, str, bool]] = []
+        regions, macros = self._scan_regions(tree.root)
+        if getattr(tree.root, "endOfFile", None) is None:
+            # A tree of one member has no end-of-file token, so an `else` after the member is out of reach.
+            # The same text with a member behind it has one: its `else` marks the regions that open there.
+            first = self._original(tree.root.getFirstToken().location).buffer
+            text = self._sm.getSourceText(first).rstrip("\x00") + "\nmodule __hdlvet_end; endmodule\n"
+            more = self._scan_regions(pyslang.syntax.SyntaxTree.fromText(text).root)[0]
+            branched = {start for _, start, _, _, br in more if br}
+            regions = [(b, s, e, lb, br or (b == first and s in branched)) for b, s, e, lb, br in regions]
+        cache[id(tree)] = (regions, macros)
+        return cache[id(tree)]
+
+    def _scan_regions(self, root: Any) -> tuple[list[_Region], frozenset[str]]:
+        open_: list[tuple[Any, int, str, bool, bool]] = []
         regions: list[_Region] = []
         macros: set[str] = set()
 
@@ -774,22 +831,40 @@ class _HierRefOps(_DesignHost):
                     at = node.directive.location
                     expr = str(node.expr).strip()
                     guard = kind == "`ifndef" and _guard_name(trivia, i) == expr
-                    open_.append((at.buffer, at.offset, f"{kind} {expr}", guard))
+                    open_.append((at.buffer, at.offset, f"{kind} {expr}", guard, False))
+                elif kind in ("`else", "`elsif") and open_:
+                    open_[-1] = (*open_[-1][:4], True)
                 elif kind == "`endif" and open_:
-                    buffer, start, label, guard = open_.pop()
+                    buffer, start, label, guard, branched = open_.pop()
                     if not guard:
-                        regions.append((buffer, start, node.directive.location.offset, label))
+                        regions.append((buffer, start, node.directive.location.offset, label, branched))
 
         root.visit(scan)
         if (eof := getattr(root, "endOfFile", None)) is not None:  # an `endif` at the end of a file is its trivia
             scan(eof)
         # A tree of one member has no end-of-file token to read: what is still open ends with the file.
-        regions += [(buffer, start, 1 << 62, label) for buffer, start, label, guard in open_ if not guard]
-        cache[id(tree)] = (regions, frozenset(macros))
-        return cache[id(tree)]
+        regions += [(buffer, start, 1 << 62, label, br) for buffer, start, label, guard, br in open_ if not guard]
+        return regions, frozenset(macros)
 
 
+_NAMED = ("Declarator", "TypeAssignment", "ExplicitAnsiPort", "ExplicitNonAnsiPort")
+_MEMBERS = (
+    "ImplicitAnsiPort",
+    "ExplicitAnsiPort",
+    "ExplicitNonAnsiPort",
+    "PortDeclaration",
+    "ParameterDeclaration",
+    "TypeParameterDeclaration",
+)
 _COND = frozenset({"`ifdef", "`ifndef"})
-_INNER = ("FunctionDeclaration", "TaskDeclaration", "GenerateBlock", "IfGenerate", "LoopGenerate", "CaseGenerate")
+_INNER = (
+    "FunctionDeclaration",
+    "TaskDeclaration",
+    "ClassDeclaration",
+    "GenerateBlock",
+    "IfGenerate",
+    "LoopGenerate",
+    "CaseGenerate",
+)
 _UNRESOLVED = "a place that hdl-vet cannot look up"
 _UNITS = ("ModuleDeclaration", "InterfaceDeclaration", "ProgramDeclaration", "PackageDeclaration")
