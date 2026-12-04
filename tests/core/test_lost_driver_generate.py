@@ -42,8 +42,9 @@ STATED LIMITS
 
 - The candidates are the nets and variables that a generate block declares. A signal that a
   procedural block inside a generate block declares is not one.
-- This scan joins the instances of a module, as the scan of #58 does. The count of instances of
-  test_lost_driver_instances.py (#180) reports a signal that one instance still drives.
+- This scan joins the instances of a module, as the scan of #58 does. The comparison by the path
+  of the instance of test_lost_driver_paths.py (#180, #186) reports a signal that another
+  instance still drives.
 - A driver lost through a hierarchical assignment from another module is not looked at, as
   before.
 """
