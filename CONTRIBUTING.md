@@ -52,6 +52,7 @@ The package `slang_adapter` is the only place that imports `pyslang`:
 | `snapshots.py` | the structure of the design, for the comparison of the sign-off |
 | `diagnostics.py` | diagnostics, drivers, signals that are undriven or unused |
 | `hierrefs.py` | hierarchical references, the drivers and the constants of a signal |
+| `facts.py` | for each instance, the signals that have no driver |
 | `pins.py` | the connection of a pin on every elaborated instance of a module |
 | `records.py`, `text.py` | the data classes, helpers for tokens and identifiers |
 | `host.py` | types only, for the type checker |

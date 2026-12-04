@@ -20,6 +20,7 @@ from hdl_vet.slang_adapter.api import (
 )
 from hdl_vet.slang_adapter.design import Design
 from hdl_vet.slang_adapter.diagnostics import driven_bases
+from hdl_vet.slang_adapter.facts import InstanceFacts
 from hdl_vet.slang_adapter.loading import LoadCache
 from hdl_vet.slang_adapter.loading import _Loader as _Loader
 from hdl_vet.slang_adapter.records import (
@@ -62,6 +63,7 @@ __all__ = [
     "Diag",
     "Driver",
     "DriverDetail",
+    "InstanceFacts",
     "InstanceInfo",
     "InstanceSite",
     "InstanceSnap",

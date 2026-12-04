@@ -17,7 +17,7 @@ A LIMIT THAT IS GONE
 
 - The review also showed that a driver lost in one instance was hidden by another instance that
   still drives the signal, for a signal of the module body too, since #58. That was issue #180.
-  test_lost_driver_instances.py has the rules that close it.
+  test_lost_driver_paths.py has the rules that close it.
 """
 
 from __future__ import annotations

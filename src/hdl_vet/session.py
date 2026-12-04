@@ -35,7 +35,7 @@ from hdl_vet.filelist import Filelist, read_filelist
 from hdl_vet.paths import same_file
 from hdl_vet.prove import Outside, Proof, Record
 from hdl_vet.signoff import Change, Expect, check_changes, diff_snapshots, new_diagnostics
-from hdl_vet.slang_adapter import AdapterError, Design, Diag, InstanceSnap, LoadCache, ModuleInfo, load
+from hdl_vet.slang_adapter import AdapterError, Design, Diag, InstanceFacts, InstanceSnap, LoadCache, ModuleInfo, load
 from hdl_vet.splice import OffsetMap, RawMark, RawSplice, Splice, SpliceQueue, apply_splices, unified_diff
 
 __all__ = ["ADDED_DIR", "HEADER_MARK", "Comparison", "Result", "Session", "SessionError", "describe"]
@@ -70,7 +70,7 @@ class Result:
     added: dict[str, bytes] = field(default_factory=dict)  # output-relative POSIX path -> bytes
     dangling: list[Diag] = field(default_factory=list)  # dangling entries the baseline did not have
     lost_drivers: list[tuple[str, str]] = field(default_factory=list)  # (module, signal) driven before, not after
-    undriven_rise: list[tuple[str, str, int, int]] = field(default_factory=list)  # (module, signal, before, after)
+    undriven_instances: list[tuple[str, str, str]] = field(default_factory=list)  # (instance path, module, signal)
     equivalence: list[Record] = field(default_factory=list)  # one record for each comparison of the proof
     enables: list[Enable] = field(default_factory=list)  # one record for each pin of an enable that was looked at
     outside: list[Outside] = field(default_factory=list)  # the raw splices outside the modules, each with its waiver
@@ -100,10 +100,8 @@ class Result:
             lines.append(f"  left dangling: {d.message} in module {d.module} ({where})")
         for module, signal in self.lost_drivers:
             lines.append(f"  last driver removed: signal '{signal}' of module {module} has no driver now")
-        for module, signal, before, after in self.undriven_rise:
-            lines.append(
-                f"  driver lost: signal '{signal}' of module {module}, instances with no driver:{before} -> {after}"
-            )
+        for path, module, signal in self.undriven_instances:
+            lines.append(f"  driver lost: signal '{signal}' of instance {path} (module {module}) has no driver")
         for c in self.unexpected_changes:
             name = f" {c.name}" if c.name else ""
             lines.append(f"  unexpected change: {c.kind} {c.path}{name}: {c.before!r} -> {c.after!r}")
@@ -219,17 +217,20 @@ def lost_drivers(before: Design, after: Design) -> list[tuple[str, str]]:
     connected = _connected_ports(after)
     out: list[tuple[str, str]] = []
     # ADR-0015 D1
-    lost = before.driven_signals() - after.driven_signals()
+    facts_b, facts_a = before.instance_facts(), after.instance_facts()
+    driven_b, driven_a = _driven(facts_b), _driven(facts_a)
+    lost = driven_b[0] - driven_a[0]
     elaborated = after.elaborated_modules()  # a module the run left out of the design is not a lost driver
     # a signal of a generate block is a signal of its own kind, named by its scope (`g.mid`), compared with its own kind
-    scoped = before.generated_driven() - after.generated_driven()
+    scoped = driven_b[1] - driven_a[1]
     if scoped:  # the declared signals are listed only when there is a candidate (H8)
         scoped &= after.generated_declared()  # a signal whose block is gone has not lost a driver (H4)
     read = after.generated_reads(scoped) if scoped else frozenset()
     for module in sorted(({m for m, _ in lost} | {m for m, _ in scoped}) & elaborated):
         try:
             info = after.module(module)
-        except AdapterError:
+        except AdapterError:  # a module that the model cannot describe (U13): nothing says it is unread
+            out.extend((module, n) for m, n in sorted(lost | scoped) if m == module)
             continue
         outputs = {p.name for p in info.ports if p.direction != "input"}
         declared = outputs | {d.name for d in info.decls}  # a name `after` no longer declares is not a lost driver
@@ -245,39 +246,54 @@ def lost_drivers(before: Design, after: Design) -> list[tuple[str, str]]:
     return out
 
 
-def undriven_rise(before: Design, after: Design, lost: Sequence[tuple[str, str]]) -> list[tuple[str, str, int, int]]:
-    """Signals that more instances leave without a driver in `after` than in `before` (#180), and that are live.
+def _driven(facts: dict[str, InstanceFacts]) -> tuple[set[tuple[str, str]], set[tuple[str, str]]]:
+    """`(module, name)` that some instance drives, for module signals and for generate-block signals (scoped)."""
+    plain = {(f.module, n) for f in facts.values() for n in f.plain - f.undriven}
+    return plain, {(f.module, n) for f in facts.values() for n in f.scoped - f.undriven_scoped}
 
-    The liveness is the one of `lost_drivers`. A signal that `lost` already holds is left out. A signal
-    that `after` declares and no instance drives has a count there, so no list of the declared names is needed.
+
+def undriven_instances(before: Design, after: Design, lost: Sequence[tuple[str, str]]) -> list[tuple[str, str, str]]:
+    """`(path, module, signal)` that an instance of `after` leaves without a driver (#186), when it is live.
+
+    Not reported: a signal that the instance of that path in `before` (same module) also left without a driver.
+    The liveness is the one of `lost_drivers`. A signal that `lost` already holds is left out.
     """
-    plain_b, scoped_b = before.undriven_counts()
-    plain_a, scoped_a = after.undriven_counts()
-    rise_plain = {k: v for k, v in plain_a.items() if v > plain_b.get(k, 0)}
-    rise_scoped = {k: v for k, v in scoped_a.items() if v > scoped_b.get(k, 0)}
-    if not rise_plain and not rise_scoped:
+    facts_a, facts_b = after.instance_facts(), before.instance_facts()
+    found: list[tuple[str, str, str, bool]] = []  # path, module, name, a generate-block signal
+    for path, f in facts_a.items():
+        old = facts_b.get(path)
+        known = old is not None and old.module == f.module
+        if old is None or not known:
+            old = InstanceFacts(f.module, frozenset(), frozenset(), frozenset(), frozenset())  # a new instance (U4)
+        # an inout of a new instance shows no driver (U14); one that had a driver in this instance is a loss
+        found += [(path, f.module, n, False) for n in f.undriven - old.undriven if known or n not in f.inout]
+        found += [(path, f.module, n, True) for n in f.undriven_scoped - old.undriven_scoped]
+    held = set(lost)
+    found = [x for x in found if (x[1], x[2]) not in held]
+    if not found:
         return []
     unused = after.unused_names()
     connected = _connected_ports(after)
-    read = after.generated_reads(rise_scoped) if rise_scoped else frozenset()
-    held = set(lost)
-    out: list[tuple[str, str, int, int]] = []
-    for module in sorted({m for m, _ in rise_plain} | {m for m, _ in rise_scoped}):
-        try:
-            info = after.module(module)
-        except AdapterError:
-            continue
-        outputs = {p.name for p in info.ports if p.direction != "input"}
-        for name in sorted(n for m, n in rise_scoped if m == module and (m, n) in read):
-            if (module, name) not in held:
-                out.append((module, name, scoped_b.get((module, name), 0), rise_scoped[module, name]))
-        for name in sorted(n for m, n in rise_plain if m == module):
-            if (module, name) in held or (module, name) in unused:
-                continue
-            if name in outputs and (module, name) not in connected and not after.reads_port(module, name):
-                continue
-            out.append((module, name, plain_b.get((module, name), 0), rise_plain[module, name]))
-    return out
+    read = after.generated_reads({(m, n) for _, m, n, g in found if g}) if any(g for *_, g in found) else frozenset()
+    outputs: dict[str, set[str] | None] = {}
+    out: list[tuple[str, str, str]] = []
+    for path, module, name, in_block in found:
+        if in_block:
+            live = (module, name) in read
+        else:
+            if module not in outputs:
+                try:
+                    outputs[module] = {p.name for p in after.module(module).ports if p.direction != "input"}
+                except AdapterError:
+                    outputs[module] = None
+            ports = outputs[module]
+            live = ports is None or (
+                ((module, name) not in unused or name in facts_a[path].inout)  # slang calls an inout unused
+                and not (name in ports and (module, name) not in connected and not after.reads_port(module, name))
+            )
+        if live:
+            out.append((path, module, name))
+    return sorted(out)
 
 
 def _has_header(data: bytes) -> bool:
@@ -909,7 +925,7 @@ class Session:
         added_paths = {path for path, _ in self._added.values()}
         dangling = _grown(dangling_set(self._baseline, added_paths), dangling_set(self._design, added_paths))
         lost = lost_drivers(self._baseline, self._design)
-        rise = undriven_rise(self._baseline, self._design, lost)
+        rise = undriven_instances(self._baseline, self._design, lost)
         ok = not new and not unexpected and not unmatched and not new_files and not failed and not dangling and not lost
         ok = ok and not rise and all(r.passed for r in records) and all(e.passed for e in found.enables)
         return Result(
@@ -926,7 +942,7 @@ class Session:
             added=self.added,
             dangling=dangling,
             lost_drivers=lost,
-            undriven_rise=rise,
+            undriven_instances=rise,
             equivalence=records,
             enables=found.enables,
             outside=found.outside,

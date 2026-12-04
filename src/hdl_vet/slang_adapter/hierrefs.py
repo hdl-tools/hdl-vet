@@ -3,37 +3,18 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterable, Sequence
 from typing import Any
 
 import pyslang
 
+from hdl_vet.slang_adapter.facts import InstanceFacts, _generated, instance_facts
 from hdl_vet.slang_adapter.host import _DesignHost
 from hdl_vet.slang_adapter.model import _DIRECTIVES
 from hdl_vet.slang_adapter.records import AdapterError, BindRef, Driver, DriverDetail, HierRef, InstanceSite
 from hdl_vet.slang_adapter.text import _first_token
 
 _HEAD_RE = re.compile(r"\s*([A-Za-z_][A-Za-z0-9_$]*)")
-
-
-def _generated(scope: Any, prefix: str = "") -> Iterator[tuple[str, Any]]:
-    """`(scoped name, symbol)` of each net or variable in the elaborated generate blocks of `scope`, at any depth.
-
-    A block name, a loop pass as `name[index]`, then the name: `g.mid`, `g[1].t`. An unnamed block has
-    the name the compiler gives it (`genblk1`). A block that the elaboration does not take is skipped.
-    """
-    sk = pyslang.ast.SymbolKind
-    for m in scope:
-        if getattr(m, "isUninstantiated", False):
-            continue
-        if m.kind == sk.GenerateBlock:
-            yield from _generated(m, f"{prefix}{m.name}.")
-        elif m.kind == sk.GenerateBlockArray:
-            for p in m:
-                if p.kind == sk.GenerateBlock and not p.isUninstantiated:
-                    yield from _generated(p, f"{prefix}{m.name}[{p.arrayIndex}].")
-        elif prefix and m.kind in (sk.Net, sk.Variable) and m.name:
-            yield prefix + str(m.name), m
 
 
 _SK = pyslang.syntax.SyntaxKind
@@ -174,87 +155,11 @@ class _HierRefOps(_DesignHost):
                 seen.append(body)
         return bodies
 
-    def _is_driven(self, member: Any) -> bool:
-        """True when `member` has a driver or a declaration initialiser (a member that is no net or variable: False)."""
-        try:
-            drivers = self._analyze().getDrivers(member)
-        except TypeError:
-            return False
-        return getattr(member, "initializer", None) is not None or any(
-            d.isInputPort or d.containingSymbol.kind != pyslang.ast.SymbolKind.InstanceBody for d in drivers
-        )
-
-    def driven_signals(self) -> frozenset[tuple[str, str]]:
-        """Every `(module, name)` net or variable that has a driver in some elaborated body.
-
-        The same facts as `drivers_in`, for the whole design in one pass. It exists because
-        asking `drivers_in` per name re-walks every instance each time (`_canonical_bodies`),
-        so a scan over all signals cost modules times signals times instances. Here the
-        instances are walked once and each member is read once. A declaration initialiser
-        counts as a driver. A member that is not a net or variable is not listed. The signals
-        of generate blocks are not here: `generated_driven` has them, as a set of its own.
-        """
-        sk = pyslang.ast.SymbolKind
-        return frozenset(
-            (module, str(member.name))
-            for module, module_bodies in self._bodies_by_module().items()
-            for body in module_bodies
-            for member in body
-            if getattr(member, "name", "") and member.kind in (sk.Net, sk.Variable) and self._is_driven(member)
-        )
-
-    def generated_driven(self) -> frozenset[tuple[str, str]]:
-        """Every `(module, scoped name)` of a generate-block net or variable that has a driver (#117).
-
-        A set apart from `driven_signals`: a module signal with an escaped name that reads `g.mid` and the
-        signal `mid` of a block `g` read the same, and are two signals.
-        """
-        return frozenset(
-            (module, scoped)
-            for module, module_bodies in self._bodies_by_module().items()
-            for body in module_bodies
-            for scoped, member in _generated(body)
-            if self._is_driven(member)
-        )
-
-    def undriven_counts(
-        self,
-    ) -> tuple[dict[tuple[str, str], int], dict[tuple[str, str], int]]:
-        """For the whole design: the instances that declare a signal and leave it without a driver (#180).
-
-        Two counters, one walk of the instances: the signals of the module bodies by `(module, name)`, and
-        those of generate blocks by `(module, scoped name)` (two signals, as in `generated_driven`). Instances
-        that share a canonical body are judged once and counted each. A signal that every instance drives is absent.
-        """
-        sk = pyslang.ast.SymbolKind
-        self._analyze()  # the canonical bodies are known only after the analysis
-        # Only the children of a canonical body are analysed: an instance under a like parent is counted
-        # as its twin under the analysed parent, so the walk goes down through canonical bodies, once per use.
-        uses: dict[int, list[Any]] = {}
-        todo: list[Any] = [s.canonicalBody or s.body for s in self._comp.getRoot().topInstances]
-        while todo:
-            body = todo.pop()
-            uses.setdefault(id(body), [body, 0])[1] += 1
-            scopes = [body]
-            while scopes:
-                for m in scopes.pop():
-                    if getattr(m, "isUninstantiated", False):
-                        continue
-                    if m.kind == sk.Instance:
-                        todo.append(m.canonicalBody or m.body)
-                    elif m.kind in (sk.InstanceArray, sk.GenerateBlock, sk.GenerateBlockArray):
-                        scopes.append(m)
-        plain: dict[tuple[str, str], int] = {}
-        scoped: dict[tuple[str, str], int] = {}
-        for body, n in uses.values():
-            module = body.definition.name
-            for member in body:
-                if getattr(member, "name", "") and member.kind in (sk.Net, sk.Variable) and not self._is_driven(member):
-                    plain[module, str(member.name)] = plain.get((module, str(member.name)), 0) + n
-            for name, member in _generated(body):
-                if not self._is_driven(member):
-                    scoped[module, name] = scoped.get((module, name), 0) + n
-        return plain, scoped
+    def instance_facts(self) -> dict[str, InstanceFacts]:
+        """Each instance under the top by path, with the signals that it leaves undriven (see `facts.py`)."""
+        if self._facts is None:
+            self._facts = instance_facts(self._comp, self._analyze())
+        return self._facts
 
     def generated_declared(self) -> frozenset[tuple[str, str]]:
         """Every `(module, scoped name)` of a net or variable that an elaborated generate block declares."""
