@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 
 from hdl_vet.ops import args
 from hdl_vet.ops.common import VetError, _Check, _Plan
@@ -11,6 +12,15 @@ from hdl_vet.ops.host import _VetHost
 from hdl_vet.ops.instance import Instance
 from hdl_vet.ops.text import _IDENT, _bare_name, _did_you_mean, _judged_width, _logic_type, _range, _unsegment
 from hdl_vet.slang_adapter import AdapterError, InstanceInfo, ModuleInfo, is_simple_identifier, tokens
+
+
+@contextmanager
+def _named(op: str) -> Iterator[None]:
+    """Raise a refusal of an inner step again, with the call that made it in front (#190)."""
+    try:
+        yield
+    except VetError as e:
+        raise type(e)(f"{op}: {e}") from e
 
 
 class _HierOps(_VetHost):
@@ -216,11 +226,12 @@ class _HierOps(_VetHost):
                 continue
             if special and i == n:
                 continue
-            port_plan = self._plan_add_port(m, name, decl, infos[m], self.module_paths(m), _judged_width(pwidth))
-            plans.append(port_plan)
-            if out and i == n:
-                assert sig is not None  # noqa: S101 - an output always has a source signal
-                plans.append(self._plan_assign(m, infos[m], name, sig, planned_port=not port_plan.skip))
+            with _named(op):
+                port_plan = self._plan_add_port(m, name, decl, infos[m], self.module_paths(m), _judged_width(pwidth))
+                plans.append(port_plan)
+                if out and i == n:
+                    assert sig is not None  # noqa: S101 - an output always has a source signal
+                    plans.append(self._plan_assign(m, infos[m], name, sig, planned_port=not port_plan.skip))
         if signal is not None:  # an expression of the module that reads it
             self._refuse_conditional(op, mods[-1] if out else mods[0], signal)
         if out or signal is None:  # the first module's own port is what its instance connects
@@ -229,12 +240,14 @@ class _HierOps(_VetHost):
             self._refuse_member(op, name, child, name)  # a port the module already has is connected here
             handle = Instance(self, host, iname)  # type: ignore[arg-type]  # self is a Vet: this is one of its mixins
             inst = self._instance_info(host, iname)
-            handle._refuse_connection_list("connect", inst)
+            with _named(op):
+                handle._refuse_connection_list("connect", inst)
             where = handle.paths
             if not where:
                 raise VetError(f"{op}: {host}.{iname} is not elaborated under the top at a known path")
             expr = signal if (host == mods[0] and not out and signal is not None) else name
-            plans.append(handle._plan_connect(inst, infos[child], where, name, expr, None))
+            with _named(op):
+                plans.append(handle._plan_connect(inst, infos[child], where, name, expr, None))
         self._commit_all(op, plans, f"{op} {name}")
 
     def propagate_param(self, name: str, to: str, *, default: object | None = None) -> None:
@@ -317,12 +330,15 @@ class _HierOps(_VetHost):
         for i in range(n):
             if i < k:
                 handle, inst = handles[i]
-                plans.append(
-                    self._plan_add_param(
-                        mods[i], name, pinfo.type_text, dtext, infos[mods[i]], self.module_paths(mods[i])
+                with _named(op):
+                    plans.append(
+                        self._plan_add_param(
+                            mods[i], name, pinfo.type_text, dtext, infos[mods[i]], self.module_paths(mods[i])
+                        )
                     )
-                )
-                plans.append(handle._plan_set_param(inst, [paths[i + 1]], name, name, None, force=True, permit=False))
+                    plans.append(
+                        handle._plan_set_param(inst, [paths[i + 1]], name, name, None, force=True, permit=False)
+                    )
             else:
                 plans.append(_Plan("add_param", mods[i], skip=True))
                 plans.append(_Plan("set_param", f"{mods[i]}.{inames[i]}", skip=True))
