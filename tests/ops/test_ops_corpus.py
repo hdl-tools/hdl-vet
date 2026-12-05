@@ -133,6 +133,9 @@ def test_golden_edits_on_demo_ss(demo):
         ("port-added", f"{TOP}.u_main_wrapper", "dft_en_i"),
         ("connection-changed", f"{TOP}.u_main_wrapper", "dft_en_i"),
         *{("param-changed", f"{TOP}.{s}", "Stages") for s in SYNCS},
+        # #123: the wire that add_wire writes, and the register that follows the new Stages
+        ("declaration-changed", TOP, "dft_en_q"),
+        *{("declaration-changed", f"{TOP}.{s}", "q") for s in SYNCS},
     }
     assert [rec.status for rec in vet.log] == ["applied"] * 9
 
