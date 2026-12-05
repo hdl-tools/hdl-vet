@@ -37,6 +37,7 @@ class PortInfo:
     end: int
     type_text: str = ""  # ANSI: the data type as `logic ...` with packed dimensions ("" if unknown)
     unpacked: bool = False  # ANSI: the port has unpacked dimensions
+    attr_start: int = -1  # offset of the `(*` before the port; -1 when it has no attribute
 
 
 @dataclass(frozen=True)
@@ -120,6 +121,7 @@ class InstanceInfo:
     is_array: bool = False  # an instance array `u [3:0] (...)`
     conn_directive: str | None = None  # a conditional directive inside the connection list
     override_directive: str | None = None  # ... inside the parameter value list
+    attr_start: int = -1  # offset of the `(*` before the instantiation; -1 when it has none or a macro is in it
 
     def connection(self, port: str) -> ConnInfo:
         for c in self.connections:
@@ -201,6 +203,9 @@ class InstanceSnap:
     port_resolved: dict[str, str] = field(default_factory=dict)  # the type behind any alias
     delay: str = ""  # a gate's written delay, e.g. "#2"; "" for none and for a module instance
     strength: str = ""  # a gate's written drive strength, e.g. "(strong1, strong0)"
+    attrs: dict[str, str] = field(
+        default_factory=dict
+    )  # "instance:N", "module:N", "port.P:N", "decl.D:N" -> value text
     decls: dict[str, str] = field(default_factory=dict)  # net and variable of the body -> "variable T" | "net N T"
 
 

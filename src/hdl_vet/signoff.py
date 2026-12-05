@@ -116,12 +116,30 @@ class Expect:
     required: bool = True
     exact: bool = False  # `path` is a hierarchical path, not a glob pattern
     below: bool = False  # matches every path strictly below `path`
-    # the script registered it with `Vet.expect` or `Vet.permit`; no operation forgets it. Not used to match.
+    # the script registered it with `Vet.expect` or `Vet.permit`; no operation forgets it. It also decides what covers
+    # an `attribute-changed`: a permit of an operation does so only when it names that kind.
     script: bool = False
 
 
 def _port(p: tuple[str, int] | None) -> str | None:
     return None if p is None else f"{p[0]} {p[1]}"
+
+
+def _attr_compared(key: str, a: InstanceSnap, b: InstanceSnap, same_module: bool) -> bool:
+    """An attribute goes with its object: it counts when the object is on the `after` side.
+
+    An object that is removed reports none. One that is added reports each attribute it has.
+    """
+    if key.startswith("instance:"):
+        return True
+    if not same_module:
+        return False
+    if key.startswith("module:"):
+        return True
+    obj = key[: key.rindex(":")]
+    if obj.startswith("port."):
+        return obj[5:] in b.ports
+    return obj[5:] in b.decls
 
 
 def diff_snapshots(before: Mapping[str, InstanceSnap], after: Mapping[str, InstanceSnap]) -> list[Change]:
@@ -137,10 +155,14 @@ def diff_snapshots(before: Mapping[str, InstanceSnap], after: Mapping[str, Insta
             continue
         if a.module != b.module:
             out.append(Change("module-changed", path, "", a.module, b.module))
-        if a.module == b.module:
+        same = a.module == b.module
+        if same:
             for n in set(a.decls) | set(b.decls):
                 if a.decls.get(n) != b.decls.get(n):
                     out.append(Change("declaration-changed", path, n, a.decls.get(n), b.decls.get(n)))
+        for n in set(a.attrs) | set(b.attrs):
+            if a.attrs.get(n) != b.attrs.get(n) and _attr_compared(n, a, b, same):
+                out.append(Change("attribute-changed", path, n, a.attrs.get(n), b.attrs.get(n)))
         for n in set(a.params) | set(b.params):
             if a.params.get(n) != b.params.get(n):
                 out.append(Change("param-changed", path, n, a.params.get(n), b.params.get(n)))
@@ -167,6 +189,8 @@ def diff_snapshots(before: Mapping[str, InstanceSnap], after: Mapping[str, Insta
 
 
 def _matches(e: Expect, c: Change) -> bool:
+    if c.kind == "attribute-changed" and not e.script and e.kind != "attribute-changed":
+        return False  # no operation writes an attribute: a wildcard permit of one does not cover it
     if e.below:
         where = c.path.startswith(e.path + ".")
     elif e.exact:

@@ -12,6 +12,24 @@ from hdl_vet.slang_adapter.host import _DesignHost
 from hdl_vet.slang_adapter.records import InstanceSnap
 from hdl_vet.slang_adapter.text import _clean_text
 
+
+def _token_text(node: Any) -> str:
+    """The tokens of `node` as written, with one space where white space or a comment stood between two.
+
+    A string keeps every character it has: it is one token. A regex over the text would not know it.
+    """
+    parts: list[str] = []
+
+    def visit(n: Any) -> None:
+        if isinstance(n, pyslang.parsing.Token):
+            if parts and len(n.trivia) > 0:
+                parts.append(" ")
+            parts.append(n.rawText)
+
+    node.visit(visit)
+    return "".join(parts)
+
+
 _UNNAMED = re.compile(r"\$\d+")  # slang numbers an unnamed struct or union per compilation
 
 
@@ -139,6 +157,9 @@ class _SnapshotOps(_DesignHost):
             for conn in sym.portConnections:
                 conns[conn.port.name] = self._connection_text(conn.port, conn)
         decls: dict[str, str] = {}
+        attrs: dict[str, str] = {}
+        self._add_attrs(attrs, "instance:", sym.syntax, sym)
+        self._add_attrs(attrs, "module:", body.definition.syntax, body.definition)
         own: set[str] = set()  # the net or variable behind each port, which can have another name than the port
         for port in body.portList:
             if port.kind == sk.MultiPort:
@@ -148,10 +169,65 @@ class _SnapshotOps(_DesignHost):
                     own.add(port.internalSymbol.name)
             else:
                 own.add(port.name)  # an interface port
-        self._declarations(body, "", own, decls)
-        return InstanceSnap(body.definition.name, params, ports, conns, port_types, port_resolved, decls=decls)
+        nonansi: dict[str, Any] = {}  # a port of a non-ANSI list: its attributes stand on `input i;` in the body
+        for item in getattr(body.definition.syntax, "members", ()):
+            if item.kind == pyslang.syntax.SyntaxKind.PortDeclaration:
+                for d in item.declarators:
+                    if hasattr(d, "name"):
+                        nonansi[d.name.valueText] = item
+        for port in body.portList:
+            if port.name:
+                # `.i(x)` is the signal x, `.i({x, y})` the signals x and y: their declarations are the port's
+                inners = (
+                    [q.internalSymbol for q in port.ports]
+                    if port.kind == sk.MultiPort
+                    else [port.internalSymbol]
+                    if port.kind == sk.Port
+                    else []
+                )
+                holders = [h for q in inners if q is not None for h in (nonansi.get(q.name), q.syntax)]
+                if not holders:
+                    holders = [port.syntax]
+                self._add_attrs(attrs, f"port.{port.name}:", holders, port)
+        self._declarations(body, "", own, decls, attrs)
+        return InstanceSnap(
+            body.definition.name, params, ports, conns, port_types, port_resolved, attrs=attrs, decls=decls
+        )
 
-    def _declarations(self, scope: Any, prefix: str, ports: set[str], out: dict[str, str]) -> None:
+    def _add_attrs(self, out: dict[str, str], key: str, syntax: Any, sym: Any) -> None:
+        """Add the attributes of one object to `out` as `key + name`: the value text, `, ` between repeats.
+
+        `syntax` is a node, or a list of nodes (a port of a non-ANSI list has several). They are read
+        from the lists written before the object, in the order of the text, because slang keeps only
+        the last of a repeated name. A symbol without such a syntax falls back to what slang keeps.
+        """
+        nodes = syntax if isinstance(syntax, list) else [syntax]
+        found: dict[int, tuple[str, str]] = {}
+        known = False
+        for node in nodes:
+            holder = None if node is None else node if hasattr(node, "attributes") else node.parent
+            lists = getattr(holder, "attributes", None)
+            if lists is None:
+                continue
+            known = True
+            for item in lists:
+                for spec in item.specs:
+                    if spec.kind == pyslang.syntax.SyntaxKind.AttributeSpec:
+                        text = "" if spec.value is None else _token_text(spec.value.expr)
+                        found[spec.getFirstToken().location.offset] = (spec.name.valueText, text)
+        if not known:
+            for a in self._comp.getAttributes(sym):
+                out[key + a.name] = "" if a.syntax.value is None else _token_text(a.syntax.value.expr)
+            return
+        joined: dict[str, list[str]] = {}
+        for at in sorted(found):
+            joined.setdefault(found[at][0], []).append(found[at][1])
+        for name, texts in joined.items():
+            out[key + name] = ", ".join(texts)
+
+    def _declarations(
+        self, scope: Any, prefix: str, ports: set[str], out: dict[str, str], attrs: dict[str, str]
+    ) -> None:
         """Add the nets and variables of `scope` to `out`, those of built generate blocks under their names.
 
         A port has a net or variable member of its own name; it is compared as a port, so it is left out.
@@ -165,13 +241,14 @@ class _SnapshotOps(_DesignHost):
                 if (prefix or m.name not in ports) and not (k == sk.Net and m.isImplicit):
                     kind = "variable" if k == sk.Variable else f"net {m.netType.name}"
                     out[prefix + m.name] = f"{kind} {_resolved(m.type)}"
+                    self._add_attrs(attrs, f"decl.{prefix}{m.name}:", m.syntax, m)
             elif k == sk.GenerateBlock:
                 if not m.isUninstantiated:
-                    self._declarations(m, f"{prefix}{m.name}.", ports, out)
+                    self._declarations(m, f"{prefix}{m.name}.", ports, out, attrs)
             elif k == sk.GenerateBlockArray:
                 for e in m.entries:
                     if not e.isUninstantiated:
-                        self._declarations(e, f"{prefix}{m.name}[{e.constructIndex}].", ports, out)
+                        self._declarations(e, f"{prefix}{m.name}[{e.constructIndex}].", ports, out, attrs)
 
     def parameters_of(self, names: frozenset[str]) -> dict[str, dict[str, str]]:
         """The parameter values of each instance of a module in `names`, by hierarchical path.
@@ -271,7 +348,9 @@ class _SnapshotOps(_DesignHost):
                     text = written[i]
                 conns[str(i)] = text
             delay, strength = self._gate_timing(sym)
-            out[path] = InstanceSnap(kind, {}, {}, conns, delay=delay, strength=strength)
+            attrs: dict[str, str] = {}
+            self._add_attrs(attrs, "instance:", sym.syntax, sym)
+            out[path] = InstanceSnap(kind, {}, {}, conns, delay=delay, strength=strength, attrs=attrs)
         return out
 
     def _gate_timing(self, sym: Any) -> tuple[str, str]:
