@@ -5,10 +5,9 @@ limit is gone or is stated wrongly, and the chapter has to change with it. Measu
 without Yosys. Where the claim is about the record of a comparison, Yosys is said to be there and
 the engine fails, so the record shows whether the engine was asked (as L11 of stage 6 does).
 
-L16 Operations that cancel each other. After `add_wire` and `remove_wire` of a name, a raw splice
-    that declares the name again inside a generate block passes the structural check. The same
-    declaration at the level of the module fails it. The comparison still judges the splice: with
-    no Yosys and no waiver it is refused, and with a waiver its record is "waived".
+L16 (removed: since #123 a declaration in a generate block is compared, so a raw splice that
+    declares the name again inside one after a pair is a `declaration-changed`. The sentence of
+    the chapter is gone with it.)
 L17 A module that is read from outside by a hierarchical name. A harmless raw splice in it gives
     the record "error", and the detail names the reader. The engine is not asked. With a waiver
     the record is "waived" and the sign-off passes. The names are found by one walk over each
@@ -16,8 +15,8 @@ L17 A module that is read from outside by a hierarchical name. A harmless raw sp
 L18 A parameter value that an instance uses changes. A raw splice that changes the default, or
     `set_param` on the instance of a module that a harmless splice marks: the record of that
     module is "error", the detail names the parameter, and the engine is not asked for it.
-L19 An attribute of a gate primitive. A raw splice that changes only the attribute is refused
-    with no Yosys and no waiver. With a waiver the sign-off passes with no `expect`.
+L19 (removed: #122 made a change of an attribute of a gate a change of the structure, which
+    `tests/ops/test_stated_limits_splice.py` and `tests/core/test_attributes.py` assert.)
 L20 Notes about unused signals. A signal at the level of the module and one of the same name in
     a generate block: the note of the one that is gone stays while the other is there. When the
     final design cannot be loaded, every note stays, also the note of a signal that is gone. No
@@ -66,36 +65,6 @@ def records(result) -> list[tuple[str, str]]:
 
 
 ASKED = "the check could not be run: RuntimeError: the engine was asked"
-
-
-# --- L16: operations that cancel each other -------------------------------------------------------
-
-CHILD = "module child #(parameter int K = 0) (input logic a, output logic y);\n  assign y = a;\nendmodule\n"
-ONE = "module top (input logic a, output logic y);\n  child u0 (.a(a), .y(y));\nendmodule\n"
-
-
-@pytest.mark.parametrize("generate", [True, False], ids=["generate-block", "module-level"])
-def test_after_a_pair_a_declaration_in_a_generate_block_is_not_seen_by_the_structural_check(tmp_path, generate):
-    design = Design(tmp_path / "design", {"child": CHILD, "top": ONE})
-    vet = design.vet()
-    top = vet.module("top")
-    top.add_wire("w2")
-    top.remove_wire("w2")
-    declared = b"  if (1) begin : g\n    logic w2;\n  end\n" if generate else b"  logic w2;\n"
-    with pytest.raises(VetError) as caught:
-        design.replace(vet, "top", b"  child u0", declared + b"  child u0")
-    message = str(caught.value)
-    assert message.startswith("splice top.sv: the equivalence check needs Yosys"), message
-    design.replace(vet, "top", b"  child u0", declared + b"  child u0", waiver=WHY)
-    result = vet.finish()
-    assert [(r.op, r.status) for r in vet.log] == [("add_wire", "cancelled"), ("remove_wire", "cancelled")]
-    assert records(result) == [("top", "waived")]
-    if generate:
-        assert result.ok, result.report()
-    else:
-        assert [str(c) for c in result.failed_checks] == [
-            "remove_wire top w2: the declaration is still there in the final design"
-        ]
 
 
 # --- L17: a module that is read from outside ------------------------------------------------------
@@ -172,26 +141,6 @@ def test_set_param_on_the_instance_of_a_compared_module_makes_its_record_an_erro
     assert not result.ok
     leaf = [(r.module, r.status, r.detail) for r in result.equivalence if r.module == "leaf"]
     assert leaf == [("leaf", "error", MOVED if moved else ASKED)]
-
-
-# --- L19: an attribute of a gate primitive --------------------------------------------------------
-
-GATE = "module top (input logic a, input logic b, output logic y);\n  (* keep *) and g1 (y, a, b);\nendmodule\n"
-
-
-def test_a_change_of_only_an_attribute_of_a_primitive_needs_a_waiver_and_no_expect(tmp_path):
-    design = Design(tmp_path / "design", {"top": GATE})
-    vet = design.vet()
-    with pytest.raises(VetError) as caught:
-        design.replace(vet, "top", b"(* keep *)", b"(* keep = 0 *)")
-    message = str(caught.value)
-    assert message.startswith("splice top.sv: the equivalence check needs Yosys"), message
-    design.replace(vet, "top", b"(* keep *)", b"(* keep = 0 *)", waiver=WHY)
-    result = vet.finish()
-    assert result.ok, result.report()
-    assert result.files
-    assert result.unexpected_changes == []
-    assert records(result) == [("top", "waived")]
 
 
 # --- L20: notes about unused signals --------------------------------------------------------------
@@ -334,6 +283,8 @@ def test_a_later_edit_in_the_group_that_retypes_the_nets_hides_the_diagnostic(tm
     with vet.group():
         vet.module("top").instance("u_c").replace_module("arr8_c", waiver=WHY, accept_types=["d", "q"])
         design.replace(vet, "top", *NETS, waiver=WHY)
+    for net in ("da", "qa"):  # a raw retype of a declaration needs an expectation since #123
+        vet.expect("declaration-changed", "top", net)
     result = vet.finish()
     assert result.ok, result.report()
     assert [(r.op, r.status) for r in vet.log] == [("replace_module", "applied")]
