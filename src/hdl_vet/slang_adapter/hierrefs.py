@@ -39,7 +39,10 @@ def _paths(text: str, as_type: bool = False) -> list[tuple[list[str], list[str],
         wrapped = f"module _p;\n{text} _v;\nendmodule\n"
     else:
         wrapped = f"module _p;\nassign _x = _e ? {text} : _k;\nendmodule\n"
-    tree = pyslang.syntax.SyntaxTree.fromText(wrapped)
+    try:
+        tree = pyslang.syntax.SyntaxTree.fromText(wrapped)
+    except RuntimeError as e:  # the parser gives up on the nesting
+        raise AdapterError("the text is nested deeper than 200 levels") from e
     members = list(getattr(tree.root, "members", []))
     names = (_SK.IdentifierName, _SK.IdentifierSelectName)
     out: list[tuple[list[str], list[str], bool]] = []

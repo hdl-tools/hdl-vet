@@ -15,6 +15,7 @@ from hdl_vet.slang_adapter.api import (
     is_wiring,
     load,
     parameter_names,
+    unfit,
     value_head_identifiers,
     value_identifiers,
 )
@@ -38,6 +39,7 @@ from hdl_vet.slang_adapter.records import (
     ModuleInfo,
     ParamInfo,
     ParamOverride,
+    ParseLimitError,
     PinConn,
     PortInfo,
 )
@@ -71,6 +73,7 @@ __all__ = [
     "ModuleInfo",
     "ParamInfo",
     "ParamOverride",
+    "ParseLimitError",
     "PinConn",
     "PortInfo",
     "check_expression",
@@ -89,6 +92,7 @@ __all__ = [
     "tokens",
     "touches_define",
     "unconfined_reason",
+    "unfit",
     "value_head_identifiers",
     "value_identifiers",
 ]

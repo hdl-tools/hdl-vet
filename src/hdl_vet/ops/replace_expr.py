@@ -10,7 +10,7 @@ import re
 from typing import TYPE_CHECKING
 
 from hdl_vet.ops import args
-from hdl_vet.ops.common import VetError, _Check, _Plan
+from hdl_vet.ops.common import VetError, _Check, _Plan, short
 from hdl_vet.ops.override import refuse_loop
 from hdl_vet.ops.raw import _check_waiver
 from hdl_vet.ops.text import _IDENT, _did_you_mean, _norm, _same
@@ -31,13 +31,15 @@ def replace_expr(module: Module, target: str, expr: object, was: object | None, 
     _check_waiver(label, waiver)
     args.name(label, "target", target)
     args.expression(label, "expr", expr)
+    if was is not None:
+        args.depth(label, "was", was)
     module._confirm_instances(_OP)
     if not _IDENT.fullmatch(target):
-        raise VetError(f"{label}: the target must be a plain identifier, not {target!r}")
+        raise VetError(f"{label}: the target must be a plain identifier, not {short(target)}")
     text = str(expr).strip()
     if target in value_identifiers(text):
-        raise VetError(f"{label}: the expression {text!r} reads {target!r}, which would make a loop")
-    v.session.refresh()  # drivers depend on everything queued
+        raise VetError(f"{label}: the expression {short(text)} reads {short(target)}, which would make a loop")
+    v._refresh()  # drivers depend on everything queued
     v._sync()
     info = v._info(mod)
     v._refuse_conditional(_OP, mod, text)
@@ -51,14 +53,14 @@ def replace_expr(module: Module, target: str, expr: object, was: object | None, 
     refuse_loop(module, _OP, target, text)
     data = v.session.text(info.path)
     if assign.directive is not None:
-        raise VetError(f"{label}: the assign to {target!r} contains a {assign.directive} conditional directive")
+        raise VetError(f"{label}: the assign to {short(target)} contains a {assign.directive} conditional directive")
     eq = _TO_EQUALS.match(data, assign.start + len(target), assign.end)
     if eq is None or _norm(data[eq.end() : assign.end].decode("utf-8", "replace")) != _norm(assign.right):
-        raise VetError(f"{label}: cannot find the expression of the assign to {target!r} in the text")
+        raise VetError(f"{label}: cannot find the expression of the assign to {short(target)} in the text")
     rest = data[eq.end() : assign.end]
     start = assign.end - len(rest.lstrip())
     if rest.lstrip().startswith((b"/*", b"//")):
-        raise VetError(f"{label}: a comment stands between '=' and the expression of {target!r}; it would be lost")
+        raise VetError(f"{label}: a comment stands between '=' and the expression of {short(target)}; it would be lost")
     end = assign.end
     plan = _Plan(
         _OP,
@@ -75,17 +77,17 @@ def _why_none(module: Module, info: ModuleInfo, target: str) -> str:
     """What the module says of `target` when no continuous assign drives it as a whole."""
     names = [*(p.name for p in info.ports), *(d.name for d in info.decls)]
     if target not in names:
-        return f"no net, variable or port {target!r}{_did_you_mean(target, names)}"
+        return f"no net, variable or port {short(target)}{_did_you_mean(target, names)}"
     parts = [a.left for a in info.assigns if target in driven_bases(a.left)]
     if parts:
-        return f"no continuous assign to the whole of {target!r}; it is assigned by selects ({', '.join(parts)})"
+        return f"no continuous assign to the whole of {short(target)}; it is assigned by selects ({', '.join(parts)})"
     try:
         kinds = {d.kind for _, found in module.vet.session.loaded.driver_details(module.name, target) for d in found}
     except AdapterError as e:
-        return f"no continuous assign to {target!r}; cannot analyse it: {e}"
+        return f"no continuous assign to {short(target)}; cannot analyse it: {e}"
     if "process" in kinds:
-        return f"no continuous assign to {target!r}; it is driven in an always block (use a raw splice)"
+        return f"no continuous assign to {short(target)}; it is driven in an always block (use a raw splice)"
     if "instance" in kinds:
         by = [i.name for i in info.instances if any(target in driven_bases(c.expr) for c in i.connections)]
-        return f"no continuous assign to {target!r}; it is driven by an instance ({', '.join(by) or '?'})"
-    return f"no continuous assign to {target!r}" + ("" if kinds else "; it has no driver")
+        return f"no continuous assign to {short(target)}; it is driven by an instance ({', '.join(by) or '?'})"
+    return f"no continuous assign to {short(target)}" + ("" if kinds else "; it has no driver")
