@@ -611,6 +611,20 @@ The kinds are:
   \code{decl.held:keep}. The text is what stands after the equal sign, and a string is
   compared as it is written. So \code{"yes"} and \code{1} differ, and an attribute without
   a value has the empty text.
+\item[modport-changed] The modport of the connection of an interface port is another one.
+  \code{name} is the port. The text is the modport name, or empty when there is none.
+  The modport can come from the connection, as in \code{.p(bi.snk)}, or from the port
+  declaration. A port that is added or removed reports no such change. An instance whose
+  module changed still reports it.
+
+  \apiname{Instance.connect} on an interface port permits this change and
+  \code{connection-changed} for that port. It does not require them.
+
+  The connection of an
+  interface port is the path of the interface instance, such as \code{arr[1]} or
+  \code{g[0].bi}. A connection to an interface port of the parent is its text, such as
+  \code{x[0]}. Any other instance outside the parent has its full path. The type of an interface port is part of its port type, for example
+  \code{interface bus_if.snk}. Another type is a \code{port-type-changed}.
 \end{description}
 
 An attribute goes with its object. When a port or a declaration is removed, only that change

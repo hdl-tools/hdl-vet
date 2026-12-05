@@ -13,6 +13,18 @@ from hdl_vet.slang_adapter.records import InstanceSnap
 from hdl_vet.slang_adapter.text import _clean_text
 
 
+def _joined_tokens(node: Any) -> str:
+    """The tokens of `node` joined with no white space between them: `x[0]`, `x.src`."""
+    words: list[str] = []
+
+    def visit(n: Any) -> None:
+        if isinstance(n, pyslang.parsing.Token):
+            words.append(n.rawText)
+
+    node.visit(visit)
+    return "".join(words)
+
+
 def _token_text(node: Any) -> str:
     """The tokens of `node` as written, with one space where white space or a comment stood between two.
 
@@ -145,6 +157,7 @@ class _SnapshotOps(_DesignHost):
         port_types: dict[str, str] = {}
         port_resolved: dict[str, str] = {}
         conns: dict[str, str] = {}
+        modports: dict[str, str] = {}
         for port in body.portList:
             if port.kind in (sk.Port, sk.MultiPort):
                 ports[port.name] = (_DIRECTIONS[port.direction.name], port.type.bitWidth)
@@ -152,10 +165,21 @@ class _SnapshotOps(_DesignHost):
                 port_resolved[port.name] = _resolved(port.type)
             else:
                 ports[port.name] = ("interface", 0)
+                modports[port.name] = ""
+                idef = port.interfaceDef
+                port_types[port.name] = (
+                    "interface"
+                    if idef is None
+                    else f"interface {idef.name}.{port.modport}"
+                    if port.modport
+                    else f"interface {idef.name}"
+                )
         if not is_top:
             # portConnections flattens a multiport into its constituents; getPortConnection raises on one.
             for conn in sym.portConnections:
-                conns[conn.port.name] = self._connection_text(conn.port, conn)
+                conns[conn.port.name] = self._connection_text(conn.port, conn, sym)
+                if conn.port.name in modports and conn.ifaceConn is not None and conn.ifaceConn[1] is not None:
+                    modports[conn.port.name] = conn.ifaceConn[1].name
         decls: dict[str, str] = {}
         attrs: dict[str, str] = {}
         self._add_attrs(attrs, "instance:", sym.syntax, sym)
@@ -191,7 +215,15 @@ class _SnapshotOps(_DesignHost):
                 self._add_attrs(attrs, f"port.{port.name}:", holders, port)
         self._declarations(body, "", own, decls, attrs)
         return InstanceSnap(
-            body.definition.name, params, ports, conns, port_types, port_resolved, attrs=attrs, decls=decls
+            body.definition.name,
+            params,
+            ports,
+            conns,
+            port_types,
+            port_resolved,
+            modports=modports,
+            attrs=attrs,
+            decls=decls,
         )
 
     def _add_attrs(self, out: dict[str, str], key: str, syntax: Any, sym: Any) -> None:
@@ -403,15 +435,44 @@ class _SnapshotOps(_DesignHost):
             return None
         return self._snap_of(sym, "." not in path)
 
-    def _connection_text(self, port: Any, conn: Any) -> str:
+    def _through_port(self, port: Any, holder: Any, scope: Any) -> str | None:
+        """The written connection of `port` when it names an interface port of `scope` (`.p(x)`, `.p(x[0])`).
+
+        The elaborated connection has resolved the port away, so the written name is looked up among the
+        interface ports of the instance that holds the connection. None when it is none of them.
+        """
+        syntax = getattr(holder, "syntax", None)
+        if scope is None or syntax is None:
+            return None
+        sk = pyslang.ast.SymbolKind
+        ports = {q.name for q in getattr(scope, "body", scope).portList if q.kind not in (sk.Port, sk.MultiPort)}
+        for c in getattr(syntax, "connections", ()):
+            if getattr(c, "name", None) is not None and c.name.valueText == port.name:
+                expr = getattr(c, "expr", None)
+                if expr is None:  # `.p` names port p
+                    return port.name if port.name in ports else None
+                text = _joined_tokens(expr)  # `x[0]`, `x.src`: the tokens without their white space
+                head = re.match(r"\w+", text)
+                return text if head is not None and head.group() in ports else None
+        return None
+
+    def _connection_text(self, port: Any, conn: Any, holder: Any = None) -> str:
         ek = pyslang.ast.ExpressionKind
         if conn is None:
             return ""
+        iface = conn.ifaceConn
+        if iface is not None and iface[0] is not None:
+            # the path of the interface instance from the instance that holds the connection (`g[0].bi`)
+            scope = getattr(getattr(holder, "parentScope", None), "containingInstance", None)
+            where = None if scope is None else f"{scope.hierarchicalPath}."
+            path = str(iface[0].hierarchicalPath)
+            if where is not None and path.startswith(where):
+                return path[len(where) :]
+            # outside the scope: a pass-through of an interface port of the holder is that port, else the full path
+            through = self._through_port(port, holder, scope)
+            return path if through is None else through
         e = conn.expression
         if e is None:
-            iface = conn.ifaceConn
-            if iface is not None and iface[0] is not None:
-                return str(iface[0].name)
             return ""
         # Outputs and inouts arrive as an assignment to the connected signal, and
         # a width mismatch as an implicit conversion around it; the text is the

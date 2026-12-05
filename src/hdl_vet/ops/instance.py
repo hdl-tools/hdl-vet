@@ -201,13 +201,17 @@ class Instance:
                 splices = _append_to_list(data, last.start, last.end, inst.ports_close, item, _eol(data))
             else:
                 splices = [(inst.ports_open + 1, inst.ports_open + 1, item)]
+        # an interface port: the connection text names the instance, and the modport is in its own field, so
+        # the call permits both changes and requires none (the check of the connection holds the text)
+        iface = self._is_interface_port(port)
         return _Plan(
             "connect",
             self.target,
             path=inst.path,
             splices=splices,
             mark=("conns", self._mod, self._name),
-            expects=[("connection-changed", p, port) for p in paths],
+            expects=[] if iface else [("connection-changed", p, port) for p in paths],
+            permits=[(k, p, port) for p in paths for k in ("connection-changed", "modport-changed")] if iface else [],
             check=_Check(("conn", self._mod, self._name, port), "conn", (self._mod, self._name, port, text)),
         )
 
