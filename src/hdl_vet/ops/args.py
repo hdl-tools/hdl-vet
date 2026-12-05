@@ -13,14 +13,21 @@ import re
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from hdl_vet.ops.common import VetError
-from hdl_vet.slang_adapter import check_expression, tokens
+from hdl_vet.ops.common import VetError, short
+from hdl_vet.slang_adapter import check_expression, tokens, unfit
 
 _WHOLE = re.compile(r"[+-]?[0-9]+")
 
 
+def depth(label: str, arg: str, v: object, *, in_range: bool = False, as_type: bool = False) -> None:
+    """Refuse a text that is nested too deep or holds a compiler directive (rules N1 and N9 of the depth tests)."""
+    why = unfit(str(v), in_range, as_type) if isinstance(v, (str, int, float)) else None
+    if why is not None:
+        raise VetError(f"{label}: {arg} {short(v)} is {why}")
+
+
 def _no(label: str, arg: str, wanted: str, value: object) -> VetError:
-    return VetError(f"{label}: {arg} must be {wanted}, not {value!r}")
+    return VetError(f"{label}: {arg} must be {wanted}, not {short(value)}")
 
 
 def _is_int(value: object) -> bool:
@@ -41,6 +48,12 @@ def text(label: str, arg: str, value: object, *, none: bool = False) -> None:
         raise _no(label, arg, "a text that is not blank", value)
 
 
+def type_text(label: str, arg: str, value: object, *, none: bool = False) -> None:
+    """A type: a text that is not blank, and not nested deeper than the bound (rule N6)."""
+    text(label, arg, value, none=none)
+    depth(label, arg, value, as_type=True)
+
+
 def width(label: str, value: object) -> None:
     """None, an int of 1 or more, or a text that is not blank (a whole number as a text is judged as that number)."""
     if value is None:
@@ -48,7 +61,8 @@ def width(label: str, value: object) -> None:
     if isinstance(value, str):
         stripped = value.strip()
         if stripped and not (_WHOLE.fullmatch(stripped) and int(stripped) < 1):
-            # a text in brackets is the script's own range and is not parsed (#56); any other is one expression
+            # a text in brackets is the script's own range and is only measured (#56, #193); any other is one expression
+            depth(label, "width", stripped, in_range=stripped.startswith("["))
             if not stripped.startswith("[") and check_expression(stripped) is not None:
                 raise _no(label, "width", "one expression with no comment, or a range in brackets", value)
             return
@@ -63,6 +77,7 @@ def value(label: str, arg: str, v: object, *, none: bool = False, blank: bool = 
         return
     if isinstance(v, str):
         if blank or v.strip():
+            depth(label, arg, v)
             return
     elif _is_int(v) or (isinstance(v, float) and math.isfinite(v)):
         return
@@ -76,7 +91,7 @@ def expression(label: str, arg: str, v: object, *, blank: bool = False) -> None:
         return
     reason = check_expression(str(v))
     if reason is not None:
-        raise VetError(f"{label}: {arg} {str(v)!r} is not one expression: {reason}")
+        raise VetError(f"{label}: {arg} {short(str(v))} is not one expression: {reason}")
 
 
 def count(label: str, arg: str, v: object, *, none: bool = False) -> None:
@@ -99,9 +114,9 @@ def mapping(label: str, arg: str, v: object, *, texts: bool = False, values: boo
         if not isinstance(key, str):
             raise _no(label, f"a key of {arg}", "a text", key)
         if texts and not isinstance(item, str):
-            raise _no(label, f"{arg}[{key!r}]", "a text", item)
+            raise _no(label, f"{arg}[{short(key)}]", "a text", item)
         if values:
-            value(label, f"{arg}[{key!r}]", item)
+            value(label, f"{arg}[{short(key)}]", item)
 
 
 def texts(label: str, arg: str, v: object) -> list[str]:

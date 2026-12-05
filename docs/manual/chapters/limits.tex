@@ -136,13 +136,15 @@ Items that say so were not checked by a test.
   blocks after it, and each of their declarations is reported.
 \item \textbf{Partly undriven signals.} A signal can lose the driver of only some of
   its bits. This can happen through an operation that is not a checked operation (here
-  \apiname{Instance.disconnect}), or through a splice. The sign-off passes such a run.
+  \apiname{Instance.disconnect}), or through a splice with a waiver. The sign-off passes such
+  a run.
 
   The second transcript disconnects the interrupt of the second timer. Bit 1 of
   \code{irq_o} of \code{periph_wrap} has no driver, and the top module reads it. The
   sign-off accepts the run. Checked operations see this case (chapter~\ref{ch:operations},
   \file{remove\_timer.py}).
-  % pinned: open
+  % pinned: tests/ops/test_stated_limits_stage5.py::test_a_disconnect_that_leaves_one_bit_undriven_signs_off,
+  %   tests/ops/test_stated_limits_stage5.py::test_a_splice_that_leaves_one_bit_undriven_signs_off_with_a_waiver
 \item \textbf{Operations that cancel each other.} A port, a parameter, a connection, a
   declaration and an assignment each hold one check for a module and a name. The later
   operation replaces the check of the earlier one, so a pair that cancels leaves nothing
@@ -288,8 +290,18 @@ Items that say so were not checked by a test.
 \item \textbf{A text that depends on the size of a struct.} A struct can have a field
   that only one configuration declares. An expression can use the size of that struct
   and read no field, as \code{\$bits(s\_t) - 1} does. hdl-vet accepts it. The other
-  configuration has another size, and the expression can be wrong there.
-  % pinned: tests/ops/test_conditional_field_review.py::test_a_text_that_depends_on_the_size_of_a_struct_is_taken
+  configuration has another size, and the expression can be wrong there. The same is
+  true for an enum with a member that only one configuration declares: hdl-vet accepts
+  \code{cev.num()}, and the other configuration has another count.
+  % pinned: tests/ops/test_conditional_field_review.py::test_a_text_that_depends_on_the_size_of_a_struct_is_taken,
+  %   tests/ops/test_conditional_field_calls.py::test_a_method_of_an_enum_with_a_member_of_one_configuration_is_taken
+\item \textbf{A method behind a select.} hdl-vet accepts a built-in method of an array,
+  a string or an enum, as \code{sq.size()}. It refuses a method behind a select, as
+  \code{aa[0].size()}, also when the text is correct. It does not check that the type has
+  the method. A method that the type does not have is an error in every configuration,
+  and the sign-off reports it.
+  % pinned: tests/ops/test_conditional_field_calls.py::test_a_method_behind_a_select_is_refused,
+  %   tests/ops/test_conditional_field_calls.py::test_a_method_that_the_array_does_not_have_fails_at_the_sign_off
 \item \textbf{A value that decides what exists.} A generate loop can have a length
   that only one configuration sets. A text can name a block of that loop, as
   \code{gl[1].v} does. hdl-vet accepts it, and the other configuration has no such block.
@@ -519,23 +531,23 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   % pinned: open
 \item \textbf{A cell with a port that is not plain.} A cell with an interface port, a
   non-ANSI port list or a port list from a macro is refused.
-  % pinned: open
+  % pinned: tests/ops/test_stated_limits_stage5.py::test_a_cell_with_a_port_that_is_not_plain_is_refused
 \item \textbf{A net with two widths.} \apiname{Module.insert_cell_on_net} refuses a net
   whose width is not the same in every elaboration of the module.
-  % pinned: open
+  % pinned: tests/ops/test_stated_limits_stage5.py::test_a_net_with_two_widths_is_refused
 \item \textbf{A loop that a raw splice writes.} The engine says \code{proved} for a
   combinational loop that can hold more than one value.
   \apiname{Module.insert_cell_on_net} does not write one, because it refuses a connection
   that reads the net. A raw splice that writes a loop is not caught.
   % pinned: open
 \item \textbf{A type as a parameter value.} A value in \code{params} that is a type, for
-  a type parameter, is refused, because it is no expression.
-  % pinned: open
+  a type parameter, is refused, because only a value parameter can be set there.
+  % pinned: tests/ops/test_stated_limits_stage5.py::test_a_type_as_a_parameter_value_is_refused
 \item \textbf{A new instance in the same run.} An operation on the instance that
   \apiname{Module.insert_cell_on_net} wrote, such as \apiname{Instance.connect} or
   \apiname{Instance.replace_module}, is refused for the rest of the run. The top does not
   know the instance, also after the design is loaded again.
-  % pinned: open
+  % pinned: tests/ops/test_stated_limits_stage5.py::test_an_operation_on_the_new_instance_is_refused
 \item \textbf{A loop through other nets.} \apiname{Module.override_net} refuses a value
   that reads the net itself. It also refuses one that reads a name which the net drives
   inside the same module. The walk follows every driver of a name, with two exceptions.
@@ -773,12 +785,16 @@ or with a raw splice.
     raw splice such as \code{logic [N-2:0] w;}. A width can be 0 after a new generation, so
     run the script again. A type with no range in the design, such as \code{interconnect},
     fails for any width: give the range in brackets.
-    % pinned: open
+    % pinned: tests/ops/test_stated_limits_stage5.py::test_an_upward_range_is_applied_at_the_call_and_fails_at_the_sign_off,
+    %   tests/ops/test_width_check.py::test_a_range_of_the_script_and_a_number_are_not_judged,
+    %   tests/ops/test_stated_limits_stage5.py::test_a_raw_splice_with_an_upward_range_is_not_judged,
+    %   tests/ops/test_width_check.py::test_a_range_that_cannot_be_read_is_said_so
   \item An argument whose \code{repr}, \code{str} or iteration raises gives that Python
     error and no \code{VetError}.
     % pinned: tests/ops/test_stated_limits_calls.py::test_an_argument_whose_repr_raises_gives_that_error,
     %   tests/ops/test_stated_limits_calls.py::test_an_argument_whose_iteration_raises_gives_that_error
-  \item A type that is a text is not parsed, and neither is a width in brackets. A text such as
+  \item A type that is a text is judged only for its depth, and so is a width in brackets.
+    Their meaning is not checked at the call. A text such as
     \code{logic x1; logic} is caught only at the sign-off.
     % pinned: tests/ops/test_stated_limits_calls.py::test_a_type_text_is_caught_only_at_the_sign_off,
     %   tests/ops/test_width_check.py::test_a_range_of_the_script_and_a_number_are_not_judged
@@ -795,6 +811,17 @@ or with a raw splice.
     that is not there or cannot be read.
     % pinned: tests/ops/test_stated_limits_calls.py::test_restore_of_a_file_that_is_not_there_is_a_session_error
   \end{itemize}
+\item \textbf{A text that is nested deep.} An operation refuses an expression, a value, a
+  width or a type that is nested deeper than 200 levels. A deeper text can end the process
+  when the design is loaded again. A raw splice and \apiname{Vet.insert_text} are not judged.
+  No depth is safe for them: a raw \code{assign} with 950 levels of \code{?:} ended the
+  process.
+
+  A width or a type in brackets is refused 3 or 4 levels earlier than the same
+  text as an expression. A long text that is not deep is taken and is slow: a
+  concatenation of 1000000 names took more than an hour.
+  % pinned: tests/ops/test_expression_depth.py::test_a_text_of_200_levels_is_taken,
+  %   tests/ops/test_expression_depth_review.py::test_a_text_past_the_limit_of_the_parser_is_refused
 \item \textbf{Time.} An operation that reads a list that an earlier operation edited
   loads the whole design again. On a large design, a script with many such operations takes
   a long time. The load count rose after a \code{connect} that follows an
@@ -827,7 +854,9 @@ or with a raw splice.
   to the script. So the folder you run the script from can still decide which file it adds.
   The rule is for \apiname{Vet.add_file} alone. Another path that a script builds starts
   from the current folder.
-  % pinned: open
+  % pinned: tests/cli/test_script_paths.py::test_a_relative_path_starts_from_the_folder_of_the_script,
+  %   tests/cli/test_script_paths.py::test_a_path_with_no_file_next_to_the_script_starts_from_the_current_folder,
+  %   tests/ops/test_stated_limits_stage5.py::test_a_path_that_a_script_builds_starts_from_the_current_folder
 \item \textbf{Saved sessions of an older version.} hdl-vet refuses a session that an
   older version saved. Run the scripts again.
   % pinned: tests/cli/test_save_resume.py::test_an_archive_of_format_one_is_refused,

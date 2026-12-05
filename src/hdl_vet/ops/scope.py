@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from hdl_vet.ops import args
-from hdl_vet.ops.common import VetError
+from hdl_vet.ops.common import VetError, short
 from hdl_vet.ops.host import _VetHost
 from hdl_vet.signoff import diff_snapshots
 from hdl_vet.slang_adapter import AdapterError, Design, InstanceSnap
@@ -131,7 +131,7 @@ class _ScopeOps(_VetHost):
         snap = design.snapshot()
         roots = tuple(sorted(p for p, s in snap.items() if s.module == module))
         if not roots:  # the baseline knows an instance that an earlier operation took away
-            raise VetError(f"module {module!r} is not elaborated under the top, so it cannot be edited")
+            raise VetError(f"module {short(module)} is not elaborated under the top, so it cannot be edited")
         paths: dict[str, list[str]] = {}
         for p in sorted(snap):
             paths.setdefault(snap[p].module, []).append(p)
@@ -149,18 +149,18 @@ class _ScopeOps(_VetHost):
             raise
         self._scope = None
         try:
-            self.session.refresh()
+            self._refresh()
             self._sync()
             problem = self._left_scope(scope)
         except AdapterError as e:
             self._rollback(st)
-            raise VetError(f"scope {module!r}: the edited design cannot be loaded: {e}") from e
+            raise VetError(f"scope {short(module)}: the edited design cannot be loaded: {e}") from e
         except BaseException:
             self._rollback(st)
             raise
         if problem is not None:
             self._rollback(st)
-            raise VetError(f"scope {module!r}: {problem}")
+            raise VetError(f"scope {short(module)}: {problem}")
 
     def _left_scope(self, scope: _Scope) -> str | None:
         """What changed outside the scope since it was entered, or None."""
@@ -175,17 +175,18 @@ class _ScopeOps(_VetHost):
         added = _reaching(now, _inside_modules(now.snapshot(), scope.roots), scope.roots) - scope.reaching
         if added:
             module, target = min(added)
-            return f"module {module!r} names {target}, which is outside the scope"
+            return f"module {short(module)} names {target}, which is outside the scope"
         return None
 
     def open_block(self) -> str | None:
         """What is still open: "scope 'name'", "group", or None."""
         if self._scope is not None:
-            return f"scope {self._scope.name!r}"
+            return f"scope {short(self._scope.name)}"
         return "group" if self._depth else None
 
     def _refuse_scope(self, op: str, *mods: str, because: str | None = None) -> None:
         """Inside a scope: refuse `op` when it would edit the text of a module that is not inside."""
+        self._where = f"{op} {mods[0]}" if mods else op
         sc = self._scope
         if sc is None:
             return
@@ -201,7 +202,7 @@ class _ScopeOps(_VetHost):
                 else f"instantiated at {where[0]}"
             )
             why = "" if because is None else f"; {because}"
-            raise VetError(f"{op}: module {m!r} is outside scope {sc.name!r} ({at}){why}")
+            raise VetError(f"{op}: module {short(m)} is outside scope {short(sc.name)} ({at}){why}")
 
     def _refuse_scope_with_hosts(self, op: str, mod: str) -> None:
         """As `_refuse_scope`, for an operation that edits `mod` and every module that instantiates it."""
@@ -209,7 +210,7 @@ class _ScopeOps(_VetHost):
             return
         self._refuse_scope(op, mod)
         for host in sorted({h for h, _ in self._instances_of(mod)}):
-            self._refuse_scope(op, host, because=f"it instantiates {mod!r}, which {op} edits too")
+            self._refuse_scope(op, host, because=f"it instantiates {short(mod)}, which {op} edits too")
 
     def _refuse_splice(self, scope: _Scope, path: Path, start: int, end: int, text: bytes) -> None:
         sc = scope.name
@@ -217,14 +218,14 @@ class _ScopeOps(_VetHost):
         ranges = _module_ranges(self.session.loaded, scope.inside, self.session.files).get(key, [])
         if not any(a <= start and end <= b for a, b, _ in ranges):
             raise VetError(
-                f"splice {path.name}[{start}:{end}]: not inside the text of one module of scope {sc!r} "
+                f"splice {path.name}[{start}:{end}]: not inside the text of one module of scope {short(sc)} "
                 f"(from its `module` keyword to the end of its `endmodule`)"
             )
         found = _DIRECTIVE.search(_QUOTED.sub(" ", text.decode("utf-8", errors="replace")))
         if found is not None:
             raise VetError(
                 f"splice {path.name}: the new text has a `{found.group(1)} directive, which would reach "
-                f"files outside scope {sc!r}"
+                f"files outside scope {short(sc)}"
             )
 
     def _scoped_walk(self, op: str, to: str) -> tuple[str, _Walk | None]:
@@ -237,14 +238,16 @@ class _ScopeOps(_VetHost):
             return to, None
         if len(sc.roots) != 1:
             raise VetError(
-                f"{op}: scope {sc.name!r}: the scope module is elaborated {len(sc.roots)} times "
+                f"{op}: scope {short(sc.name)}: the scope module is elaborated {len(sc.roots)} times "
                 f"({', '.join(sc.roots)}); hierarchical operations need it elaborated once"
             )
         segs = str(to).split(".")
         if segs[0] != sc.name:
-            raise VetError(f"{op}: in scope {sc.name!r} the path {to!r} must start at the scope module {sc.name!r}")
+            raise VetError(
+                f"{op}: in scope {short(sc.name)} the path {short(to)} must start at the scope module {short(sc.name)}"
+            )
         if len(segs) == 1:
-            raise VetError(f"{op}: {to!r} is the scope module; the path must name an instance below it")
+            raise VetError(f"{op}: {short(to)} is the scope module; the path must name an instance below it")
         root = sc.roots[0]
         full = ".".join([root, *segs[1:]])
         cut = root.count(".")

@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from hdl_vet.archive import need_dict, need_list, need_str
-from hdl_vet.ops.common import OpRecord, _Check
+from hdl_vet.ops.common import OpRecord, _Check, short
 from hdl_vet.ops.text import _same
 from hdl_vet.session import Session
 from hdl_vet.slang_adapter import AdapterError, Design, ModuleInfo, driven_bases, tokens
@@ -39,9 +39,9 @@ def _width_failure(label: str, design: Design, mod: str, name: str, width: str |
             bad.append(f"{path} (the range is [{dims[-1][0]}:{dims[-1][1]}])")
     found = []
     if unread:
-        found.append(f"the range of the width {width!r} cannot be read in {', '.join(unread)}")
+        found.append(f"the range of the width {short(width)} cannot be read in {', '.join(unread)}")
     if bad:
-        found.append(f"the width {width!r} is 0 or less in {', '.join(bad)}")
+        found.append(f"the width {short(width)} is 0 or less in {', '.join(bad)}")
     return f"{label}: {'; '.join(found)}" if found else None
 
 
@@ -63,7 +63,7 @@ def _ev_add_port(session: Session, a: tuple[Any, ...], design: Design) -> str | 
         return f"add_port {mod} {name}: port not found in the final design"
     text = session.text(m.path)[port.start : port.end].decode("utf-8", errors="replace")
     if not _same(text, decl):
-        return f"add_port {mod} {name}: expected {decl!r}, found {text!r}"
+        return f"add_port {mod} {name}: expected {short(decl)}, found {short(text)}"
     return _width_failure(f"add_port {mod} {name}", design, mod, name, width)
 
 
@@ -76,9 +76,9 @@ def _ev_add_param(session: Session, a: tuple[Any, ...], design: Design) -> str |
     if p is None or m.param_kinds.get(name) != "value":
         return f"add_param {mod} {name}: parameter not found in the final design"
     if not _same(p.default or "", default):
-        return f"add_param {mod} {name}: expected default {default!r}, found {p.default!r}"
+        return f"add_param {mod} {name}: expected default {short(default)}, found {short(p.default)}"
     if not _same(p.type_text, type):
-        return f"add_param {mod} {name}: expected type {type!r}, found {p.type_text!r}"
+        return f"add_param {mod} {name}: expected type {short(type)}, found {short(p.type_text)}"
     return None
 
 
@@ -91,7 +91,7 @@ def _ev_add_wire(session: Session, a: tuple[Any, ...], design: Design) -> str | 
     if d is None:
         return f"add_wire {mod} {name}: declaration not found in the final design"
     if not _same(d.type_text, type_text):
-        return f"add_wire {mod} {name}: expected type {type_text!r}, found {d.type_text!r}"
+        return f"add_wire {mod} {name}: expected type {short(type_text)}, found {short(d.type_text)}"
     return _width_failure(f"add_wire {mod} {name}", design, mod, name, width)
 
 
@@ -134,22 +134,22 @@ def _ev_insert_cell_on_net(session: Session, a: tuple[Any, ...], design: Design)
         return _MISSING.format(label)
     inst = next((i for i in m.instances if i.name == name), None)
     if inst is None:
-        return f"{label}: the instance {name!r} is not in the final design"
+        return f"{label}: the instance {short(name)} is not in the final design"
     if inst.module != cell:
-        return f"{label}: the instance {name!r} is of {inst.module!r}, expected {cell!r}"
+        return f"{label}: the instance {short(name)} is of {short(inst.module)}, expected {short(cell)}"
     have = {c.port: c.expr for c in inst.connections}
     for pin, expr in json.loads(wires).items():
         if pin not in have or not _same(have[pin], expr):
-            return f"{label}: pin {pin!r} of {name!r} expected {expr!r}, found {have.get(pin)!r}"
+            return f"{label}: pin {short(pin)} of {short(name)} expected {short(expr)}, found {short(have.get(pin))}"
     expected = json.loads(params)
     over = {o.name: o.value for o in inst.param_overrides}
     if over.keys() != expected.keys() or not all(_same(over[k], x) for k, x in expected.items()):
-        return f"{label}: the parameters of {name!r} expected {expected!r}, found {over!r}"
+        return f"{label}: the parameters of {short(name)} expected {short(expected)}, found {short(over)}"
     decl = next((d for d in m.decls if d.name == keep), None)
     if decl is None:
-        return f"{label}: the declaration of {keep!r} is not in the final design"
+        return f"{label}: the declaration of {short(keep)} is not in the final design"
     if not _same(decl.type_text, keep_type):
-        return f"{label}: {keep!r} expected type {keep_type!r}, found {decl.type_text!r}"
+        return f"{label}: {short(keep)} expected type {short(keep_type)}, found {short(decl.type_text)}"
     return None
 
 
@@ -158,7 +158,7 @@ def _ev_propagate_param(session: Session, a: tuple[Any, ...], design: Design) ->
     found = design.snapshot().get(to)
     after = None if found is None else found.params.get(name)
     if after != before:
-        return f"propagate_param {name} {to}: the value in use changed from {before!r} to {after!r}"
+        return f"propagate_param {name} {to}: the value in use changed from {short(before)} to {short(after)}"
     return None
 
 
@@ -231,7 +231,7 @@ def _ev_conn(session: Session, a: tuple[Any, ...], design: Design) -> str | None
         ok, expect = found is None or not tokens(found), "no connection"
     else:
         ok, expect = found is not None and _same(found, text), repr(text)
-    return None if ok else f"{op} {mod}.{name} {port}: expected {expect}, found {found!r}"
+    return None if ok else f"{op} {mod}.{name} {port}: expected {expect}, found {short(found)}"
 
 
 def _ev_set_param(session: Session, a: tuple[Any, ...], design: Design) -> str | None:
@@ -241,7 +241,7 @@ def _ev_set_param(session: Session, a: tuple[Any, ...], design: Design) -> str |
     except AdapterError:
         return f"set_param {mod}.{iname} {name}: override not found in the final design"
     if not _same(found, text):
-        return f"set_param {mod}.{iname} {name}: expected {text!r}, found {found!r}"
+        return f"set_param {mod}.{iname} {name}: expected {short(text)}, found {short(found)}"
     return None
 
 
@@ -252,7 +252,7 @@ def _ev_replace_module(session: Session, a: tuple[Any, ...], design: Design) -> 
     except AdapterError:
         return f"replace_module {mod}.{inst}: instance not found in the final design"
     if found != module:
-        return f"replace_module {mod}.{inst}: expected module {module!r}, found {found!r}"
+        return f"replace_module {mod}.{inst}: expected module {short(module)}, found {short(found)}"
     return None
 
 
@@ -286,11 +286,11 @@ def _stored_check(data: object) -> _Check:
     fields = need_dict(data)
     kind = need_str(fields["kind"])
     if kind not in _EVALUATORS:
-        raise ValueError(f"unknown post-condition {kind!r}")
+        raise ValueError(f"unknown post-condition {short(kind)}")
     key = tuple(need_str(x) for x in need_list(fields["key"]))
     args = tuple(None if x is None else need_str(x) for x in need_list(fields["args"], _EVALUATORS[kind][1]))
     if not key:
-        raise ValueError(f"post-condition {kind!r} has no key")
+        raise ValueError(f"post-condition {short(kind)} has no key")
     return _Check(key, kind, args)
 
 
