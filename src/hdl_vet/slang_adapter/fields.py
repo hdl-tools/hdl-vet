@@ -39,9 +39,10 @@ def _parts(
     pattern that has a type before it and is not `default` alone. Whether a pattern with no type before it
     (and not `default` alone) stands in the text: it has no type of its own in a probe. Each dotted path of
     names, as (its head, its text; the head is None for `$root`): it needs the compiler only when the module
-    cannot follow it. Each name, for the check of a `let` and of a class with parameters (`C#(...)` is
-    marked). A text that does not parse has none of these; the sign-off reports it. A part keeps the white
-    space that ends it (an escaped name ends in a space).
+    cannot follow it. The text of a called path is the whole call (`top.u.fx()`, rule D60), for a bare
+    path of a function cannot be bound in a probe. Each name, for the check of a `let` and of a class with
+    parameters (`C#(...)` is marked). A text that does not parse has none of these; the sign-off reports it.
+    A part keeps the white space that ends it (an escaped name ends in a space).
     """
     if not text.strip():
         return [], False, [], []
@@ -49,7 +50,10 @@ def _parts(
         wrapped = f"module _p;\n{text} _v;\nendmodule\n"
     else:
         wrapped = f"module _p;\nassign _x = _e ? {text} : _k;\nendmodule\n"
-    tree = pyslang.syntax.SyntaxTree.fromText(wrapped)
+    try:
+        tree = pyslang.syntax.SyntaxTree.fromText(wrapped)
+    except RuntimeError as e:  # the parser gives up on the nesting
+        raise AdapterError("the text is nested deeper than 200 levels") from e
     members = list(getattr(tree.root, "members", []))
     parts: list[str] = []
     paths: list[tuple[str | None, str]] = []
@@ -74,7 +78,9 @@ def _parts(
             elif parent != _SK.ScopedName:  # `u_core.s.b`, `$root.top.s.b`: a path of names
                 ident = getattr(left, "identifier", None)
                 head = None if ident is None else str(ident.valueText)  # `$root` and `$unit` have none
-                paths.append((head, written(n)))
+                call = getattr(n, "parent", None) if parent == _SK.InvocationExpression else n
+                # a called path keeps its call: `top.u.fx()` binds, `top.u.fx` does not
+                paths.append((head, written(call)))
         elif kind == _SK.ScopedName and n.separator.rawText == "::":
             names.append(("".join(str(n).split()), False))
             names.append(("".join(str(n.left).split()), False))  # a class, a package or a module in front
@@ -217,7 +223,9 @@ class _FieldOps(_DesignHost):
         step of a path); a pattern at the root gives every field of its type. A field is judged by the
         place of its own declaration. The fields of every elaborated instance of `module` count. Not bound:
         a pattern with no type, no probe instance of `module` was found, the probe has a parse error, or a
-        part is bad (a name that only a wildcard import brings is not found from a bind).
+        part is bad (a name that only a wildcard import brings is not found from a bind). A call of a function
+        of a hierarchical path (`top.u.fx()`, rule D60) is judged like a hierarchical value: each step of its
+        path and the declaration of the function. A system call (`$bits`) is not judged.
         """
         parts, untyped, blocked, heads = self._needed(module, text, as_type)
         if untyped or blocked is not None:
@@ -288,6 +296,13 @@ class _FieldOps(_DesignHost):
                 count(body, e.symbol)  # D55: the place of its own declaration; plain names are the old check's
             elif getattr(e, "kind", None) == ek.NamedValue:
                 count(body, e.symbol)
+            elif (
+                getattr(e, "kind", None) == ek.Call
+                and not e.isSystemCall
+                and isinstance(e.subroutine, pyslang.ast.SubroutineSymbol)
+            ):  # D60: a called function judges its steps and its own place, as a hierarchical value does
+                steps(e.subroutine, body, whole)
+                count(body, e.subroutine)
             return pyslang.ast.VisitAction.Advance
 
         def walk(scope: Any, body: Any) -> None:

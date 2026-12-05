@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from hdl_vet.ops import args
-from hdl_vet.ops.common import VetError, _Plan
+from hdl_vet.ops.common import VetError, _Plan, short
 from hdl_vet.ops.raw import _check_waiver
 from hdl_vet.ops.text import _did_you_mean, _eol, _line_start
 from hdl_vet.session import SessionError
@@ -38,11 +38,11 @@ def insert_text(module: Module, text: object, before: object, after: object, kin
         raise VetError(f"{label}: the anchor must be a name or 'endmodule', not an empty text")
     args.name(label, "kind", kind, none=True)
     if kind is not None and kind not in _KINDS:
-        raise VetError(f"{label}: kind must be one of {', '.join(map(repr, _KINDS))}, not {kind!r}")
+        raise VetError(f"{label}: kind must be one of {', '.join(map(repr, _KINDS))}, not {short(kind)}")
     if anchor == "endmodule" and (after is not None or kind is not None):
         raise VetError(f"{label}: 'endmodule' is a place for before= alone, without kind=")
     module._confirm_instances(_OP)
-    v.session.refresh()  # the places depend on everything queued
+    v._refresh()  # the places depend on everything queued
     v._sync()
     info = v._info(mod)
     data = v.session.text(info.path)
@@ -55,14 +55,14 @@ def insert_text(module: Module, text: object, before: object, after: object, kin
         if after is None:
             place = _line_start(data, start)
             if data[place:start].strip(b" \t") != b"":
-                raise VetError(f"{label}: other text stands in front of {anchor!r} on its first line")
+                raise VetError(f"{label}: other text stands in front of {short(anchor)} on its first line")
         else:
             nl = data.find(b"\n", end)
             rest = data[end : len(data) if nl < 0 else nl].strip(b" \t\r")
             # shortcut: a block comment counts only when its first `*/` after the opening is the end of the line
             block = rest.startswith(b"/*") and rest.find(b"*/", 2) == len(rest) - 2
             if nl < 0 or not (rest == b"" or rest.startswith(b"//") or block):
-                raise VetError(f"{label}: other text stands behind {anchor!r} on its last line")
+                raise VetError(f"{label}: other text stands behind {short(anchor)} on its last line")
             place = nl + 1
     eol = _eol(data)
     new = str(text).replace("\r\n", "\n").replace("\n", eol.decode()).encode()
@@ -118,36 +118,36 @@ def _statement(label: str, info: ModuleInfo, name: str, kind: object) -> tuple[i
         "declaration": name in info.generate_decls,
         "assign": name in info.generate_assigned,
     }
-    array = f"{label}: {name!r} is an instance array; use a raw splice"
+    array = f"{label}: {short(name)} is an instance array; use a raw splice"
     if in_array and kinds == ["instance"]:
         raise VetError(array)
     if not kinds:
         if kind is not None:
             if generated[str(kind)]:
-                raise VetError(f"{label}: {name!r} is inside a generate block; use a raw splice")
-            raise VetError(f"{label}: the module has no {kind} {name!r}")
+                raise VetError(f"{label}: {short(name)} is inside a generate block; use a raw splice")
+            raise VetError(f"{label}: the module has no {kind} {short(name)}")
         if any(generated.values()):
-            raise VetError(f"{label}: {name!r} is inside a generate block; use a raw splice")
+            raise VetError(f"{label}: {short(name)} is inside a generate block; use a raw splice")
         names = [*(i.name for i in info.instances), *(p.name for p in info.ports), *(d.name for d in info.decls)]
         names += [a.left for a in info.assigns]
-        raise VetError(f"{label}: no instance, declaration or assign {name!r}{_did_you_mean(name, names)}")
+        raise VetError(f"{label}: no instance, declaration or assign {short(name)}{_did_you_mean(name, names)}")
     if len(kinds) > 1:
-        raise VetError(f"{label}: {name!r} is {' and '.join(kinds)}; say which with kind=")
+        raise VetError(f"{label}: {short(name)} is {' and '.join(kinds)}; say which with kind=")
     which = kinds[0]
     if which == "declaration" and in_header:
         raise VetError(
-            f"{label}: {name!r} is a port, and a port is no place for text; "
+            f"{label}: {short(name)} is a port, and a port is no place for text; "
             f'add a port with add_port, or put the text before="endmodule"'
         )
     if len(found[which]) > 1:
-        raise VetError(f"{label}: {len(found[which])} {which}s are named {name!r}; edit them by hand")
+        raise VetError(f"{label}: {len(found[which])} {which}s are named {short(name)}; edit them by hand")
     start, end, directive, count = found[which][0]
     if generated[which]:
-        raise VetError(f"{label}: {name!r} is inside a generate block; use a raw splice")
+        raise VetError(f"{label}: {short(name)} is inside a generate block; use a raw splice")
     if start < 0:
-        raise VetError(f"{label}: the statement of {name!r} comes from a macro or an include")
+        raise VetError(f"{label}: the statement of {short(name)} comes from a macro or an include")
     if directive is not None:
-        raise VetError(f"{label}: the statement of {name!r} holds a {directive} conditional directive")
+        raise VetError(f"{label}: the statement of {short(name)} holds a {directive} conditional directive")
     if count > 1:
-        raise VetError(f"{label}: the statement of {name!r} holds {count} names; use a raw splice")
+        raise VetError(f"{label}: the statement of {short(name)} holds {count} names; use a raw splice")
     return start, end
