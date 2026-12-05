@@ -117,6 +117,9 @@ Items that say so were not checked by a test.
   function, a task) is not compared. A parameter, a \code{typedef} and a \code{genvar} are
   not declarations here.
 
+  A connection to an interface port of the parent is compared as its text. With an index by
+  a parameter, \code{x[I]}, a new value of \code{I} binds another instance and the text stays.
+
   An attribute on a statement, an expression, a \code{generate} block, a parameter or an
   operator is not compared. Neither is an attribute on a \code{bind} directive. The same
   holds for a declaration in a statement block, a package, a modport or a clocking block. An

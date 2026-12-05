@@ -176,6 +176,9 @@ def diff_snapshots(before: Mapping[str, InstanceSnap], after: Mapping[str, Insta
                 ta, tb = a.port_types.get(n), b.port_types.get(n)
                 if ta is not None and tb is not None and ta != tb:
                     out.append(Change("port-type-changed", path, n, ta, tb))
+        for n in set(a.modports) & set(b.modports):
+            if a.modports[n] != b.modports[n]:
+                out.append(Change("modport-changed", path, n, a.modports[n], b.modports[n]))
         for n in set(a.connections) | set(b.connections):
             if a.connections.get(n) != b.connections.get(n):
                 out.append(Change("connection-changed", path, n, a.connections.get(n), b.connections.get(n)))

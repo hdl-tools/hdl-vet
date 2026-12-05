@@ -207,6 +207,7 @@ class InstanceSnap:
     port_resolved: dict[str, str] = field(default_factory=dict)  # the type behind any alias
     delay: str = ""  # a gate's written delay, e.g. "#2"; "" for none and for a module instance
     strength: str = ""  # a gate's written drive strength, e.g. "(strong1, strong0)"
+    modports: dict[str, str] = field(default_factory=dict)  # interface port -> modport of its connection, "" for none
     attrs: dict[str, str] = field(
         default_factory=dict
     )  # "instance:N", "module:N", "port.P:N", "decl.D:N" -> value text
