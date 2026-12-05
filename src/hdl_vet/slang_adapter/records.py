@@ -10,6 +10,10 @@ class AdapterError(Exception):
     """Raised when a design cannot be loaded or a query cannot be answered."""
 
 
+class ParseLimitError(AdapterError):
+    """Raised when a text is nested past the limit of the parser of pyslang, which throws instead of a diagnostic."""
+
+
 @dataclass(frozen=True)
 class Diag:
     severity: str

@@ -13,7 +13,7 @@ import pyslang
 
 from hdl_vet.filelist import Filelist
 from hdl_vet.paths import same_file, true_case
-from hdl_vet.slang_adapter.records import AdapterError
+from hdl_vet.slang_adapter.records import AdapterError, ParseLimitError
 from hdl_vet.slang_adapter.text import _BOM, _key, _read
 
 # ADR-0013 D1
@@ -396,7 +396,10 @@ class _Loader:
         self._register_includes(text, src.parent)
         deps = frozenset(self.deps(text, src.parent))
         before = len(self.sm.getAllBuffers())
-        tree = pyslang.syntax.SyntaxTree.fromText(text, self.sm, src.name, str(key), bag)
+        try:
+            tree = pyslang.syntax.SyntaxTree.fromText(text, self.sm, src.name, str(key), bag)
+        except RuntimeError as e:  # the parser gives up on the nesting
+            raise ParseLimitError(f"{src.name}: a text in it is nested too deep to parse") from e
         buffers = self.sm.getAllBuffers()
         sh.nbuf = len(buffers)
         headers: set[Path] = set()
