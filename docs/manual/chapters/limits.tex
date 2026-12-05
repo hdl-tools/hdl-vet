@@ -155,7 +155,20 @@ Items that say so were not checked by a test.
   declaration and an assignment each hold one check for a module and a name. The later
   operation replaces the check of the earlier one, so a pair that cancels leaves nothing
   behind in any order. These cases still fail the sign-off:
-  % pinned: open
+  % pinned: tests/ops/test_cancelled.py::test_an_addition_and_its_removal_are_cancelled,
+  %   tests/ops/test_cancelled.py::test_a_removal_and_the_addition_that_puts_the_thing_back_are_no_pair,
+  %   tests/ops/test_cancelled.py::test_a_replacement_and_the_replacement_back_are_cancelled,
+  %   tests/ops/test_punch_undo.py::test_a_punched_input_that_is_removed_bottom_up_signs_off,
+  %   tests/ops/test_punch_undo.py::test_a_punched_output_that_is_removed_bottom_up_signs_off,
+  %   tests/ops/test_punch_undo.py::test_the_order_from_the_top_down_is_refused,
+  %   tests/ops/test_replace_back.py::test_the_replacement_back_can_leave_another_parameter_value,
+  %   tests/ops/test_stated_limits_stage6.py::test_a_punched_port_that_is_removed_again_keeps_its_connect_records_applied,
+  %   tests/ops/test_stated_limits_stage6.py::test_a_replacement_pair_that_more_calls_follow_is_cancelled_without_a_look,
+  %   tests/ops/test_stated_limits_stage6.py::test_set_param_and_connect_back_to_the_first_value_stay_applied,
+  %   tests/ops/test_stated_limits_stage6.py::test_a_raw_splice_after_a_pair_leaves_the_pair_cancelled,
+  %   tests/ops/test_stated_limits.py::test_two_things_of_one_kind_are_not_paired_after_a_resume,
+  %   tests/ops/test_stated_limits.py::test_the_same_run_with_no_resume_is_paired,
+  %   tests/ops/test_connect_back.py::test_a_connect_back_to_the_input_design_signs_off
   \begin{itemize}
   \item a parameter of the input design that is removed and added again, because
     \apiname{Instance.set_param} registers the same expectation
@@ -180,7 +193,8 @@ Items that say so were not checked by a test.
 
   \apiname{Instance.set_param} and \apiname{Instance.connect} back to the first value,
   \apiname{Module.override_net} and \apiname{Module.insert_cell_on_net} have no operation
-  that undoes them as a pair. Their records stay applied.
+  that undoes them as a pair. Their records stay applied. A connect back to the connection of
+  the input design still signs off, because it takes back the expectation of the first one.
 
   A replacement pair that later calls on the same instance follow is cancelled without a
   look at the design. The design of the middle does not exist. A removal of a thing of the

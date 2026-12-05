@@ -204,16 +204,34 @@ class Instance:
         # an interface port: the connection text names the instance, and the modport is in its own field, so
         # the call permits both changes and requires none (the check of the connection holds the text)
         iface = self._is_interface_port(port)
+        back = self._is_input_design(port, text)  # the connection goes back: what earlier calls required is moot
         return _Plan(
             "connect",
             self.target,
             path=inst.path,
             splices=splices,
             mark=("conns", self._mod, self._name),
-            expects=[] if iface else [("connection-changed", p, port) for p in paths],
+            expects=[] if iface or back else [("connection-changed", p, port) for p in paths],
+            cancels=[("connection-changed", p, port) for p in paths] if back else [],
             permits=[(k, p, port) for p in paths for k in ("connection-changed", "modport-changed")] if iface else [],
             check=_Check(("conn", self._mod, self._name, port), "conn", (self._mod, self._name, port, text)),
         )
+
+    def _is_input_design(self, port: str, text: str) -> bool:
+        """True when `text` is the connection of `port` in the input design; False when it has none there."""
+        try:
+            found = self.vet.session.baseline.module(self._mod).instance(self._name).connections
+        except AdapterError:
+            return False
+        return any(c.port == port and _same(c.expr, text) for c in found)
+
+    def _is_open_in_input_design(self, port: str, paths: list[str]) -> bool:
+        """True when `port` is there and unconnected at every path in the input design, as the sign-off sees it.
+
+        A port that this run added is not there, so a `disconnect` of it keeps its requirement.
+        """
+        base = self.vet.session.baseline_snapshot()
+        return bool(paths) and all(p in base and base[p].connections.get(port) == "" for p in paths)
 
     def disconnect(self, port: str, was: object | None = None) -> None:
         v = self.vet
@@ -246,8 +264,11 @@ class Instance:
         v._need_editable(f"disconnect {self.target}", inst.path)
         v._queue(inst.path, splices)
         v._mark("conns", self._mod, self._name)
-        for p in paths:
-            v.session.expect("connection-changed", p, port, exact=True)
+        if self._is_open_in_input_design(port, paths):  # back to the input design: what earlier calls required is moot
+            v.session.drop_expect("connection-changed", paths, port)
+        else:
+            for p in paths:
+                v.session.expect("connection-changed", p, port, exact=True)
         v._set_check(_Check(("conn", self._mod, self._name, port), "conn", (self._mod, self._name, port, None)))
         v._record("disconnect", self.target, "applied")
 
