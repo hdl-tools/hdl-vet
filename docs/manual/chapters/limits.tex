@@ -756,7 +756,8 @@ or with a raw splice.
     error and no \code{VetError}.
     % pinned: tests/ops/test_stated_limits_calls.py::test_an_argument_whose_repr_raises_gives_that_error,
     %   tests/ops/test_stated_limits_calls.py::test_an_argument_whose_iteration_raises_gives_that_error
-  \item A type that is a text is not parsed, and neither is a width in brackets. A text such as
+  \item A type that is a text is judged only for its depth, and so is a width in brackets.
+    Their meaning is not checked at the call. A text such as
     \code{logic x1; logic} is caught only at the sign-off.
     % pinned: tests/ops/test_stated_limits_calls.py::test_a_type_text_is_caught_only_at_the_sign_off,
     %   tests/ops/test_width_check.py::test_a_range_of_the_script_and_a_number_are_not_judged
@@ -773,6 +774,17 @@ or with a raw splice.
     that is not there or cannot be read.
     % pinned: tests/ops/test_stated_limits_calls.py::test_restore_of_a_file_that_is_not_there_is_a_session_error
   \end{itemize}
+\item \textbf{A text that is nested deep.} An operation refuses an expression, a value, a
+  width or a type that is nested deeper than 200 levels. A deeper text can end the process
+  when the design is loaded again. A raw splice and \apiname{Vet.insert_text} are not judged.
+  No depth is safe for them: a raw \code{assign} with 950 levels of \code{?:} ended the
+  process.
+
+  A width or a type in brackets is refused 3 or 4 levels earlier than the same
+  text as an expression. A long text that is not deep is taken and is slow: a
+  concatenation of 1000000 names took more than an hour.
+  % pinned: tests/ops/test_expression_depth.py::test_a_text_of_200_levels_is_taken,
+  %   tests/ops/test_expression_depth_review.py::test_a_text_past_the_limit_of_the_parser_is_refused
 \item \textbf{Time.} An operation that reads a list that an earlier operation edited
   loads the whole design again. On a large design, a script with many such operations takes
   a long time. The load count rose after a \code{connect} that follows an

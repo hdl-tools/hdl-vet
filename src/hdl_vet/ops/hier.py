@@ -7,7 +7,7 @@ from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 
 from hdl_vet.ops import args
-from hdl_vet.ops.common import VetError, _Check, _Plan
+from hdl_vet.ops.common import VetError, _Check, _Plan, short
 from hdl_vet.ops.host import _VetHost
 from hdl_vet.ops.instance import Instance
 from hdl_vet.ops.text import _IDENT, _bare_name, _did_you_mean, _judged_width, _logic_type, _range, _unsegment
@@ -34,10 +34,10 @@ class _HierOps(_VetHost):
         segs = str(to).split(".")
         tops = sorted(p for p in snap if "." not in p)
         if len(segs) == 1 and segs[0] in tops:
-            raise VetError(f"{op}: {to!r} is the top module; the path must name an instance below the top")
+            raise VetError(f"{op}: {short(to)} is the top module; the path must name an instance below the top")
         if segs[0] not in tops:
             raise VetError(
-                f"{op}: the path {to!r} starts at {segs[0]!r}, not at the top module "
+                f"{op}: the path {short(to)} starts at {short(segs[0])}, not at the top module "
                 f"({', '.join(repr(t) for t in tops)})"
             )
         path = segs[0]
@@ -46,7 +46,9 @@ class _HierOps(_VetHost):
         names: list[str] = []
         for seg in segs[1:]:
             if "[" in seg or "]" in seg:
-                raise VetError(f"{op}: {seg!r} in {to!r}: generate blocks and instance arrays are not supported")
+                raise VetError(
+                    f"{op}: {short(seg)} in {short(to)}: generate blocks and instance arrays are not supported"
+                )
             nxt = f"{path}.{seg}"
             if nxt not in snap:
                 try:
@@ -55,15 +57,20 @@ class _HierOps(_VetHost):
                     raise VetError(str(e)) from e
                 hit = next((i for i in info.instances if i.name == _unsegment(seg)), None)
                 if hit is not None and hit.is_array:
-                    raise VetError(f"{op}: {seg!r} in module {mods[-1]!r} is an instance array, which is not supported")
+                    raise VetError(
+                        f"{op}: {short(seg)} in module {short(mods[-1])} is an instance array, which is not supported"
+                    )
                 if hit is not None and hit.in_generate:
                     raise VetError(
-                        f"{op}: {seg!r} in module {mods[-1]!r} is inside a generate block, which is not supported"
+                        f"{op}: {short(seg)} in module {short(mods[-1])} is inside a generate block, "
+                        f"which is not supported"
                     )
                 if hit is not None:
-                    raise VetError(f"{op}: instance {seg!r} of module {mods[-1]!r} is not elaborated under the top")
+                    raise VetError(
+                        f"{op}: instance {short(seg)} of module {short(mods[-1])} is not elaborated under the top"
+                    )
                 raise VetError(
-                    f"{op}: module {mods[-1]!r} has no instance {seg!r}"
+                    f"{op}: module {short(mods[-1])} has no instance {short(seg)}"
                     f"{_did_you_mean(seg, [i.name for i in info.instances])}"
                 )
             names.append(_unsegment(seg))
@@ -71,12 +78,13 @@ class _HierOps(_VetHost):
             paths.append(path)
             mods.append(snap[path].module)
         if len(set(mods)) != len(mods):
-            raise VetError(f"{op}: a module appears twice on the path {to!r}")
+            raise VetError(f"{op}: a module appears twice on the path {short(to)}")
         for parent, iname in zip(mods, names, strict=False):
             if (parent, iname) in self._swapped:
                 raise VetError(
-                    f"{op}: instance {iname!r} of module {parent!r} was replaced by replace_module in this run, "
-                    f"so the path {to!r} no longer matches the design; do {op} before the replacement, "
+                    f"{op}: instance {short(iname)} of module {short(parent)} was replaced by "
+                    f"replace_module in this run, "
+                    f"so the path {short(to)} no longer matches the design; do {op} before the replacement, "
                     f"or in another run"
                 )
         return mods, paths, names
@@ -98,22 +106,28 @@ class _HierOps(_VetHost):
         if port is None and decl is None:
             names = [p.name for p in info.ports] + [d.name for d in info.decls]
             raise VetError(
-                f"{op}: module {mod!r} has no net, variable or port {signal!r}{_did_you_mean(signal, names)}"
+                f"{op}: module {short(mod)} has no net, variable or port {short(signal)}{_did_you_mean(signal, names)}"
             )
         if port is not None and self._is_interface(mod, signal):
-            raise VetError(f"{op}: {signal!r} in module {mod!r} is an interface port, which cannot be punched")
+            raise VetError(
+                f"{op}: {short(signal)} in module {short(mod)} is an interface port, which cannot be punched"
+            )
         if port is not None:
             if port.unpacked:
-                raise VetError(f"{op}: port {signal!r} of module {mod!r} has unpacked dimensions")
+                raise VetError(f"{op}: port {short(signal)} of module {short(mod)} has unpacked dimensions")
             if not port.type_text:
-                raise VetError(f"{op}: cannot tell the type of port {signal!r} of module {mod!r}; pass type= or width=")
+                raise VetError(
+                    f"{op}: cannot tell the type of port {short(signal)} of module {short(mod)}; pass type= or width="
+                )
             return port.type_text
         assert decl is not None  # noqa: S101 - no port, so the check above found a declaration
         toks = tokens(self.session.text(info.path)[decl.start : decl.end].decode("utf-8", errors="replace"))
         if "interconnect" in (tokens(decl.type_text)[:1] or toks[:1]):
-            raise VetError(f"{op}: {signal!r} in module {mod!r} is declared interconnect, which cannot be punched")
+            raise VetError(
+                f"{op}: {short(signal)} in module {short(mod)} is declared interconnect, which cannot be punched"
+            )
         if len(toks) > 1 and toks[1] == "[":
-            raise VetError(f"{op}: {signal!r} in module {mod!r} has unpacked dimensions")
+            raise VetError(f"{op}: {short(signal)} in module {short(mod)} has unpacked dimensions")
         return _logic_type(decl.type_text)
 
     def punch_port(
@@ -130,15 +144,15 @@ class _HierOps(_VetHost):
         op = "punch_port"
         args.name(op, "signal", signal, none=True)
         args.width(op, width)
-        args.text(op, "type", type, none=True)
+        args.type_text(op, "type", type, none=True)
         args.flag(op, "all_instances", all_instances)
         to, walked = self._scoped_walk(op, to)
         if direction not in ("input", "output"):
-            raise VetError(f"{op}: direction must be 'input' or 'output', not {direction!r}")
+            raise VetError(f"{op}: direction must be 'input' or 'output', not {short(direction)}")
         if not is_simple_identifier(name):
-            raise VetError(f"{op}: {name!r} is not a simple identifier (or is a SystemVerilog keyword)")
+            raise VetError(f"{op}: {short(name)} is not a simple identifier (or is a SystemVerilog keyword)")
         if signal is not None and not _IDENT.fullmatch(signal):
-            raise VetError(f"{op}: the signal must be a plain identifier, not {signal!r}")
+            raise VetError(f"{op}: the signal must be a plain identifier, not {short(signal)}")
         out = direction == "output"
         snap = self._snap()
         mods, _paths, inames = walked or self._walk_path(op, to)
@@ -147,12 +161,13 @@ class _HierOps(_VetHost):
             where = self.module_paths(m)
             if len(where) > 1 and out:
                 raise VetError(
-                    f"{op} {name}: module {m!r} is elaborated {len(where)} times ({', '.join(where)}); "
+                    f"{op} {name}: module {short(m)} is elaborated {len(where)} times ({', '.join(where)}); "
                     f"an output cannot go through a shared module, several copies would drive one net"
                 )
             if len(where) > 1 and not all_instances:
                 raise VetError(
-                    f"{op} {name}: module {m!r} is elaborated {len(where)} times ({', '.join(where)}) and a new port "
+                    f"{op} {name}: module {short(m)} is elaborated {len(where)} times "
+                    f"({', '.join(where)}) and a new port "
                     f"changes every instance; pass all_instances=True to connect them all"
                 )
         targets: dict[tuple[str, str], str] = {}
@@ -163,8 +178,8 @@ class _HierOps(_VetHost):
                     raise VetError(f"{op}: {p} is inside a generate block or an instance array, which is not supported")
                 if snap[parent].module not in mods:
                     raise VetError(
-                        f"{op}: {p} is an instance of {m!r} in module {snap[parent].module!r}, "
-                        f"which is not on the path to {to!r}, so it would have no {name!r} to connect"
+                        f"{op}: {p} is an instance of {short(m)} in module {short(snap[parent].module)}, "
+                        f"which is not on the path to {short(to)}, so it would have no {short(name)} to connect"
                     )
                 # `iname` comes from a snapshot path, so an escaped name arrives spelled as
                 # SystemVerilog writes it. The model names it without that (#54).
@@ -175,7 +190,7 @@ class _HierOps(_VetHost):
         self._refuse_generate_copies(op, mods[1:])
         # an assign to an existing port needs its drivers: they depend on everything queued
         if out and sig != name and any(p.name == name for p in self._info(mods[-1]).ports):
-            self.session.refresh()
+            self._refresh()
             self._sync()
         infos = {m: self._info(m) for m in mods}
         if out:
@@ -184,18 +199,21 @@ class _HierOps(_VetHost):
             ]
             if existing:
                 # the drivers depend on everything queued
-                if self.session.refresh():
+                if self._refresh():
                     self._sync()
                     infos = {m: self._info(m) for m in mods}
                 for i in existing:
                     try:
                         drivers = self.session.loaded.drivers_in(mods[i], name)
                     except AdapterError as e:
-                        raise VetError(f"{op} {name}: cannot analyse {name!r} in module {mods[i]!r}: {e}") from e
+                        raise VetError(
+                            f"{op} {name}: cannot analyse {short(name)} in module {short(mods[i])}: {e}"
+                        ) from e
                     if any(d.instance != inames[i] for d in drivers):
                         raise VetError(
-                            f"{op} {name}: module {mods[i]!r} already has output port {name!r}, which is driven "
-                            f"by something other than the connection from {inames[i]!r}, so it cannot carry "
+                            f"{op} {name}: module {short(mods[i])} already has output port "
+                            f"{short(name)}, which is driven "
+                            f"by something other than the connection from {short(inames[i])}, so it cannot carry "
                             f"another signal"
                         )
 
@@ -214,7 +232,8 @@ class _HierOps(_VetHost):
         bare = _bare_name(text)
         if bare is not None:
             raise VetError(
-                f"{op} {name}: the type {text!r} uses {bare!r}, which is not package-scoped and may not mean the "
+                f"{op} {name}: the type {short(text)} uses {short(bare)}, which is not package-scoped "
+                f"and may not mean the "
                 f"same in every module on the path; pass an explicit width= (or type=) that does"
             )
         decl = f"{direction:<6} {text} {name}"
@@ -260,7 +279,7 @@ class _HierOps(_VetHost):
             where = self.module_paths(m)
             if len(where) != 1:
                 raise VetError(
-                    f"{op} {name}: module {m!r} is elaborated {len(where)} times ({', '.join(where)}) "
+                    f"{op} {name}: module {short(m)} is elaborated {len(where)} times ({', '.join(where)}) "
                     f"and the parameter would be added to every copy"
                 )
         self._refresh_for(mods)
@@ -269,15 +288,19 @@ class _HierOps(_VetHost):
         kind = dest.param_kinds.get(name)
         if kind is None:
             values = [k for k, v in dest.param_kinds.items() if v == "value"]
-            raise VetError(f"{op}: module {mods[-1]!r} has no parameter {name!r}{_did_you_mean(name, values)}")
+            raise VetError(
+                f"{op}: module {short(mods[-1])} has no parameter {short(name)}{_did_you_mean(name, values)}"
+            )
         if kind != "value":
             what = "a localparam" if kind == "local" else "a type parameter"
-            raise VetError(f"{op}: parameter {name!r} of module {mods[-1]!r} is {what}, not an overridable value")
+            raise VetError(
+                f"{op}: parameter {short(name)} of module {short(mods[-1])} is {what}, not an overridable value"
+            )
         self._refuse_member(op, mods[-1], mods[-1], name, kind="parameter")
         pinfo = next((p for p in dest.params if p.name == name), None)
         if pinfo is None:
             raise VetError(
-                f"{op}: parameter {name!r} of module {mods[-1]!r} is declared in the module body, "
+                f"{op}: parameter {short(name)} of module {short(mods[-1])} is declared in the module body, "
                 f"not in its parameter port list, so its type is unknown"
             )
 
@@ -298,8 +321,9 @@ class _HierOps(_VetHost):
             for m in mods[:k]:
                 if name in infos[m].param_kinds:
                     raise VetError(
-                        f"{op} {name}: module {m!r} already has a parameter {name!r} that is not passed down to "
-                        f"{to!r}; tying it in would join two unrelated parameters"
+                        f"{op} {name}: module {short(m)} already has a parameter {short(name)} that is "
+                        f"not passed down to "
+                        f"{short(to)}; tying it in would join two unrelated parameters"
                     )
             handles: list[tuple[Instance, InstanceInfo]] = []
             for i in range(k):
@@ -318,13 +342,14 @@ class _HierOps(_VetHost):
             else:
                 raise VetError(f"{op} {name}: the parameter has no default and no override; pass an explicit default=")
             if "//" in dtext:
-                raise VetError(f"{op} {name}: the value {dtext!r} contains a comment; pass an explicit default=")
+                raise VetError(f"{op} {name}: the value {short(dtext)} contains a comment; pass an explicit default=")
             dtext = re.sub(r"\s+", " ", dtext).strip()
             for what, value in (("type", pinfo.type_text), ("value", dtext)):
                 bare = _bare_name(value)
                 if bare is not None:
                     raise VetError(
-                        f"{op} {name}: the {what} {value!r} uses {bare!r}, which is not package-scoped and may not "
+                        f"{op} {name}: the {what} {short(value)} uses {short(bare)}, which is not package-scoped and "
+                        f"may not "
                         f"mean the same in every module on the path; pass an explicit default= that does"
                     )
         for i in range(n):
