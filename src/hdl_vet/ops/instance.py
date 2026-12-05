@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from hdl_vet.listedit import edit_list, remove_all
 from hdl_vet.ops import args
-from hdl_vet.ops.common import DriftError, VetError, _Check, _Plan
+from hdl_vet.ops.common import DriftError, VetError, _Check, _Plan, cut, short
 from hdl_vet.ops.raw import _check_waiver
 from hdl_vet.ops.text import (
     _DIRECTIONS,
@@ -96,7 +96,7 @@ class Instance:
             raise VetError(
                 f"{op} {self.target}: the enclosing module is elaborated {len(owners)} times "
                 f"({', '.join(owners)}) and an instance edit changes every copy; "
-                f"pass instances={len(owners)} to vet.module({self._mod!r}) to confirm"
+                f"pass instances={len(owners)} to vet.module({short(self._mod)}) to confirm"
             )
         paths = self.paths
         if not paths:
@@ -123,7 +123,7 @@ class Instance:
     def _port_check(self, op: str, inst: InstanceInfo, im: ModuleInfo, port: str) -> None:
         if not any(p.name == port for p in im.ports):
             raise VetError(
-                f"{op} {self.target}: module {inst.module!r} has no port {port!r}"
+                f"{op} {self.target}: module {short(inst.module)} has no port {short(port)}"
                 f"{_did_you_mean(port, [p.name for p in im.ports])}"
             )
 
@@ -134,11 +134,11 @@ class Instance:
         )
 
     def _tie_message(self, port: str, inst: InstanceInfo, cur: ConnInfo | None) -> str:
-        hint = f", was={cur.expr!r}" if cur is not None and tokens(cur.expr) else ""
+        hint = f", was={short(cur.expr)}" if cur is not None and tokens(cur.expr) else ""
         return (
-            f"cannot disconnect input port {port!r} of {self.target}: the input would be left floating. "
-            f"Either tie it to a value with connect({port!r}, <value>{hint}), "
-            f"or remove the port from module {inst.module!r}."
+            f"cannot disconnect input port {short(port)} of {self.target}: the input would be left floating. "
+            f"Either tie it to a value with connect({short(port)}, <value>{hint}), "
+            f"or remove the port from module {short(inst.module)}."
         )
 
     # --- operations
@@ -178,16 +178,16 @@ class Instance:
             if im.port(port).direction == "input" and not self._is_interface_port(port):
                 raise VetError(self._tie_message(port, inst, cur))
             raise VetError(
-                f"connect {self.target}: the expression for port {port!r} is empty; "
-                f"use disconnect({port!r}) to leave an output unconnected"
+                f"connect {self.target}: the expression for port {short(port)} is empty; "
+                f"use disconnect({short(port)}) to leave an output unconnected"
             )
         if cur is not None and tokens(cur.expr):
             if _same(cur.expr, text):
                 return _Plan("connect", self.target, skip=True)
             if was is None or not _same(was, cur.expr):
-                note = "" if was is None else f" (was={str(was)!r} does not match)"
+                note = "" if was is None else f" (was={short(str(was))} does not match)"
                 raise DriftError(
-                    f"connect {self.target} {port}: currently connected to {cur.expr!r}, not {text!r}{note}"
+                    f"connect {self.target} {port}: currently connected to {short(cur.expr)}, not {short(text)}{note}"
                 )
         if cur is not None:
             if cur.open is not None:
@@ -222,17 +222,19 @@ class Instance:
         pinfo = im.port(port)
         cur = self._conn(inst, port)
         if self._is_interface_port(port):
-            raise VetError(f"disconnect {self.target}: port {port!r} is an interface port")
+            raise VetError(f"disconnect {self.target}: port {short(port)} is an interface port")
         if pinfo.direction == "input":
             raise VetError(self._tie_message(port, inst, cur))
         if pinfo.direction not in ("output", "inout"):
             article = "an" if pinfo.direction[:1] in "aeiou" else "a"
-            raise VetError(f"disconnect {self.target}: port {port!r} is {article} {pinfo.direction} port")
+            raise VetError(f"disconnect {self.target}: port {short(port)} is {article} {pinfo.direction} port")
         if cur is None or not tokens(cur.expr):
             v._record("disconnect", self.target, "skipped")
             return
         if was is not None and not _same(was, cur.expr):
-            raise DriftError(f"disconnect {self.target} {port}: currently connected to {cur.expr!r}, not {str(was)!r}")
+            raise DriftError(
+                f"disconnect {self.target} {port}: currently connected to {short(cur.expr)}, not {short(str(was))}"
+            )
         if cur.open is not None:
             splices = [(cur.open + 1, cur.end - 1, b"")]
         else:
@@ -261,13 +263,13 @@ class Instance:
         if kind is None:
             values = [n for n, k in im.param_kinds.items() if k == "value"]
             raise VetError(
-                f"set_param {self.target}: module {inst.module!r} has no parameter {name!r}"
+                f"set_param {self.target}: module {short(inst.module)} has no parameter {short(name)}"
                 f"{_did_you_mean(name, values)}"
             )
         if kind != "value":
             what = "a localparam" if kind == "local" else "a type parameter"
             raise VetError(
-                f"set_param {self.target}: parameter {name!r} of module {inst.module!r} is {what}, "
+                f"set_param {self.target}: parameter {short(name)} of module {short(inst.module)} is {what}, "
                 f"not an overridable value"
             )
         v._logic_commit(
@@ -308,8 +310,10 @@ class Instance:
             if _same(cur.value, text):
                 return _Plan("set_param", self.target, skip=True)
             if not force and (was is None or not _same(was, cur.value)):
-                note = "" if was is None else f" (was={str(was)!r} does not match)"
-                raise DriftError(f"set_param {self.target} {name}: currently {cur.value!r}, not {text!r}{note}")
+                note = "" if was is None else f" (was={short(str(was))} does not match)"
+                raise DriftError(
+                    f"set_param {self.target} {name}: currently {short(cur.value)}, not {short(text)}{note}"
+                )
             if cur.open is not None:
                 splices = [(cur.open + 1, cur.end - 1, text.encode())]
             else:
@@ -409,7 +413,7 @@ class Instance:
         _refuse_directive(f"{op} {target}", "parameter override", inst.override_directive)
         known = v.session.loaded.modules()
         if module not in known:
-            raise VetError(f"{op} {target}: no module {module!r} in the design{_did_you_mean(module, known)}")
+            raise VetError(f"{op} {target}: no module {short(module)} in the design{_did_you_mean(module, known)}")
         cur = inst.module
 
         if cur == module:
@@ -418,24 +422,26 @@ class Instance:
                 c = self._conn(inst, port)
                 if c is None:
                     raise DriftError(
-                        f"{op} {target}: the instance already instantiates {module!r} but has no connection for "
-                        f"{port!r} (expected {expr!r})"
+                        f"{op} {target}: the instance already instantiates {short(module)} but has no connection for "
+                        f"{short(port)} (expected {short(expr)})"
                     )
                 if not _same(c.expr, expr):
-                    raise DriftError(f"{op} {target}: connection {port!r} is {c.expr!r}, not {expr!r}")
+                    raise DriftError(f"{op} {target}: connection {short(port)} is {short(c.expr)}, not {short(expr)}")
             for name, value in set_params.items():
                 o = next((o for o in inst.param_overrides if o.name == name), None)
                 if o is None:
                     raise DriftError(
-                        f"{op} {target}: the instance already instantiates {module!r} but does not override "
-                        f"{name!r} (expected {value!r})"
+                        f"{op} {target}: the instance already instantiates {short(module)} but does not override "
+                        f"{short(name)} (expected {short(value)})"
                     )
                 if not _same(o.value, value):
-                    raise DriftError(f"{op} {target}: override {name!r} is {o.value!r}, not {value!r}")
+                    raise DriftError(f"{op} {target}: override {short(name)} is {short(o.value)}, not {short(value)}")
             v._record(op, target, "skipped")
             return
         if was is not None and cur != was:
-            raise DriftError(f"{op} {target}: the instance instantiates {cur!r}, not {was!r} (or {module!r})")
+            raise DriftError(
+                f"{op} {target}: the instance instantiates {short(cur)}, not {short(was)} (or {short(module)})"
+            )
         v._refuse_member(op, self._mod, module, None)
         # every name the statement has after the call; a name that is taken away (dropped, or renamed) is not one
         pnames = [ports.get(c.port, c.port) for c in inst.connections if c.port and c.port not in drop_ports]
@@ -447,7 +453,7 @@ class Instance:
         old_info, new_info = v._info(cur), v._info(module)
         for mi in (old_info, new_info):
             if mi.port_list_kind == "nonansi":
-                raise VetError(f"{op} {target}: module {mi.name!r} has a non-ANSI port list")
+                raise VetError(f"{op} {target}: module {short(mi.name)} has a non-ANSI port list")
             # `ifc i` has no keyword: the module information calls it an input. The compiler knows the kind.
             try:
                 ifcs = v.session.loaded.interface_ports(mi.name)
@@ -456,7 +462,7 @@ class Instance:
             odd = [p.name for p in mi.ports if p.direction not in _DIRECTIONS or p.name in ifcs]
             if odd:
                 raise VetError(
-                    f"{op} {target}: module {mi.name!r} has an interface or ref port "
+                    f"{op} {target}: module {short(mi.name)} has an interface or ref port "
                     f"({', '.join(repr(n) for n in odd)})"
                 )
 
@@ -476,17 +482,19 @@ class Instance:
             for n in names:
                 if n not in pool:
                     kind = "connection" if "port" in what else "parameter override"
-                    problems.append(f"{what} names {n!r}, which is not a {kind} of {target}{_did_you_mean(n, pool)}")
+                    problems.append(
+                        f"{what} names {short(n)}, which is not a {kind} of {target}{_did_you_mean(n, pool)}"
+                    )
         for n in ports:
             if n in drop_ports:
-                problems.append(f"connection {n!r} is both renamed and dropped")
+                problems.append(f"connection {short(n)} is both renamed and dropped")
         for n in params:
             if n in drop_params:
-                problems.append(f"override {n!r} is both renamed and dropped")
+                problems.append(f"override {short(n)} is both renamed and dropped")
         for old, new in ports.items():
             if new not in new_ports:
                 problems.append(
-                    f"ports maps {old!r} to {new!r}, which is not a port of module {module!r}"
+                    f"ports maps {short(old)} to {short(new)}, which is not a port of module {short(module)}"
                     f"{_did_you_mean(new, new_ports)}"
                 )
         for old, new in params.items():
@@ -496,35 +504,40 @@ class Instance:
                 word = "type" if is_type else "value"
                 other = new_values if is_type else new_types
                 if new in other:
-                    why = f"a {'value' if is_type else 'type'} parameter, and override {old!r} is a {word} parameter"
+                    why = (
+                        f"a {'value' if is_type else 'type'} parameter, and override {short(old)} is a {word} parameter"
+                    )
                 else:
-                    why = f"not an overridable {word} parameter of module {module!r}{_did_you_mean(new, targets)}"
-                problems.append(f"params maps {old!r} to {new!r}, which is {why}")
+                    why = f"not an overridable {word} parameter of module {short(module)}{_did_you_mean(new, targets)}"
+                problems.append(f"params maps {short(old)} to {short(new)}, which is {why}")
         for n, expr in connect.items():
             if n not in new_ports:
                 problems.append(
-                    f"connect names {n!r}, which is not a port of module {module!r}{_did_you_mean(n, new_ports)}"
+                    f"connect names {short(n)}, which is not a port of module "
+                    f"{short(module)}{_did_you_mean(n, new_ports)}"
                 )
             elif not tokens(expr):
-                problems.append(f"connect gives port {n!r} an empty expression; use unconnected= for an output")
+                problems.append(f"connect gives port {short(n)} an empty expression; use unconnected= for an output")
         for n in unconnected:
             if n not in new_ports:
                 problems.append(
-                    f"unconnected names {n!r}, which is not a port of module {module!r}{_did_you_mean(n, new_ports)}"
+                    f"unconnected names {short(n)}, which is not a port of module "
+                    f"{short(module)}{_did_you_mean(n, new_ports)}"
                 )
             elif new_ports[n].direction == "input":
-                problems.append(f"unconnected names {n!r}, an input port, which cannot be left unconnected")
+                problems.append(f"unconnected names {short(n)}, an input port, which cannot be left unconnected")
         for n in accept_types:
             if n not in new_ports:
                 problems.append(
-                    f"accept_types names {n!r}, which is not a port of module {module!r}{_did_you_mean(n, new_ports)}"
+                    f"accept_types names {short(n)}, which is not a port of module "
+                    f"{short(module)}{_did_you_mean(n, new_ports)}"
                 )
         for n in set_params:
             if n not in new_values:
                 pkind = new_info.param_kinds.get(n)
                 why = "is not a parameter" if pkind is None else "is not an overridable value parameter"
                 problems.append(
-                    f"set_params names {n!r}, which {why} of module {module!r}{_did_you_mean(n, new_values)}"
+                    f"set_params names {short(n)}, which {why} of module {short(module)}{_did_you_mean(n, new_values)}"
                 )
 
         landing: dict[str, list[str]] = {}
@@ -532,12 +545,12 @@ class Instance:
             if n in drop_ports:
                 continue
             if n in ports:
-                landing.setdefault(ports[n], []).append(f"connection {n!r}")
+                landing.setdefault(ports[n], []).append(f"connection {short(n)}")
             elif n in new_ports:
-                landing.setdefault(n, []).append(f"connection {n!r}")
+                landing.setdefault(n, []).append(f"connection {short(n)}")
             else:
                 problems.append(
-                    f"connection {n!r} is not accounted for: module {module!r} has no port {n!r} "
+                    f"connection {short(n)} is not accounted for: module {short(module)} has no port {short(n)} "
                     f"(rename it with ports= or remove it with drop_ports=)"
                 )
         for n in connect:
@@ -546,11 +559,11 @@ class Instance:
             landing.setdefault(n, []).append("unconnected")
         for t, who in landing.items():
             if len(who) > 1:
-                problems.append(f"{' and '.join(who)} both land on port {t!r}")
+                problems.append(f"{' and '.join(who)} both land on port {short(t)}")
         for n in new_ports:
             if n not in landing:
                 problems.append(
-                    f"port {n!r} of module {module!r} is not accounted for: connect it with connect= "
+                    f"port {short(n)} of module {short(module)} is not accounted for: connect it with connect= "
                     f"(an output or inout may be listed in unconnected=)"
                 )
 
@@ -569,21 +582,23 @@ class Instance:
                     else "it has no type parameter to rename onto"
                 )
                 problems.append(
-                    f"override {n!r} is not accounted for: module {module!r} has no type parameter {n!r} "
-                    f"({hint}, or remove it with drop_params=, which leaves the port types of {module!r} in force)"
+                    f"override {short(n)} is not accounted for: module {short(module)} has no type "
+                    f"parameter {short(n)} "
+                    f"({hint}, or remove it with drop_params=, which leaves the port types of {short(module)} in force)"
                 )
             else:
                 hint = "rename it with params= or remove it" if new_values else "remove it"
                 problems.append(
-                    f"override {n!r} is not accounted for: module {module!r} has no overridable parameter {n!r} "
+                    f"override {short(n)} is not accounted for: module {short(module)} has no "
+                    f"overridable parameter {short(n)} "
                     f"({hint} with drop_params=)"
                 )
         for t, olds in carried.items():
             if len(olds) > 1:
-                problems.append(f"overrides {' and '.join(repr(n) for _, n in olds)} both land on parameter {t!r}")
+                problems.append(f"overrides {' and '.join(repr(n) for _, n in olds)} both land on parameter {short(t)}")
         for n in set_params:
             if any(how == "renamed" for how, _ in carried.get(n, [])):
-                problems.append(f"set_params and the renamed override both land on parameter {n!r}")
+                problems.append(f"set_params and the renamed override both land on parameter {short(n)}")
         if problems:
             raise VetError(f"{op} {target}: " + "; ".join(problems))
 
@@ -620,7 +635,7 @@ class Instance:
                 continue
             a = c.start + 1
             if data[a : a + len(c.port)] != c.port.encode():
-                raise VetError(f"{op} {target}: cannot find the name of connection {c.port!r} in the text")
+                raise VetError(f"{op} {target}: cannot find the name of connection {short(c.port)} in the text")
             splices.append((a, a + len(c.port), ports[c.port].encode()))
 
         ovs = inst.param_overrides
@@ -664,7 +679,7 @@ class Instance:
                     continue
                 a = o.start + 1
                 if data[a : a + len(o.name)] != o.name.encode():
-                    raise VetError(f"{op} {target}: cannot find the name of override {o.name!r} in the text")
+                    raise VetError(f"{op} {target}: cannot find the name of override {short(o.name)} in the text")
                 splices.append((a, a + len(o.name), params[o.name].encode()))
 
         mod_name, inst_name = self._mod, self._name
@@ -702,7 +717,7 @@ class Instance:
         # The checks of this operation alone, on the edited design (slang's own
         # PortWidthExpand and PortWidthTruncate do not name the port).
         try:
-            v.session.refresh()
+            v._refresh()
         except AdapterError as e:
             raise VetError(f"{op} {target}: the edited design cannot be loaded: {e}") from e
         v._sync()
@@ -725,10 +740,14 @@ class Instance:
                     continue
                 tx, ty = old_snap.port_resolved.get(old), new_snap.port_resolved.get(new)
                 if x[0] != y[0]:
-                    wrong.append(f"port {old!r} of {cur!r} is an {x[0]} but port {new!r} of {module!r} is an {y[0]}")
+                    wrong.append(
+                        f"port {short(old)} of {short(cur)} is an {x[0]} but port {short(new)} of "
+                        f"{short(module)} is an {y[0]}"
+                    )
                 elif x[1] != y[1] and x[1] > 0 and y[1] > 0:
                     wrong.append(
-                        f"port {old!r} of {cur!r} is {x[1]} bits wide but port {new!r} of {module!r} "
+                        f"port {short(old)} of {short(cur)} is {x[1]} bits wide but port {short(new)} of "
+                        f"{short(module)} "
                         f"is {y[1]} bits wide"
                     )
                 elif tx is not None and ty is not None and new in accept_types:
@@ -736,11 +755,14 @@ class Instance:
                         continue
                     compared.setdefault(
                         new,
-                        f"replace_module {target}: accept_types accepts the type of port {new!r}: "
-                        f"{tx} in {cur!r}, {ty} in {module!r}",
+                        f"replace_module {target}: accept_types accepts the type of port {short(new)}: "
+                        f"{tx} in {short(cur)}, {ty} in {short(module)}",
                     )
                 elif tx is not None and ty is not None and _type_key(tx) != _type_key(ty):
-                    wrong.append(f"port {old!r} of {cur!r} has type {tx} but port {new!r} of {module!r} has type {ty}")
+                    wrong.append(
+                        f"port {short(old)} of {short(cur)} has type {tx} but port {short(new)} of "
+                        f"{short(module)} has type {ty}"
+                    )
             if len(wrong) > found:
                 continue
             for n in new_values:
@@ -752,12 +774,13 @@ class Instance:
                 xv, yv = old_snap.params.get(src), new_snap.params.get(n)
                 if xv is not None and yv is not None and not _same_value(xv, yv):
                     raise VetError(
-                        f"{op} {target}: parameter {n!r} would change from {xv} to {yv}: {module!r} takes "
-                        f"the value differently from {cur!r}; keep the value with set_params={{{n!r}: ...}} "
+                        f"{op} {target}: parameter {short(n)} would change from {cut(str(xv))} to {cut(str(yv))}: "
+                        f"{short(module)} takes "
+                        f"the value differently from {short(cur)}; keep the value with set_params={{{short(n)}: ...}} "
                         f"or accept the new one with an explicit set_params"
                     )
         wrong += [
-            f"accept_types names {n!r}, which covers nothing: the port is not carried, or its types agree"
+            f"accept_types names {short(n)}, which covers nothing: the port is not carried, or its types agree"
             for n in accept_types
             if n not in compared
         ]

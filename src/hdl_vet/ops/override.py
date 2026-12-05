@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from hdl_vet import equiv
-from hdl_vet.ops.common import DriftError, VetError, _Check, _exact, _Plan
+from hdl_vet.ops.common import DriftError, VetError, _Check, _exact, _Plan, short
 from hdl_vet.ops.text import (
     _did_you_mean,
     _eol,
@@ -80,11 +80,11 @@ def override_net(module: Module, net: str, value: object, enable: str, keep: str
         raise VetError(f"{_OP} {mod}: the value is empty")
     reason = check_expression(text)
     if reason is not None:
-        raise VetError(f"{_OP} {mod}: the value {text!r} is not one expression: {reason}")
+        raise VetError(f"{_OP} {mod}: the value {short(text)} is not one expression: {reason}")
     if net in value_identifiers(text):
-        raise VetError(f"{_OP} {mod}: the value {text!r} reads {net!r}, which would make a loop")
+        raise VetError(f"{_OP} {mod}: the value {short(text)} reads {short(net)}, which would make a loop")
     if keep is not None and (not isinstance(keep, str) or not is_simple_identifier(keep)):
-        raise VetError(f"{_OP} {mod}: {keep!r} is not a simple identifier (or is a SystemVerilog keyword)")
+        raise VetError(f"{_OP} {mod}: {short(keep)} is not a simple identifier (or is a SystemVerilog keyword)")
     module._confirm_instances(_OP)
     refuse_loop(module, _OP, net, text)
     v._checked(_OP, f"{mod}.{net}", lambda: _run(module, net, text, enable, keep, waiver))
@@ -94,7 +94,7 @@ def refuse_loop(module: Module, op: str, net: str, text: str) -> None:
     """Refuse `text` when it reads what cannot be followed, or a net that `net` drives inside the module (a loop)."""
     if bad := module.vet.session.loaded.unfollowable_heads(module.name, value_head_identifiers(text)):
         raise VetError(
-            f"{op} {module.name}: the value {text!r} reads {bad[0]!r}, which hdl-vet cannot follow: "
+            f"{op} {module.name}: the value {short(text)} reads {short(bad[0])}, which hdl-vet cannot follow: "
             "give a value over the nets and the parameters of the module"
         )
     try:
@@ -103,7 +103,7 @@ def refuse_loop(module: Module, op: str, net: str, text: str) -> None:
         closure = frozenset()  # a missing net is refused by the run with its own message
     if hit := min(closure & value_head_identifiers(text), default=None):
         raise VetError(
-            f"{op} {module.name}: the value {text!r} reads {hit!r}, which {net!r} drives inside "
+            f"{op} {module.name}: the value {short(text)} reads {short(hit)}, which {short(net)} drives inside "
             "the module, so it would make a loop"
         )
 
@@ -130,8 +130,9 @@ def _run(module: Module, net: str, value: str, enable: str, keep: str | None, wa
             v._record(_OP, target, "skipped")
             return
         raise DriftError(
-            f"{_OP} {mod}: {net!r} has an override already (enable {known.args[2]!r}, value {known.args[3]!r}), "
-            f"and a net gets one override (this call asks for enable {enable!r}, value {value!r})"
+            f"{_OP} {mod}: {short(net)} has an override already "
+            f"(enable {short(known.args[2])}, value {short(known.args[3])}), "
+            f"and a net gets one override (this call asks for enable {short(enable)}, value {short(value)})"
         )
     if len(mine) == 1:
         if _same(mine[0].right, wanted):
@@ -147,7 +148,7 @@ def _run(module: Module, net: str, value: str, enable: str, keep: str | None, wa
             and shape in (f"{net}_pre", keep_name)
         ):
             raise DriftError(
-                f"{_OP} {mod}: {net!r} has an override already, 'assign {net} = {mine[0].right};', "
+                f"{_OP} {mod}: {short(net)} has an override already, 'assign {net} = {mine[0].right};', "
                 f"and a net gets one override (this call asks for 'assign {net} = {wanted};')"
             )
     _guards(module, _OP, info, enable, keep_name, waiver, old_ports, fail)
@@ -180,7 +181,7 @@ def _refuse_other_pattern(module: Module, net: str, kinds: tuple[str, ...], fail
     mod = module.name
     for c in module.vet._checks:
         if c.kind in kinds and c.args[:2] == (mod, net):
-            raise fail(f"{net!r} is changed by {c.kind} {mod}.{net} already: a net gets one cell or one override")
+            raise fail(f"{short(net)} is changed by {c.kind} {mod}.{net} already: a net gets one cell or one override")
 
 
 def _failer(op: str, mod: str) -> _Fail:
@@ -206,27 +207,29 @@ def _site(
     port = ports.get(net)
     if port is None and not decls:
         if net in info.generate_decls:
-            raise fail(f"{net!r} is declared inside a generate block, which is not supported")
+            raise fail(f"{short(net)} is declared inside a generate block, which is not supported")
         other = v._other_use(info, net, op)
         if other is not None:
-            raise fail(f"{net!r} is {other}, not a net or variable")
-        raise fail(f"no signal {net!r} in the module{_did_you_mean(net, [*ports, *(d.name for d in info.decls)])}")
+            raise fail(f"{short(net)} is {other}, not a net or variable")
+        raise fail(f"no signal {short(net)} in the module{_did_you_mean(net, [*ports, *(d.name for d in info.decls)])}")
     if port is not None:
         if port.direction == "input":
-            raise fail(f"{net!r} is an input port, which the module cannot drive")
+            raise fail(f"{short(net)} is an input port, which the module cannot drive")
         if port.direction != "output":
-            raise fail(f"{net!r} is an {port.direction} port, which is not supported")
+            raise fail(f"{short(net)} is an {port.direction} port, which is not supported")
         if info.port_list_kind != "ansi" or not port.type_text or port.unpacked:
-            raise fail(f"the type of port {net!r} cannot be copied (an ANSI port without unpacked dimensions)")
+            raise fail(f"the type of port {short(net)} cannot be copied (an ANSI port without unpacked dimensions)")
     if len(decls) > 1:
-        raise fail(f"{net!r} is declared {len(decls)} times")
+        raise fail(f"{short(net)} is declared {len(decls)} times")
     if decls and v.session.text(info.path)[decls[0].start : decls[0].end] != net.encode():
-        raise fail(f"the declaration of {net!r} has an unpacked dimension or an initial value, which is not supported")
+        raise fail(
+            f"the declaration of {short(net)} has an unpacked dimension or an initial value, which is not supported"
+        )
     _check_enable(fail, ports, enable)
     _refuse_inout(module, info, net, fail)
     keep_name = f"{net}_pre" if keep is None else keep
     if not is_simple_identifier(keep_name):
-        raise fail(f"{keep_name!r} is not a simple identifier (or is a SystemVerilog keyword)")
+        raise fail(f"{short(keep_name)} is not a simple identifier (or is a SystemVerilog keyword)")
     return info, port, decls, keep_name
 
 
@@ -244,12 +247,12 @@ def _guards(
     v, mod = module.vet, module.name
     if enable in old_ports:
         raise fail(
-            f"the enable {enable!r} is a port of the input design. The proof ties only an enable that this run "
+            f"the enable {short(enable)} is a port of the input design. The proof ties only an enable that this run "
             f"adds (add_port or punch_port), so that the module is as before when it is 0"
         )
     other = v._other_use(info, keep_name, op)
     if other is not None:
-        raise fail(f"the name {keep_name!r} is already used by {other}")
+        raise fail(f"the name {short(keep_name)} is already used by {other}")
     v._refuse_disabled(op, mod, info, keep_name)
     if waiver is None and not equiv.available():
         raise fail(
@@ -293,19 +296,19 @@ def _rewire(
         decl = decls[0]
         type_text = decl.type_text
         if decl.stmt_start < 0:
-            raise fail(f"the declaration of {net!r} comes from a macro or an include")
+            raise fail(f"the declaration of {short(net)} comes from a macro or an include")
         if data[decl.start : decl.end] != net.encode():
-            raise fail(f"the declaration of {net!r} has an unpacked dimension or an initial value")
+            raise fail(f"the declaration of {short(net)} has an unpacked dimension or an initial value")
         at, indent = _after_line(data, decl.stmt_start, decl.stmt_end, info)
     if at < 0:
-        raise fail(f"the declaration of {net!r} is on the last line of the file")
+        raise fail(f"the declaration of {short(net)} is on the last line of the file")
     splices.append((at, at, indent + f"{type_text} {keep_name};".encode() + eol))
 
     # The driver drives the kept signal, and the new statement follows the driver.
     expects = [("declaration-changed", base, _exact(keep_name)) for base in module.paths]
     if found.kind == "assign":
         if data[found.left : found.left + len(net)] != net.encode():
-            raise fail(f"cannot find {net!r} on the left side of its assign statement")
+            raise fail(f"cannot find {short(net)} on the left side of its assign statement")
         splices.append((found.left, found.left + len(net), keep_name.encode()))
     else:
         splices.append(_pin_splice(data, found, net, keep_name, fail))
@@ -330,7 +333,7 @@ def _retarget(module: Module, net: str, keep: str, found: _Found, op: str) -> di
             # ADR-0009 D3
             if any(other.key == moved for other in v._checks if other is not c):
                 raise VetError(
-                    f"{op} {mod}: the keep name {keep!r} already has a post-condition from an "
+                    f"{op} {mod}: the keep name {short(keep)} already has a post-condition from an "
                     f"earlier operation of this run; choose a name this run has not touched"
                 )
             out[id(c)] = _Check(moved, c.kind, (mod, keep, *c.args[2:]))
@@ -367,7 +370,10 @@ def _refuse_inout(module: Module, info: ModuleInfo, net: str, fail: _Fail) -> No
                 continue
             name = conn.port if conn.port is not None else (child.ports[i].name if i < len(child.ports) else None)
             if name in inouts and net in driven_bases(conn.expr):
-                raise fail(f"{net!r} is connected to the inout pin {name!r} of {inst.name!r}, which is not supported")
+                raise fail(
+                    f"{short(net)} is connected to the inout pin {short(name)} of {short(inst.name)}, "
+                    f"which is not supported"
+                )
 
 
 def _check_width(module: Module, info: ModuleInfo, net: str, value: str, fail: _Fail, op: str) -> None:
@@ -376,9 +382,11 @@ def _check_width(module: Module, info: ModuleInfo, net: str, value: str, fail: _
         return
     for have, want in _widths(module, info, [value, net], fail, op):
         if have is None or want is None:
-            raise fail(f"the width of the value {value!r} cannot be found: it is not an expression of the module")
+            raise fail(f"the width of the value {short(value)} cannot be found: it is not an expression of the module")
         if have != want:
-            raise fail(f"the value {value!r} has a width of {have} bits, and {net!r} has {want}: they must be equal")
+            raise fail(
+                f"the value {short(value)} has a width of {have} bits, and {short(net)} has {want}: they must be equal"
+            )
 
 
 def _widths(module: Module, info: ModuleInfo, exprs: list[str], fail: _Fail, op: str) -> list[list[int | None]]:
@@ -396,10 +404,10 @@ def _widths(module: Module, info: ModuleInfo, exprs: list[str], fail: _Fail, op:
     state = v._begin(f"{op} {mod}")
     try:
         v._queue(info.path, [(at, at, probe.encode() + _eol(data))])
-        v.session.refresh()
+        v._refresh()
         sizes = v.session.loaded.parameter_values(mod, names)
     except AdapterError as e:
-        raise fail(f"the width of {exprs[0]!r} cannot be found: {e}") from e
+        raise fail(f"the width of {short(exprs[0])} cannot be found: {e}") from e
     finally:
         v._rollback(state)
     return [[found[n] for n in names] for found in sizes]
@@ -409,11 +417,11 @@ def _check_enable(fail: _Fail, ports: dict[str, PortInfo], enable: str) -> None:
     port = ports.get(enable)
     if port is None or port.direction != "input":
         raise fail(
-            f"the enable {enable!r} is not an input port of the module{_did_you_mean(enable, ports)}; "
+            f"the enable {short(enable)} is not an input port of the module{_did_you_mean(enable, ports)}; "
             f"add it first (add_port or punch_port)"
         )
     if not _one_bit(port.type_text):
-        raise fail(f"the enable {enable!r} is not one bit wide (it is {port.type_text!r})")
+        raise fail(f"the enable {short(enable)} is not one bit wide (it is {short(port.type_text)})")
 
 
 def _one_bit(type_text: str) -> bool:
@@ -458,24 +466,26 @@ def _find_driver(module: Module, info: ModuleInfo, net: str, fail: _Fail, op: st
     try:
         bodies = v.session.loaded.driver_details(mod, net)
     except AdapterError as e:
-        raise fail(f"cannot analyse {net!r}: {e}") from e
+        raise fail(f"cannot analyse {short(net)}: {e}") from e
     kinds: set[str] = set()
     for width, drivers in bodies:
         if not drivers:
-            raise fail(f"{net!r} has no driver")
+            raise fail(f"{short(net)} has no driver")
         seen = {d.kind for d in drivers}
         if "process" in seen:
-            raise fail(f"{net!r} is driven in an always block, which is not supported")
+            raise fail(f"{short(net)} is driven in an always block, which is not supported")
         if seen - {"assign", "instance"}:
-            raise fail(f"{net!r} has a driver that is no assign statement and no instance output pin")
+            raise fail(f"{short(net)} has a driver that is no assign statement and no instance output pin")
         if len(drivers) > 1:
-            raise fail(f"{net!r} has {len(drivers)} drivers: more than one driver, or drivers for parts of the net")
+            raise fail(
+                f"{short(net)} has {len(drivers)} drivers: more than one driver, or drivers for parts of the net"
+            )
         first = drivers[0]
         if first.low != 0 or first.high != width - 1:
-            raise fail(f"{net!r} has a driver for a part of it only (bits {first.low} to {first.high} of {width})")
+            raise fail(f"{short(net)} has a driver for a part of it only (bits {first.low} to {first.high} of {width})")
         kinds |= seen
     if len(kinds) != 1:
-        raise fail(f"the driver of {net!r} is not the same in every elaboration of the module")
+        raise fail(f"the driver of {short(net)} is not the same in every elaboration of the module")
     if kinds == {"assign"}:
         return _find_assign(info, net, fail)
     return _find_pin(module, info, net, fail, op)
@@ -485,14 +495,16 @@ def _find_assign(info: ModuleInfo, net: str, fail: _Fail) -> _Found:
     found = [a for a in info.assigns if net in driven_bases(a.left)]
     if not found:
         where = "in a generate block" if net in info.generate_assigned else "not plain text of the module"
-        raise fail(f"the assign statement that drives {net!r} is {where}, which is not supported")
+        raise fail(f"the assign statement that drives {short(net)} is {where}, which is not supported")
     if len(found) > 1:
-        raise fail(f"{len(found)} assign statements drive {net!r}")
+        raise fail(f"{len(found)} assign statements drive {short(net)}")
     assign = found[0]
     if assign.left != net:
-        raise fail(f"the assign statement drives {net!r} as a part of {assign.left!r}, which is not supported")
+        raise fail(
+            f"the assign statement drives {short(net)} as a part of {short(assign.left)}, which is not supported"
+        )
     if assign.stmt_start < 0:
-        raise fail(f"the assign statement that drives {net!r} comes from a macro or an include")
+        raise fail(f"the assign statement that drives {short(net)} comes from a macro or an include")
     return _Found("assign", assign.stmt_start, assign.stmt_end, assign.start)
 
 
@@ -514,14 +526,14 @@ def _find_pin(module: Module, info: ModuleInfo, net: str, fail: _Fail, op: str) 
             if name in outputs and net in driven_bases(conn.expr):
                 cands.append((inst, conn, name))
         if any(c.port == "*" for c in inst.connections) and net in outputs - explicit:
-            raise fail(f"{net!r} is connected to the instance {inst.name!r} by .*, which is not supported")
+            raise fail(f"{short(net)} is connected to the instance {short(inst.name)} by .*, which is not supported")
     if any(inst.in_generate or inst.is_array for inst, _, _ in cands):
-        raise fail(f"the instance that drives {net!r} is in a generate block or an instance array")
+        raise fail(f"the instance that drives {short(net)} is in a generate block or an instance array")
     if len(cands) != 1:
-        raise fail(f"the instance pin that drives {net!r} is not plain text of the module")
+        raise fail(f"the instance pin that drives {short(net)} is not plain text of the module")
     inst, conn, name = cands[0]
     if inst.from_macro or inst.path != info.path:
-        raise fail(f"the instance {inst.name!r} comes from a macro or an include")
+        raise fail(f"the instance {short(inst.name)} comes from a macro or an include")
     _refuse_directive(f"{op} {module.name}", "connection", inst.conn_directive)
     return _Found("instance", inst.stmt_start, inst.stmt_end, -1, conn, str(name), inst.name)
 
@@ -530,7 +542,7 @@ def _pin_splice(data: bytes, found: _Found, net: str, keep: str, fail: _Fail) ->
     conn = found.conn
     assert conn is not None  # noqa: S101 - a pin driver has its connection
     if conn.expr.strip() != net:
-        raise fail(f"the pin {found.port!r} is connected to {conn.expr!r}, not to the whole net {net!r}")
+        raise fail(f"the pin {short(found.port)} is connected to {short(conn.expr)}, not to the whole net {short(net)}")
     if conn.open is not None:
         return conn.open + 1, conn.end - 1, keep.encode()
     if conn.port is not None:  # `.port`: the implicit connection becomes explicit

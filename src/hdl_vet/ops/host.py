@@ -27,6 +27,7 @@ class _VetHost:
         _dirty: set[tuple[str, ...]]
         _drove: list[tuple[str, str]]
         _scope: _Scope | None
+        _where: str
         _script_dir: Path | None
         _swapped: dict[tuple[str, str], set[str]]
         session: Session
@@ -86,6 +87,8 @@ class _VetHost:
         def _snap(self) -> dict[str, Any]: ...
 
         def _sync(self) -> None: ...
+
+        def _refresh(self) -> bool: ...
 
         def _walk_path(self, op: str, to: str) -> tuple[list[str], list[str], list[str]]: ...
 

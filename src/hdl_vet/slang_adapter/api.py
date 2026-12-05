@@ -122,15 +122,122 @@ def is_atom(text: str) -> bool:
     return kind in (sk.IdentifierName, sk.ScopedName, sk.IntegerLiteralExpression, sk.IntegerVectorExpression)
 
 
+MAX_DEPTH = 200
+DEEP = f"nested deeper than {MAX_DEPTH} levels"
+_EXPR = "module _p;\nassign _x = _e ? {} : _k;\nendmodule\n"
+_RANGE = "module _p;\nwire {} _x;\nendmodule\n"
+_TYPE = "module _p;\n{} _v;\nendmodule\n"
+
+
+def _deeper(tree: Any, limit: int) -> bool:
+    """True when some path of the tree, counted from its root, has more than `limit` syntax nodes (tokens do not).
+
+    The walk is a loop with a stack, not a recursion, and stops at the first node that is too deep. Nothing
+    of pyslang that walks the whole tree (`visit`, `str`) may run before it: they end the process when deep.
+    """
+    syntax_node = pyslang.syntax.SyntaxNode
+    stack = [(tree.root, 1)]
+    while stack:
+        node, depth = stack.pop()
+        if depth > limit:
+            return True
+        for i in range(len(node)):
+            child = node[i]
+            if isinstance(child, syntax_node):
+                stack.append((child, depth + 1))
+    return False
+
+
+def _parse(wrapped: str) -> Any | None:
+    """The tree of `wrapped`, or None when the parser of pyslang gives up on the nesting (it throws a RuntimeError)."""
+    try:
+        return pyslang.syntax.SyntaxTree.fromText(wrapped)
+    except RuntimeError:
+        return None
+
+
+def _levels_above(wrapper: str) -> int:
+    """How many levels of the wrapper stand above a text put into it (measured with a chain of 20 names)."""
+    tree = _parse(wrapper.format(" | ".join(["a"] * 20)))
+    if tree is None:  # pragma: no cover
+        raise AdapterError("the wrapper of a text cannot be parsed")
+    top = 0
+    while _deeper(tree, top):
+        top += 1
+    return top - 20
+
+
+_ABOVE_EXPR = _levels_above(_EXPR)
+_ABOVE_ERROR = 3  # a text with a parse error may leave its place: it sits at the level 4 at the shallowest
+_ABOVE_DECL = 2  # the unit and the module: a declaration is the level 1 of a range or a type
+
+
+def _over(tree: Any, above: int) -> bool:
+    """True when the tree is deeper than MAX_DEPTH past `above` (a tree with a diagnostic: past `_ABOVE_ERROR`)."""
+    return _deeper(tree, MAX_DEPTH + above) or (
+        above > _ABOVE_ERROR and bool(list(tree.diagnostics)) and _deeper(tree, MAX_DEPTH + _ABOVE_ERROR)
+    )
+
+
+def _directive(tree: Any) -> bool:
+    """True when a compiler directive (not the use of a macro) stands in the tree, read from token trivia.
+
+    A macro use is a node that hangs in the trivia of the next token; its own name is its first token, and any
+    other token of the kind Directive in it (the `define` inside its arguments) is a directive.
+    """
+    sk, syntax_node, token = pyslang.syntax.SyntaxKind, pyslang.syntax.SyntaxNode, pyslang.parsing.Token
+    stack = [tree.root]
+    while stack:
+        node = stack.pop()
+        usage = node.kind == sk.MacroUsage
+        for i in range(len(node)):
+            child = node[i]
+            if isinstance(child, syntax_node):
+                stack.append(child)
+            elif isinstance(child, token):
+                if child.kind == pyslang.parsing.TokenKind.Directive and not (usage and i == 0):
+                    return True
+                for t in child.trivia:
+                    syn = t.syntax() if t.kind == pyslang.parsing.TriviaKind.Directive else None
+                    if syn is not None:
+                        if syn.kind != sk.MacroUsage:
+                            return True
+                        stack.append(syn)
+    return False
+
+
+DIRECTIVE = "not allowed: it has a compiler directive"
+
+
+def unfit(text: str, in_range: bool = False, as_type: bool = False) -> str | None:
+    """The reason a text must be refused before anything else reads it, or None: DEEP or DIRECTIVE.
+
+    The text is read as an expression, or as a range in brackets (`in_range`) or a type (`as_type`), which are
+    counted from the declaration that wraps them. Every part of the parsed wrapper is measured, so a text that
+    leaves its place is judged too. A text that the parser cannot take for its nesting is too deep. A compiler
+    directive is found in the trivia of the tokens; the use of a macro is not one.
+    """
+    wrap, above = (_RANGE, _ABOVE_DECL) if in_range else (_TYPE, _ABOVE_DECL) if as_type else (_EXPR, _ABOVE_EXPR)
+    tree = _parse(wrap.format(text))
+    if tree is None or _over(tree, above):
+        return DEEP
+    return DIRECTIVE if _directive(tree) else None
+
+
 def check_expression(text: str) -> str | None:
     """None when `text` reads as ONE expression of its own, else the reason it does not.
 
     The text is put into `assign x = e ? TEXT : k;` and parsed. It must parse without a diagnostic as one
-    assignment whose then-branch is the whole text. A comment is refused too.
+    assignment whose then-branch is the whole text. A comment is refused too. A text nested deeper than
+    MAX_DEPTH levels (or past the limit of the parser) is refused first, before any walk of its tree.
     """
     if "//" in text or "/*" in text:
         return "it has a comment"
-    tree = pyslang.syntax.SyntaxTree.fromText(f"module _p;\nassign _x = _e ? {text} : _k;\nendmodule\n")
+    tree = _parse(_EXPR.format(text))
+    if tree is None or _over(tree, _ABOVE_EXPR):
+        return f"it is {DEEP}"
+    if _directive(tree):
+        return "it has a compiler directive"
     reason = "it cannot be read as one expression"
     if list(tree.diagnostics):
         return reason
