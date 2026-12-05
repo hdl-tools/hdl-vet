@@ -38,7 +38,8 @@ Items that say so were not checked by a test.
   \item A splice that changes only blanks and comments leaves no mark. hdl-vet decides this
     from the syntax tree and from the tokens. A file that does not parse on its own, for
     example because of an unknown macro, is never judged as blanks and comments.
-    % pinned: open
+    % pinned: tests/ops/test_raw_splice.py::test_blanks_and_comments_need_nothing,
+    %   tests/ops/test_stated_limits_stage6.py::test_a_comment_in_a_file_with_a_macro_of_a_header_marks_the_module
   \item The limits of the engine hold (section~\ref{sec:equiv}). For example, a module
     with registers on more than one clock gives \code{error}.
     % pinned: open
@@ -62,9 +63,10 @@ Items that say so were not checked by a test.
     the parent. Give the splice of the parent a waiver too.
     % pinned: open
   \item A module that holds an \code{interface class} makes every raw splice in it outside the
-    modules. So does another construct whose opening keyword pairs with the closing keyword
+    modules, unless the splice changes only blanks and comments. So does another construct whose opening keyword pairs with the closing keyword
     of a declaration at file level.
-    % pinned: open
+    % pinned: tests/ops/test_stated_limits_stage6.py::test_a_splice_in_a_module_with_an_interface_class_is_outside,
+    %   tests/ops/test_stated_limits_stage6.py::test_the_same_splice_in_a_module_without_one_is_inside
   \item A \code{fork}, a covergroup, a property and a \code{specify} block are sorted
     correctly. A \code{specify} block or a covergroup does not stop the comparison. A
     harmless edit beside one is \code{proved}. A property with an assertion and a
@@ -73,7 +75,7 @@ Items that say so were not checked by a test.
   \item A module with a type parameter at another type than its default is \code{error}.
     On a large generated design, three of five leaf modules that were tried had one. A
     harmless raw splice there needs a waiver.
-    % pinned: open
+    % pinned: tests/ops/test_stated_limits_stage6.py::test_a_harmless_splice_beside_a_type_parameter_at_another_type_is_an_error
   \item A comment can be a directive for another tool, such as \code{// synopsys
     translate_off} or \code{// synopsys full_case}. hdl-vet reads it as a comment. A splice
     that adds or removes one needs nothing, and no comparison sees it.
@@ -81,7 +83,7 @@ Items that say so were not checked by a test.
     %   tests/ops/test_stated_limits_splice.py::test_the_removal_of_such_a_comment_needs_nothing_either
   \item \code{`__LINE__} changes when a line is added above it. The header line that hdl-vet
     writes into a changed file adds one.
-    % pinned: open
+    % pinned: tests/ops/test_stated_limits_stage6.py::test_the_header_line_moves_line_and_the_sign_off_sees_the_port_change
   \item The comparison reads the sources as a synthesis tool does. It does not see a change
     in what only a simulation runs. A changed text of a \code{$display} is \code{proved}.
     A changed delay gives \code{error}. A changed value of an \code{initial} block is
@@ -101,7 +103,8 @@ Items that say so were not checked by a test.
     %   tests/ops/test_stated_limits_splice.py::test_the_same_change_in_the_branch_with_synthesis_is_refuted
   \item A file that cannot be read by itself, for example because it uses a macro of a
     header, is never blanks and comments only. A comment added there marks the module.
-    % pinned: open
+    % pinned: tests/ops/test_stated_limits_stage6.py::test_a_comment_in_a_file_with_a_macro_of_a_header_marks_the_module,
+    %   tests/ops/test_stated_limits_stage6.py::test_the_same_comment_in_a_file_that_can_be_read_by_itself_needs_nothing
   \item A proof costs time. A harmless splice in the top module of a large generated design
     takes about a minute.
     % pinned: none (a design too large to run)
@@ -565,7 +568,10 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   wiring only when the module resolves it to a net, a variable, a port or a parameter.
   Logic are a \code{let} name, a struct member (\code{s.v}), and a select
   with a package constant or an enum name as index. Such a call costs a proof or a waiver.
-  % pinned: open
+  % pinned: tests/ops/test_stated_limits_wiring.py::test_wiring_needs_nothing_and_changes_the_function,
+  %   tests/ops/test_stated_limits_wiring.py::test_logic_costs_a_proof_or_a_waiver,
+  %   tests/ops/test_stated_limits_stage6.py::test_add_assign_with_wiring_needs_nothing,
+  %   tests/ops/test_stated_limits_stage6.py::test_a_let_name_and_an_enum_index_cost_a_proof_or_a_waiver
 \item \textbf{A call that cannot be proved.} \apiname{Module.add_assign} gives a net that had
   no driver a driver, and \apiname{Instance.set_param} asks for another child. Such a call
   nearly always changes the function, so it nearly always needs a waiver that names the check
@@ -575,7 +581,8 @@ undefined values. A waiver is the way to go on when the check cannot judge.
 \item \textbf{Not compared.} \apiname{Instance.disconnect}, the removals,
   \apiname{Vet.punch_port} and \apiname{Vet.propagate_param} are not compared. A select
   bound with a call such as \code{\$clog2(W)} counts as logic.
-  % pinned: open
+  % pinned: tests/ops/test_stated_limits_stage6.py::test_these_operations_are_not_compared,
+  %   tests/ops/test_stated_limits_wiring.py::test_logic_costs_a_proof_or_a_waiver
 \item \textbf{What a waiver covers.} A waiver covers the comparison of the module. When
   every logic operation and every raw splice of a module has a waiver, nothing else in the
   module is judged. A waiver covers no other check of the sign-off.
@@ -804,7 +811,7 @@ or with a raw splice.
   loads the whole design again. On a large design, a script with many such operations takes
   a long time. The load count rose after a \code{connect} that follows an
   \code{add_port}. The times were not measured.
-  % pinned: open
+  % pinned: tests/ops/test_stated_limits_stage6.py::test_a_connect_after_an_add_port_loads_the_design_again
 \item \textbf{Paths after a replacement.} After \apiname{Instance.replace_module}, hdl-vet
   refuses a hierarchical operation (\apiname{Vet.punch_port}, \apiname{Vet.propagate_param})
   whose path ends at that instance or passes through it. The path is resolved against the
