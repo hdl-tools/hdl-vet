@@ -177,6 +177,7 @@ def test_a_directive_that_reaches_outside_the_module_is_refused(vet, design, tex
 )
 def test_what_is_not_such_a_directive_is_accepted(vet, design, text):
     cells, at = in_cell_a(design)
+    vet.permit("declaration-changed")  # the set-up may declare a signal (#123)
     with vet.scope("blk_a"):
         vet.splice(cells, at, at, text + b"\n", waiver="set-up of the test")
     assert design.changed(vet) == {"cells"}
@@ -189,6 +190,7 @@ def test_a_macro_use_is_accepted(tmp_path: Path):
     cells.write_bytes(b"`define ONE 1'b1\n" + cells.read_bytes())
     vet = Vet(Session(design.filelist, top="top"))
     at = cells.read_bytes().index(b"  always_ff")
+    vet.permit("declaration-changed")  # the set-up declares `t` (#123)
     with vet.scope("blk_a"):
         vet.splice(cells, at, at, b"  logic t;\n  assign t = `ONE;\n", waiver="set-up of the test")
     assert vet.finish().ok
@@ -339,6 +341,7 @@ EXTRA_B = (
 def into_blk_a(design: Design, vet: Vet, text: bytes) -> None:
     blk_a = design.path("blk_a")
     at = vet.text(blk_a).index(b"endmodule")
+    vet.permit("declaration-changed")  # the set-up may declare a signal (#123)
     vet.splice(blk_a, at, at, text, waiver="set-up of the test")
 
 
@@ -431,6 +434,7 @@ def test_a_scope_with_two_instances_and_a_reference_between_them(vet, design):
         with vet.scope("shared"):
             vet.splice(shared, at, at, b"  logic peek;\n  assign peek = top.u_a.m;\n", waiver="set-up of the test")
     assert "top.u_a.m" in str(e.value)
+    vet.permit("declaration-changed")  # the set-up declares `peek` (#123)
     with vet.scope("shared"):
         vet.splice(shared, at, at, b"  logic peek;\n  assign peek = top.u_a.u_s.r;\n", waiver="set-up of the test")
     assert design.changed(vet) == {"shared"}
@@ -507,6 +511,7 @@ def test_a_use_of_an_interface_port_is_accepted(tmp_path: Path, module, text):
     assert vet.check().ok
     path = design.path(module)
     at = vet.text(path).index(b"endmodule")
+    vet.permit("declaration-changed")  # the set-up may declare `p` (#123)
     with vet.scope("blk_a"):
         vet.splice(path, at, at, text, waiver="set-up of the test")
     assert design.changed(vet) == {module}

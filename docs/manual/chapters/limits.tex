@@ -116,7 +116,22 @@ Items that say so were not checked by a test.
     % pinned: tests/ops/test_stated_limits.py::test_the_session_by_itself_compares_nothing
   \end{itemize}
 
-  A declaration that \apiname{Module.add_wire} writes has no structural expectation.
+  A declaration in a block of a statement (\code{begin ... end} in an \code{always}, a
+  function, a task) is not compared. A parameter, a \code{typedef} and a \code{genvar} are
+  not declarations here.
+
+  An attribute on a statement, an expression, a \code{generate} block, a parameter or an
+  operator is not compared. Neither is an attribute on a \code{bind} directive. The same
+  holds for a declaration in a statement block, a package, a modport or a clocking block. An
+  instance that the run adds reports no attribute. The same value written in two ways
+  (\code{1} and \code{1'b1}) is a change.
+
+  The start value of a declaration is not compared:
+  \code{logic x = 4'd1} and \code{wire x = \{4\{a\}\}}. The body of a class is not
+  compared. An implicit net is not a declaration, so a \code{`default\_nettype} that
+  changes its type is not seen. The kind and the type of the net of a port are not
+  compared (issue 197). An unnamed generate block that is added gives new numbers to the
+  blocks after it, and each of their declarations is reported.
 \item \textbf{Partly undriven signals.} A signal can lose the driver of only some of
   its bits. This can happen through an operation that is not a checked operation (here
   \apiname{Instance.disconnect}), or through a splice with a waiver. The sign-off passes such
@@ -173,9 +188,8 @@ Items that say so were not checked by a test.
   judges that raw edit.
 \item \textbf{More of a primitive that the sign-off does not compare.} The sign-off
   compares gate primitives, user-defined primitives and checkers by their type, their
-  connections, their delay and their drive strength. It does not compare an attribute of
-  one. A raw edit that changes only an attribute needs no \code{expect}. It is a raw
-  splice, so it still needs a proof or a waiver.
+  connections, their delay, their drive strength and the attributes on the instance. A
+  raw edit is a raw splice, so it still needs a proof or a waiver.
 
   The delay and the strength come from the text as the design writes it, because the
   elaborated design cannot give them. Reading the drive strength of a primitive raises in

@@ -143,11 +143,14 @@ GATE_PORTS = "input logic a, input logic b, output logic y"
 
 
 @needs_yosys
-def test_a_change_of_an_attribute_of_a_primitive_is_proved(tmp_path):
+def test_a_change_of_an_attribute_of_a_primitive_is_a_change_of_the_structure(tmp_path):
+    """#122: the attribute of a gate is compared (`attribute-changed`); before, it passed unseen."""
     files = {"top.sv": top("  (* keep *) and g1 (y, a, b);\n", GATE_PORTS)}
     result = run(tmp_path, files, "top.sv", "(* keep *)", "(* keep = 0 *)")
-    assert result.ok, result.report()
-    assert records(result) == [("top", "proved")]
+    assert not result.ok
+    assert [(c.kind, c.path, c.name) for c in result.unexpected_changes] == [
+        ("attribute-changed", "top.g1", "instance:keep")
+    ]
 
 
 @pytest.mark.parametrize(

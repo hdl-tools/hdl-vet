@@ -78,7 +78,7 @@ class Instance:
     def allow_changes_below(self) -> None:
         """Permit (not require) any structural change strictly below this instance."""
         for p in self.paths:
-            self.vet.session.permit("*", p, "*", below=True)
+            self.vet.session.permit("*", p, "*", below=True, script=True)
 
     # --- lookup helpers
 
@@ -334,6 +334,7 @@ class Instance:
             splices=splices,
             mark=("overrides", self._mod, self._name),
             permits=[("param-changed", p, name) for p in paths] if permit else [],
+            decl_permits=list(paths) if permit else [],
             check=_Check(("param", self._mod, self._name, name), "param", (self._mod, self._name, name, text)),
         )
 
@@ -701,6 +702,8 @@ class Instance:
                     expects=[("module-changed", p, "*") for p in fresh_paths],
                     cancels=[("module-changed", p, "*") for p in back],
                     permits=[("*", p, "*") for p in paths],
+                    decl_permits=list(paths),
+                    attr_permits=list(paths),
                     check=_Check((op, mod_name, inst_name), op, (mod_name, inst_name, module)),
                 )
             ],

@@ -598,7 +598,38 @@ The kinds are:
   \code{\#2} against \code{\#5}. Adding or removing a delay is such a change too.
 \item[strength-changed] The drive strength of a gate primitive has other text, for
   example \code{(strong1, strong0)} against \code{(weak1, weak0)}.
+\item[declaration-changed] A net or a variable declared in the module of the instance has
+  another type, or is added or removed. \code{name} is the name of the declaration. A
+  declaration in a generate block that the design builds has the names of its blocks in front,
+  for example \code{gb[0].v}. The text is \code{variable} or \code{net wire} and then the
+  resolved type, for example \code{variable logic[3:0]}. Ports are not compared here. An
+  instance whose module changed reports no such change.
+\item[attribute-changed] An attribute has another text, or is added or removed. It sits on
+  an instance, on a gate, on the module of the instance, on a port, or on a net or a
+  variable. \code{name} is the object, a colon and the attribute, for example
+  \code{instance:dont\_touch}, \code{module:top\_attr}, \code{port.i:port\_attr} or
+  \code{decl.held:keep}. The text is what stands after the equal sign, and a string is
+  compared as it is written. So \code{"yes"} and \code{1} differ, and an attribute without
+  a value has the empty text.
 \end{description}
+
+An attribute goes with its object. When a port or a declaration is removed, only that change
+is reported. When one is added, each of its attributes is reported too. When the module of
+the instance changed, only the attributes of the instance are reported. No operation writes
+an attribute, so no operation expects \code{attribute-changed}.
+
+\apiname{Instance.replace_module} permits \code{attribute-changed} where it permits
+\code{declaration-changed}, but not for the attributes of the instance that it edits.
+\apiname{Instance.set_param} permits none. When the new value builds another generate branch
+whose attributes differ, permit them with \apiname{Vet.permit}.
+\apiname{Instance.allow_changes_below} covers the change below the instance.
+
+The operations \apiname{Module.add_wire}, \apiname{Module.remove_wire},
+\apiname{Module.override_net} and \apiname{Module.insert_cell_on_net} expect the
+declarations they write. \apiname{Instance.set_param} and \apiname{Instance.replace_module}
+permit this change in the instance and below it, because a declaration can follow a
+parameter. They do not require it. \apiname{Vet.propagate_param} keeps the value in use, so
+it permits no such change.
 
 The sign-off compares gate primitives, user-defined primitives and checker instances in
 the same way, with the same kinds of change. The type of such an instance is its module,
@@ -610,8 +641,8 @@ An unnamed instance has the path \code{top.<not:0>}. Here \code{not} is the type
 number counts the unnamed instances of that type in the scope, from 0, in the order of the
 text. No operation edits such an instance. So a change comes from a raw edit, and you
 declare it with \apiname{Vet.expect}. The delay and the drive strength of a primitive are
-compared, as \code{delay-changed} and \code{strength-changed}, and an attribute of
-one is not.
+compared, as \code{delay-changed} and \code{strength-changed}, and so is an attribute of
+one, as \code{attribute-changed}.
 
 A change can come from an operation too. A \apiname{Instance.set_param} can change which
 generate branch the design takes. Then the primitives of the old branch go and those of the

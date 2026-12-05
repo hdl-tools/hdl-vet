@@ -309,10 +309,14 @@ def test_a_gate_that_is_added_or_removed(design):
     vet = design.vet()
     design.replace(vet, b"  logic n1;\n", b"  logic n1;\n  logic n2;\n  xor g2 (n2, a, b);\n")
     result = vet.finish()
-    assert [(c.kind, c.path, c.after) for c in result.unexpected_changes] == [("instance-added", "top.g2", "xor")]
+    assert [(c.kind, c.path, c.after) for c in result.unexpected_changes] == [
+        ("declaration-changed", "top", "variable logic"),  # the declaration of n2 (#123)
+        ("instance-added", "top.g2", "xor"),
+    ]
 
     vet = design.vet()
     vet.permit("instance-added", "top.g2")
+    vet.permit("declaration-changed", "top", "n2")
     design.replace(vet, b"  logic n1;\n", b"  logic n1;\n  logic n2;\n  xor g2 (n2, a, b);\n")
     assert vet.finish().ok
 
