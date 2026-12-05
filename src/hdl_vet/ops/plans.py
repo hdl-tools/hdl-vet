@@ -240,6 +240,11 @@ class _PlanOps(_VetHost):
         for path in plan.decl_permits:
             self.session.permit("declaration-changed", path, exact=True)
             self.session.permit("declaration-changed", path, below=True)
+        for path in plan.attr_permits:
+            # the attributes of the objects the operation can change; never `instance:` of the path itself
+            for key in ("module:*", "port.*", "decl.*"):
+                self.session.permit("attribute-changed", path, key, exact=True)
+            self.session.permit("attribute-changed", path, below=True)
         if plan.check is not None:
             self._set_check(plan.check)
         if not plan.quiet:

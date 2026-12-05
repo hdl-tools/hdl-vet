@@ -570,6 +570,7 @@ class _ModelOps(_DesignHost):
                         p.getLastToken().range.end.offset,
                         own_type,
                         dims is not None and len(dims) > 0,
+                        p.getFirstToken().location.offset if getattr(p, "attributes", None) else -1,
                     )
                 )
             check(plist.closeParen, "the port list")
@@ -651,6 +652,7 @@ class _ModelOps(_DesignHost):
                     module_end=node.type.range.end.offset,
                     start=hi.getFirstToken().location.offset,
                     end=hi.getLastToken().range.end.offset,
+                    attr_start=node.getFirstToken().location.offset if plain and node.attributes else -1,
                     params_close=params_close,
                     ports_close=hi.closeParen.location.offset,
                     connections=[_connection(c, sk) for c in _items(hi.connections)],

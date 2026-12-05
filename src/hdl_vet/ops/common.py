@@ -65,6 +65,9 @@ class _Plan:
     added: tuple[str, str, tuple[str, str]] | None = None  # (module, name, (kind, text))
     expects: list[tuple[str, str, str]] = field(default_factory=list)
     permits: list[tuple[str, str, str]] = field(default_factory=list)
+    attr_permits: list[str] = field(
+        default_factory=list
+    )  # paths where an attribute change is allowed (not `instance:`)
     decl_permits: list[str] = field(default_factory=list)  # paths where a declaration change is allowed, and below
     check: _Check | None = None
     # ADR-0006 D1

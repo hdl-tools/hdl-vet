@@ -306,7 +306,8 @@ class Module:
                     f"edit it by hand or with a raw splice"
                 )
             data = v.session.text(inst.path)
-            a, b = line_rule(data, inst.stmt_start, inst.stmt_end)
+            # the attributes written before the instantiation go with it
+            a, b = line_rule(data, inst.attr_start if inst.attr_start >= 0 else inst.stmt_start, inst.stmt_end)
             snap = v._snap()
             where = [f"{base}.{_segment(name)}" for base in self.paths if f"{base}.{_segment(name)}" in snap]
             # What earlier operations expected of this instance is moot once it is gone: the plan
@@ -534,7 +535,7 @@ class Module:
             base = v.session.baseline_snapshot()
             had = any(name in base[p].ports for p in paths if p in base)
             added = set(v.session.expected_at("port-added", name))
-            items = [(p.start, p.end) for p in info.ports]
+            items = [(p.attr_start if p.attr_start >= 0 else p.start, p.end) for p in info.ports]
             splices = edit_list(data, items, {at}, info.ports_close, _eol(data))
             if splices is None:
                 splices = [remove_all(data, items)]
