@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from hdl_vet import equiv
-from hdl_vet.ops.common import DriftError, VetError, _Check, _Plan, short
+from hdl_vet.ops.common import DriftError, VetError, _Check, _exact, _Plan, short
 from hdl_vet.ops.text import (
     _did_you_mean,
     _eol,
@@ -305,14 +305,14 @@ def _rewire(
     splices.append((at, at, indent + f"{type_text} {keep_name};".encode() + eol))
 
     # The driver drives the kept signal, and the new statement follows the driver.
-    expects: list[tuple[str, str, str]] = []
+    expects = [("declaration-changed", base, _exact(keep_name)) for base in module.paths]
     if found.kind == "assign":
         if data[found.left : found.left + len(net)] != net.encode():
             raise fail(f"cannot find {short(net)} on the left side of its assign statement")
         splices.append((found.left, found.left + len(net), keep_name.encode()))
     else:
         splices.append(_pin_splice(data, found, net, keep_name, fail))
-        expects = [("connection-changed", f"{base}.{_segment(found.instance)}", found.port) for base in module.paths]
+        expects += [("connection-changed", f"{base}.{_segment(found.instance)}", found.port) for base in module.paths]
     at, indent = _after_line(data, found.stmt_start, found.stmt_end, info)
     if at < 0:
         raise fail("the driver of the net is on the last line of the file")

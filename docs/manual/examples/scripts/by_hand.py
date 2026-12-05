@@ -13,3 +13,5 @@ def apply(vet):
     start = text.index(b"STAGES(2)") + len(b"STAGES(")
     vet.splice(path, start, start + 1, b"3", old=b"2", waiver="covered by tb_rst")
     vet.permit("param-changed", path="soc_top.u_rst_sync", name="STAGES")
+    # The register q of the synchroniser follows STAGES, so its declaration changes with it.
+    vet.permit("declaration-changed", path="soc_top.u_rst_sync", name="q")

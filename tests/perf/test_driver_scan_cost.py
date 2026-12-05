@@ -25,6 +25,10 @@ Rules
     X2  The scan still finds what it is for. The same design with a driver removed from a
         read signal is still reported, so a faster scan is not a blinder one.
 
+    X3  (#123) The snapshot reads the declarations of each instance in its one walk over the
+        instances. Four times the declarations: the number of instance walks and canonical-
+        body walks while the snapshot is built must not grow.
+
 Not checked
     A duration. The folder's other tests avoid them too, and CI machines differ by more
     than the margin any bound would need.
@@ -107,6 +111,34 @@ def test_more_signals_do_not_mean_more_body_walks(tmp_path: Path, count_body_wal
         f"the body walks grew with the signals: {few} walks for 5 signals a module, "
         f"{many} for 20. The scan is asking per signal again."
     )
+
+
+# --- X3: the declarations are read in the same walk -----------------------------------
+
+
+def test_more_declarations_do_not_mean_more_walks_in_the_snapshot(tmp_path: Path, monkeypatch):
+    walks: list[str] = []
+    bodies = slang_adapter.Design._canonical_bodies
+    instances = slang_adapter.Design._instances
+
+    def body_walk(self, module):
+        walks.append("body")
+        return bodies(self, module)
+
+    def instance_walk(self, exhaustive=False):
+        walks.append("instances")
+        return instances(self, exhaustive)
+
+    monkeypatch.setattr(slang_adapter.Design, "_canonical_bodies", body_walk)
+    monkeypatch.setattr(slang_adapter.Design, "_instances", instance_walk)
+    counts = []
+    for name, signals in (("small", 5), ("big", 20)):
+        design = slang_adapter.load(generated(tmp_path / name, kinds=4, signals=signals, copies=3))
+        walks.clear()
+        snap = design.snapshot()
+        assert sum(len(s.decls) for s in snap.values()) >= 4 * 3 * signals
+        counts.append(len(walks))
+    assert counts[1] <= counts[0], f"the walks grew with the declarations: {counts}"
 
 
 # --- X2: a faster scan is not a blinder one ------------------------------------------

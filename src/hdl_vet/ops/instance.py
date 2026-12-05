@@ -334,6 +334,7 @@ class Instance:
             splices=splices,
             mark=("overrides", self._mod, self._name),
             permits=[("param-changed", p, name) for p in paths] if permit else [],
+            decl_permits=list(paths) if permit else [],
             check=_Check(("param", self._mod, self._name, name), "param", (self._mod, self._name, name, text)),
         )
 

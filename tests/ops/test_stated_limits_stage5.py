@@ -278,6 +278,7 @@ def test_an_upward_range_is_applied_at_the_call_and_fails_at_the_sign_off(narrow
 def test_a_raw_splice_with_an_upward_range_is_not_judged(narrow):
     vet = narrow.vet()
     narrow.replace(vet, "top", b"  assign y = a;\n", b"  logic [N-2:0] w;\n  assign y = a;\n", waiver=WHY)
+    vet.expect("declaration-changed", "top", "w")  # a raw declaration needs an expectation since #123
     result = vet.finish()
     assert result.failed_checks == [], result.report()
     assert result.ok, result.report()

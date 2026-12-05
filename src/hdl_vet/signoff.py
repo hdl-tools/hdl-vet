@@ -137,6 +137,10 @@ def diff_snapshots(before: Mapping[str, InstanceSnap], after: Mapping[str, Insta
             continue
         if a.module != b.module:
             out.append(Change("module-changed", path, "", a.module, b.module))
+        if a.module == b.module:
+            for n in set(a.decls) | set(b.decls):
+                if a.decls.get(n) != b.decls.get(n):
+                    out.append(Change("declaration-changed", path, n, a.decls.get(n), b.decls.get(n)))
         for n in set(a.params) | set(b.params):
             if a.params.get(n) != b.params.get(n):
                 out.append(Change("param-changed", path, n, a.params.get(n), b.params.get(n)))
@@ -169,7 +173,7 @@ def _matches(e: Expect, c: Change) -> bool:
         where = c.path == e.path
     else:
         where = fnmatchcase(c.path, e.path)
-    return where and fnmatchcase(c.kind, e.kind) and fnmatchcase(c.name, e.name)
+    return where and fnmatchcase(c.kind, e.kind) and (c.name == e.name or fnmatchcase(c.name, e.name))
 
 
 def check_changes(changes: Sequence[Change], expects: Sequence[Expect]) -> tuple[list[Change], list[Expect]]:
