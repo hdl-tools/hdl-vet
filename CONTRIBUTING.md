@@ -54,6 +54,7 @@ The package `slang_adapter` is the only place that imports `pyslang`:
 | `hierrefs.py` | hierarchical references, the drivers and the constants of a signal |
 | `facts.py` | for each instance, the signals that have no driver |
 | `pins.py` | the connection of a pin on every elaborated instance of a module |
+| `fields.py` | the fields of a struct that an expression reaches, as the compiler binds it |
 | `records.py`, `text.py` | the data classes, helpers for tokens and identifiers |
 | `host.py` | types only, for the type checker |
 

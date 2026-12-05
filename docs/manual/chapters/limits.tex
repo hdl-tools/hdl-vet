@@ -254,12 +254,34 @@ Items that say so were not checked by a test.
   % pinned: tests/ops/test_conditional_other_module.py::test_connect_to_a_port_of_one_configuration_is_refused,
   %   tests/ops/test_conditional_other_module.py::test_replace_module_to_a_name_of_one_configuration_is_refused,
   %   tests/ops/test_conditional_other_module_review.py::test_connect_is_refused_however_the_port_is_declared
-\item \textbf{A field of a struct of one configuration.} A field that only one branch of
-  a conditional directive declares is seen at the end of a path of names, such as
-  \code{s.b}. It is not seen when an expression reaches it through a call, a cast or a
-  constant of a package. The other configuration then does not compile, and the sign-off
-  accepts the run.
-  % pinned: open
+\item \textbf{A field that the compiler cannot type.} An expression can reach a field of
+  a struct through a call, a cast or a constant of a package. hdl-vet asks the compiler
+  for the type, to see whether every configuration declares the field. It refuses the
+  call when the compiler cannot bind the expression in the module. A function that only a
+  wildcard import brings, and that the module does not use yet, is such a case. An
+  assignment pattern without a type before it is another one, unlike
+  \code{k_t'\{a: x, c: y\}}.
+  % pinned: tests/ops/test_conditional_field.py::test_an_expression_that_the_compiler_cannot_bind_is_refused,
+  %   tests/ops/test_conditional_field_review.py::test_a_pattern_without_a_type_is_refused
+\item \textbf{A text that depends on the size of a struct.} A struct can have a field
+  that only one configuration declares. An expression can use the size of that struct
+  and read no field, as \code{\$bits(s\_t) - 1} does. hdl-vet accepts it. The other
+  configuration has another size, and the expression can be wrong there.
+  % pinned: tests/ops/test_conditional_field_review.py::test_a_text_that_depends_on_the_size_of_a_struct_is_taken
+\item \textbf{A value that decides what exists.} A generate loop can have a length
+  that only one configuration sets. A text can name a block of that loop, as
+  \code{gl[1].v} does. hdl-vet accepts it, and the other configuration has no such block.
+  % pinned: tests/ops/test_conditional_field_review.py::test_a_block_of_a_loop_that_one_configuration_makes_longer_is_taken
+\item \textbf{A path from above through an interface port.} A module can have an
+  interface port that only one configuration declares. A text in another module can read
+  a signal through that port by a path from the top. hdl-vet accepts it.
+  % pinned: tests/ops/test_conditional_field_review.py::test_a_path_from_above_through_a_port_of_one_configuration_is_taken
+\item \textbf{A \code{let} or a class with parameters.} The compiler binds the body of a
+  \code{let}, and of a method of a class with parameters, where the text calls it.
+  hdl-vet refuses a text that calls a \code{let} whose body reads a field of a struct.
+  It refuses a text that names a class with parameters.
+  % pinned: tests/ops/test_conditional_field_review.py::test_a_let_that_reads_a_field_of_every_configuration_is_refused_too,
+  %   tests/ops/test_conditional_field_review.py::test_a_method_of_such_a_class_for_a_struct_of_every_configuration_is_refused_too
 \item \textbf{Notes about unused signals.} A note stays only while the final design still
   gives its diagnostic. Two signals of one name in one module, one at the level of the
   module and one in a generate block, give the same message. The note of the one that is

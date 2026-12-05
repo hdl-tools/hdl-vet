@@ -9,6 +9,7 @@ import pyslang
 
 from hdl_vet.filelist import Filelist
 from hdl_vet.slang_adapter.diagnostics import _DiagnosticsOps
+from hdl_vet.slang_adapter.fields import _FieldOps
 from hdl_vet.slang_adapter.hierrefs import _HierRefOps
 from hdl_vet.slang_adapter.model import _ModelOps
 from hdl_vet.slang_adapter.pins import _PinOps
@@ -20,7 +21,7 @@ if TYPE_CHECKING:
     from hdl_vet.slang_adapter.loading import _Loader, _Shared
 
 
-class Design(_DiagnosticsOps, _SnapshotOps, _HierRefOps, _ModelOps, _PinOps):
+class Design(_DiagnosticsOps, _SnapshotOps, _HierRefOps, _FieldOps, _ModelOps, _PinOps):
     def __init__(
         self,
         fl: Filelist,
@@ -35,6 +36,7 @@ class Design(_DiagnosticsOps, _SnapshotOps, _HierRefOps, _ModelOps, _PinOps):
         self._hbytes = shared.hbytes  # a header's bytes never change once registered
         self._boms = loader.boms  # this load's own
         self._sm = loader.sm
+        self._bag = shared.bag
         self._trees = trees
         self._comp = comp
         self._engine = shared.engine

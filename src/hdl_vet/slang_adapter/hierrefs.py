@@ -85,6 +85,11 @@ def _is_struct(scope: Any) -> bool:
     return scope is not None and str(getattr(scope, "kind", "")).rsplit(".", 1)[-1] in _STRUCTS
 
 
+def _same(a: Any, b: Any) -> bool:
+    """True when `a` and `b` are one symbol (the compiler hands out a new wrapper for each lookup)."""
+    return a is not None and b is not None and (a.kind, a.name, a.location) == (b.kind, b.name, b.location)
+
+
 def _lookup(scope: Any, name: str) -> Any:
     try:
         return scope.lookupName(name)
@@ -533,21 +538,30 @@ class _HierRefOps(_DesignHost):
         return out
 
     def _symbols_of(self, body: Any, parts: list[str], full: list[str]) -> list[Any]:
-        """The symbol of each part of the path, as the compiler finds it, and the fields behind a variable.
+        """The symbol of each part of the path, as the compiler finds it, and the fields behind a variable."""
+        return self._follow(body, parts, full)[0]
 
-        The prefix of the path up to a part is looked up with its selects (`u_arr[0].x`). A part behind a
-        variable is a field of its type (an element type for an array). A part that cannot be found while
-        the head of a longer path can is answered as its name (a str): the caller refuses it, fail safe.
+    def _follow(self, body: Any, parts: list[str], full: list[str]) -> tuple[list[Any], bool]:
+        """The symbols of the path and whether every step of it was followed to its last one.
+
+        The head, and a part behind a scope (an instance, a block), are looked up with the prefix of the path
+        and its selects (`u_arr[0].x`). A part behind a value (a variable, a net, a parameter, a field) is a
+        field of the type of that value (an element type for an array): the lookup of the whole path is not used
+        to name it, for it gives the head again (`x2.m.x2` gives `x2`). A part that cannot be found while the head
+        of a longer path can is answered as its name (a str): the caller refuses it, fail safe. A `break` before
+        the last step (a `let` has no type and is no scope) means not followed.
         """
         if "::" in parts:
             sym = _lookup(body, "".join(full))
-            return [] if sym is None else [sym]
+            return ([] if sym is None else [sym]), sym is not None
         names, texts = parts[::2], full[::2]
         found: list[Any] = []
         last: Any = None
         for k, name in enumerate(names):
-            sym = _lookup(body, ".".join(texts[: k + 1])) or _lookup(body, ".".join(names[: k + 1]))
-            if sym is not None and sym.name in (name, ""):  # an element of an array of instances has no name
+            value = getattr(last, "type", None) is not None
+            sym = None if value else _lookup(body, ".".join(texts[: k + 1])) or _lookup(body, ".".join(names[: k + 1]))
+            # an element of an array of instances has no name
+            if sym is not None and sym.name in (name, "") and not _same(sym, last):
                 found.append(sym)
                 last = sym
                 continue
@@ -560,10 +574,23 @@ class _HierRefOps(_DesignHost):
                 last = field
             elif found and len(names) > 1 and (_is_scope(last) or _is_struct(scope)):
                 found.append(name)
-                break
+                return found, False
             else:
-                break
-        return found
+                return found, False
+        return found, True
+
+    def unfollowed_path(self, module: str, text: str) -> bool:
+        """True when `module` cannot follow the dotted path `text` to its last step in some elaborated instance."""
+        try:
+            bodies = list(self._canonical_bodies(module).values())
+        except AdapterError:
+            return False
+        return any(
+            not self._follow(body, parts, full)[1]
+            for parts, full in _paths(text)[:1]
+            if len(parts) > 1
+            for body in bodies
+        )
 
     def _conditional(self, body: Any, sym: Any, scoped: bool) -> str | None:
         """The directive that makes `sym` conditional for the module `body`, or None."""
