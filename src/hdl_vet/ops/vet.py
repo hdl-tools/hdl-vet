@@ -14,7 +14,7 @@ from typing import Any
 from hdl_vet.archive import ArchiveError, read_archive, write_archive
 from hdl_vet.ops import args
 from hdl_vet.ops.checks import _DAMAGE, _evaluate, _read_vet_state
-from hdl_vet.ops.common import OpRecord, VetError, _Check, _Plan, _VetState
+from hdl_vet.ops.common import OpRecord, VetError, _Check, _Plan, _VetState, short
 from hdl_vet.ops.hier import _HierOps
 from hdl_vet.ops.module import Module
 from hdl_vet.ops.plans import _PlanOps
@@ -23,7 +23,7 @@ from hdl_vet.ops.scope import _Scope, _ScopeOps
 from hdl_vet.ops.text import _did_you_mean, _norm
 from hdl_vet.prove import LogicOp, Outside, Proof, prove
 from hdl_vet.session import Result, Session, SessionError, describe
-from hdl_vet.slang_adapter import AdapterError, Design, Diag, InstanceInfo, ModuleInfo
+from hdl_vet.slang_adapter import AdapterError, Design, Diag, InstanceInfo, ModuleInfo, ParseLimitError
 
 
 def _tail(d: Diag) -> re.Pattern[str]:
@@ -136,7 +136,10 @@ class Vet(_RawOps, _ScopeOps, _PlanOps, _HierOps):
         scripts = args.scripts("finish", scripts)
         seen: list[Design] = []
         checks: list[Callable[[Design], str | None]] = [*self._evaluators(), partial(_take, seen)]
-        result = self.session.finish([*self.session.scripts, *scripts], checks, self._proof())
+        try:
+            result = self.session.finish([*self.session.scripts, *scripts], checks, self._proof())
+        except ParseLimitError as e:
+            raise VetError(f"finish: {e}") from e
         self._cancel(seen[0] if seen else None)
         return replace(result, notes=self._kept_notes(seen))
 
@@ -184,7 +187,10 @@ class Vet(_RawOps, _ScopeOps, _PlanOps, _HierOps):
         try:
             seen: list[Design] = []
             checks: list[Callable[[Design], str | None]] = [*self._evaluators(), partial(_take, seen)]
-            result = self.session.check([*self.session.scripts, *scripts], checks, self._proof())
+            try:
+                result = self.session.check([*self.session.scripts, *scripts], checks, self._proof())
+            except ParseLimitError as e:
+                raise VetError(f"check: {e}") from e
             self._cancel(seen[0] if seen else None)
             return replace(result, notes=self._kept_notes(seen))
         finally:
@@ -263,11 +269,14 @@ class Vet(_RawOps, _ScopeOps, _PlanOps, _HierOps):
         args.count(f"module {name}", "instances", instances, none=True)
         self._sync()
         if self._all:
-            self.session.refresh()
+            try:
+                self.session.refresh()
+            except ParseLimitError:
+                return Module(self, name, instances)  # the design is stale; the operation says so with its own label
             self._sync()
         known = self.session.loaded.modules()
         if name not in known:
-            raise VetError(f"no module {name!r} in the design{_did_you_mean(name, known)}")
+            raise VetError(f"no module {short(name)} in the design{_did_you_mean(name, known)}")
         paths = self.module_paths(name)
         if not paths:
             try:
@@ -275,10 +284,12 @@ class Vet(_RawOps, _ScopeOps, _PlanOps, _HierOps):
             except AdapterError:
                 where = None
             if where is not None and self.session.is_added(where):
-                raise VetError(f"module {name!r} is defined in the added file {where.name}, which is never edited")
-            raise VetError(f"module {name!r} is not elaborated under the top, so it cannot be edited")
+                raise VetError(f"module {short(name)} is defined in the added file {where.name}, which is never edited")
+            raise VetError(f"module {short(name)} is not elaborated under the top, so it cannot be edited")
         if instances is not None and instances != len(paths):
-            raise VetError(f"module {name!r} is elaborated {len(paths)} time(s) ({', '.join(paths)}), not {instances}")
+            raise VetError(
+                f"module {short(name)} is elaborated {len(paths)} time(s) ({', '.join(paths)}), not {instances}"
+            )
         return Module(self, name, instances)
 
     # --- bookkeeping ---------------------------------------------------------------
@@ -298,8 +309,15 @@ class Vet(_RawOps, _ScopeOps, _PlanOps, _HierOps):
     def _refresh_if(self, keys: Iterable[tuple[str, ...]]) -> None:
         self._sync()
         if self._all or any(k in self._dirty for k in keys):
-            self.session.refresh()
+            self._refresh()
             self._sync()
+
+    def _refresh(self) -> bool:
+        """`Session.refresh`, with a text nested past the limit of the parser given as a VetError of the operation."""
+        try:
+            return self.session.refresh()
+        except ParseLimitError as e:
+            raise VetError(f"{self._where or 'load'}: {e}") from e
 
     def _info(self, module: str, keys: Iterable[tuple[str, ...]] = ()) -> ModuleInfo:
         self._refresh_if(keys)
@@ -364,10 +382,11 @@ class Vet(_RawOps, _ScopeOps, _PlanOps, _HierOps):
         found = [i for i in info.instances if i.name == name]
         if not found:
             raise VetError(
-                f"module {module!r} has no instance {name!r}{_did_you_mean(name, [i.name for i in info.instances])}"
+                f"module {short(module)} has no instance "
+                f"{short(name)}{_did_you_mean(name, [i.name for i in info.instances])}"
             )
         if len(found) > 1:
-            raise VetError(f"module {module!r} has {len(found)} instances named {name!r}")
+            raise VetError(f"module {short(module)} has {len(found)} instances named {short(name)}")
         return found[0]
 
     def _queue(self, path: Path, splices: list[tuple[int, int, bytes]]) -> None:
@@ -396,7 +415,7 @@ class Vet(_RawOps, _ScopeOps, _PlanOps, _HierOps):
                 if module in wanted:
                     what = "inside a generate block" if in_generate else "an instance array"
                     raise VetError(
-                        f"{op}: instance {name!r} of module {module!r} in module {host!r} is "
+                        f"{op}: instance {short(name)} of module {short(module)} in module {short(host)} is "
                         f"{what} (generate blocks and instance arrays are not supported): a new port could "
                         f"stay unconnected under another parameterisation"
                     )

@@ -35,7 +35,17 @@ from hdl_vet.filelist import Filelist, read_filelist
 from hdl_vet.paths import same_file
 from hdl_vet.prove import Outside, Proof, Record
 from hdl_vet.signoff import Change, Expect, check_changes, diff_snapshots, new_diagnostics
-from hdl_vet.slang_adapter import AdapterError, Design, Diag, InstanceFacts, InstanceSnap, LoadCache, ModuleInfo, load
+from hdl_vet.slang_adapter import (
+    AdapterError,
+    Design,
+    Diag,
+    InstanceFacts,
+    InstanceSnap,
+    LoadCache,
+    ModuleInfo,
+    ParseLimitError,
+    load,
+)
 from hdl_vet.splice import OffsetMap, RawMark, RawSplice, Splice, SpliceQueue, apply_splices, unified_diff
 
 __all__ = ["ADDED_DIR", "HEADER_MARK", "Comparison", "Result", "Session", "SessionError", "describe"]
@@ -875,6 +885,8 @@ class Session:
             if queued:  # the loaded design is behind the text (the edits may have cancelled out)
                 try:
                     self._reload()
+                except ParseLimitError:
+                    raise
                 except AdapterError as e:
                     return Result(False, [], [], [], [], {}, "", self.layout_root, [], str(e), added=self.added)
                 design = self._design
@@ -909,6 +921,8 @@ class Session:
         )
         try:
             self._reload()
+        except ParseLimitError:
+            raise
         except AdapterError as e:
             return Result(False, [], [], [], [], files, diff, self.layout_root, [], str(e), added=self.added)
         new_files = sorted((p for p in self._design.included if p not in self._text), key=lambda p: p.as_posix())

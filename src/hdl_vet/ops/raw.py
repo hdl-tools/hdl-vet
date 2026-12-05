@@ -21,7 +21,7 @@ from pathlib import Path
 
 from hdl_vet import equiv
 from hdl_vet.ops import args
-from hdl_vet.ops.common import VetError, _Plan
+from hdl_vet.ops.common import VetError, _Plan, short
 from hdl_vet.ops.host import _VetHost
 from hdl_vet.session import SessionError
 from hdl_vet.slang_adapter import (
@@ -54,7 +54,7 @@ class _RawOps(_VetHost):
         self, path: Path, start: int, end: int, text: bytes, old: bytes | None = None, *, waiver: str | None = None
     ) -> None:
         """Replace the bytes [start, end) of `path` with `text`: the one raw edit, which needs a proof or a waiver."""
-        label = f"splice {Path(path).name}" if isinstance(path, (str, Path)) else f"splice {path!r}"
+        label = f"splice {Path(path).name}" if isinstance(path, (str, Path)) else f"splice {short(path)}"
         if not isinstance(path, (str, Path)):
             raise VetError(f"{label}: the file must be a str or a Path, not {type(path).__name__}")
         for what, value in (("start", start), ("end", end)):
@@ -170,7 +170,9 @@ class _RawOps(_VetHost):
             modules = sorted({w.modules[0] for w in inside})
             for name in modules:
                 if not self.module_paths(name):
-                    raise VetError(f"{label}: module {name!r} is not elaborated under the top, so it cannot be edited")
+                    raise VetError(
+                        f"{label}: module {short(name)} is not elaborated under the top, so it cannot be edited"
+                    )
             # A splice that counts only because of a later one takes the waiver of that one.
             todo = [(w, w.waiver if w.waiver is not None else waiver) for w in inside if not w.marked]
             if not equiv.available() and any(given is None for _, given in todo):
@@ -260,7 +262,7 @@ class _RawOps(_VetHost):
 
     def text(self, path: Path) -> bytes:
         if not isinstance(path, (str, Path)):
-            raise VetError(f"text {path!r}: the file must be a str or a Path, not {type(path).__name__}")
+            raise VetError(f"text {short(path)}: the file must be a str or a Path, not {type(path).__name__}")
         try:
             return self.session.text(path)
         except (SpliceError, SessionError) as e:
