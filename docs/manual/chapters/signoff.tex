@@ -592,7 +592,10 @@ The kinds are:
 \item[port-added, port-removed, port-changed] The module of the instance gains, loses or
   changes a port. hdl-vet describes a port by its direction and width, for example
   \code{input 1}.
-\item[port-type-changed] The direction and width stay, but the declared type differs.
+\item[port-type-changed] The direction and width stay, but the declared type differs. The
+  type starts with the kind of the net of the port, or \code{var} for a variable. So
+  \code{wire logic} and \code{wand logic} differ, and so do \code{wire logic} and
+  \code{var logic}.
 \item[connection-changed] The connection of a port has other text.
 \item[delay-changed] The delay of a gate primitive has other text, for example
   \code{\#2} against \code{\#5}. Adding or removing a delay is such a change too.
@@ -604,6 +607,15 @@ The kinds are:
   for example \code{gb[0].v}. The text is \code{variable} or \code{net wire} and then the
   resolved type, for example \code{variable logic[3:0]}. Ports are not compared here. An
   instance whose module changed reports no such change.
+
+  A net that nothing declares is \code{implicit net} and its kind, such as
+  \code{implicit net wand logic}. A \code{`default\_nettype} that changes before the module
+  reports it. Such a net that is there on one side only reports nothing. The connection or
+  the assignment that makes it is the change, and the sign-off judges that.
+
+  A \code{nettype} declared in the module is a declaration too, such as
+  \code{nettype logic with r} or \code{nettype alias p::mynet}. A nettype of a package has
+  its package in front of its name, in a port type and in a declaration.
 \item[attribute-changed] An attribute has another text, or is added or removed. It sits on
   an instance, on a gate, on the module of the instance, on a port, or on a net or a
   variable. \code{name} is the object, a colon and the attribute, for example

@@ -39,8 +39,10 @@ V1  The snapshot of an instance (`InstanceSnap.decls`) maps the name of each net
 V2  A declaration inside a generate block that is built is recorded with the names of its blocks
     in front: `gb[0].v`, `gi.w`. A block that is not built records nothing. A port is not
     recorded (it is compared as a port). An interface instance records its own declarations.
-    An implicit net (a name that a connection uses and nothing declares) is no declaration and
-    is not recorded: it comes and goes with its use, which the connections already compare.
+    An implicit net (a name that a connection uses and nothing declares) is recorded as
+    `implicit net <kind> <type>` and compared only when it is there on both sides (#197, K4 and
+    K5 in `tests/core/test_port_netkind.py`): it comes and goes with its use, which the
+    connections already compare.
 V3  A declaration whose text differs, one that is added and one that is removed, is a change of
     the kind `declaration-changed` with the name of the declaration in `name`; `before` and
     `after` are the texts (None for the side that has none). The sign-off fails without an
@@ -159,10 +161,10 @@ def test_a_port_is_not_recorded_as_a_declaration(tmp_path):
     assert "a" not in snap["top"].decls and "y" not in snap["top"].decls, snap["top"].decls
 
 
-def test_an_implicit_net_is_not_recorded(tmp_path):
+def test_an_implicit_net_is_recorded_as_implicit(tmp_path):
     top = TOP_SUB.replace(".y(y)", ".y(loose)").replace("endmodule", "  assign y = 1'b0;\nendmodule")
     vet, _ = build(tmp_path, {"ifc": IFC, "sub": SUB, "top": top})
-    assert "loose" not in vet.session.loaded.snapshot()["top"].decls
+    assert vet.session.loaded.snapshot()["top"].decls == {"loose": "implicit net wire logic"}
 
 
 def test_an_interface_instance_records_its_declarations(tmp_path):

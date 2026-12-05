@@ -149,9 +149,11 @@ def test_two_state_against_four_state_is_still_refused(vet):
 def test_the_snapshot_keeps_the_spelling_and_adds_the_resolved_type(kit):
     """`port_types` is what slang spells, `port_resolved` is what the type resolves to."""
     snap = Session(kit, top="top").baseline_snapshot()["top.u_c"]
-    assert snap.port_types["d"] == "old_cell.T"  # the parameter, not the type
+    # the parameter, not the type; the net kind leads the spelling since #197 (K1)
+    assert snap.port_types["d"] == "wire old_cell.T"
     assert snap.port_resolved["d"] == "logic[7:0]"
-    assert snap.port_types["clk"] == snap.port_resolved["clk"] == "logic"
+    assert snap.port_types["clk"] == "wire logic"
+    assert snap.port_resolved["clk"] == "logic"
 
 
 def test_the_sign_off_reads_the_spelling_and_not_the_resolved_type():

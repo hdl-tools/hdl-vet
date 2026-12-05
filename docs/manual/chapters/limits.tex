@@ -125,9 +125,14 @@ Items that say so were not checked by a test.
 
   The start value of a declaration is not compared:
   \code{logic x = 4'd1} and \code{wire x = \{4\{a\}\}}. The body of a class is not
-  compared. An implicit net is not a declaration, so a \code{`default\_nettype} that
-  changes its type is not seen. The kind and the type of the net of a port are not
-  compared (issue 197). An unnamed generate block that is added gives new numbers to the
+  compared.
+
+  An implicit net that a run adds or removes is not compared. The connection or the
+  assignment that makes it is judged instead. \apiname{Instance.replace_module} takes a port
+  with another net kind without a change, because it compares the resolved types of the
+  ports. A \code{nettype} of a package or of the compilation unit is outside the modules, and
+  so is not compared. The body of a resolve function is not part of the text of a nettype. An
+  unnamed generate block that is added gives new numbers to the
   blocks after it, and each of their declarations is reported.
 \item \textbf{Partly undriven signals.} A signal can lose the driver of only some of
   its bits. This can happen through an operation that is not a checked operation (here
