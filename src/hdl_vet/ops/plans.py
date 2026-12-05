@@ -128,7 +128,33 @@ class _PlanOps(_VetHost):
 
     def _refuse_conditional(self, op: str, mod: str, text: str, as_type: bool = False) -> None:
         """Refuse an expression that reads a name which `mod` declares inside a conditional directive."""
-        found = self.session.loaded.conditional_declarations(mod, text, as_type)
+        design = self.session.loaded
+        found = design.conditional_declarations(mod, text, as_type)
+        blocked = None if found else design.blocked_name(mod, text, as_type)
+        if blocked is not None:
+            kind, name = blocked
+            what = (
+                "a `let`, whose body is bound where it is called"
+                if kind == "let"
+                else "a class with parameters, whose methods are bound for the types of the call"
+            )
+            raise VetError(
+                f"{op} {mod}: {name!r} is {what}, so the text cannot be followed and a field in it cannot be typed; "
+                f"another configuration cannot be judged. Use a raw splice."
+            )
+        if not found and design.needs_field_check(mod, text, as_type):
+            found, typed, lost = design.reached_fields(mod, text, as_type)
+            if not found and not typed:
+                path = next((part for part, by_head in lost if by_head), None)
+                if path is not None:
+                    raise VetError(
+                        f"{op} {mod}: the path {path.strip()!r} cannot be found from the module, so another "
+                        f"configuration cannot be judged. Use a raw splice."
+                    )
+                raise VetError(
+                    f"{op} {mod}: a field in the text cannot be typed by the compiler in this module, so another "
+                    f"configuration cannot be judged (write the type before an assignment pattern). Use a raw splice."
+                )
         for name, directive in found.items():
             raise VetError(
                 f"{op} {mod}: {name!r} is declared inside {directive}, so another configuration may not have it; "

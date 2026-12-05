@@ -16,6 +16,7 @@ class _DesignHost:
 
     if TYPE_CHECKING:
         _analysis: Any
+        _bag: Any
         _comp: Any
         _diags: list[Diag] | None
         _engine: Any
@@ -34,6 +35,12 @@ class _DesignHost:
         def _analyze(self) -> Any: ...
 
         def _buffer_path(self, buffer: Any) -> Path | None: ...
+
+        def _canonical_bodies(self, module: str) -> dict[str, Any]: ...
+
+        def unfollowed_path(self, module: str, text: str) -> bool: ...
+
+        def _conditional(self, body: Any, sym: Any, scoped: bool) -> str | None: ...
 
         def _instances(self, exhaustive: bool = False) -> tuple[Any, ...]: ...
 

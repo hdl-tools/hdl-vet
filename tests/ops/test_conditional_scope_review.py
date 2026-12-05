@@ -68,10 +68,10 @@ D19  An import counts as outside for D18 only when it reaches the module: it sta
 D20  No spelling of a name hides it: a name such as `_k` or `_v` is looked at as any other.
 D21  A built-in method of a value that is no struct is no field, and it is taken: `ev.next()`.
 
-- STATED LIMIT: a field of a struct counts only at the end of a path of names (`s.b`, `s[0].b`).
-  A field that an expression reaches through parentheses, a call, a cast, the key of an
-  assignment pattern, or a constant of a package (`(s).b`, `f(x).b`, `pkg::PS.b`) is not looked
-  at.
+- A LIMIT THAT IS GONE: a field of a struct counted only at the end of a path of names (`s.b`,
+  `s[0].b`). A field that an expression reaches through parentheses, a call, a cast, the key of
+  an assignment pattern, or a constant of a package (`(s).b`, `f(x).b`, `pkg::PS.b`) was not
+  looked at. test_conditional_field.py has the rules that close it (#178).
 - NOT REVIEWED: the build of D19 to D21 had no review of its own. The planner checked it with
   the tests of this file.
 """
