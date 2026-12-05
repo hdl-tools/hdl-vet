@@ -12,6 +12,16 @@ def _exact(name: str) -> str:
     return re.sub(r"([*?\[])", lambda m: f"[{m.group(1)}]", name)
 
 
+def cut(text: str) -> str:
+    """`text` cut at 200 characters: a refusal must not hold the whole of a long text."""
+    return text if len(text) <= 200 else text[:200] + "..."
+
+
+def short(v: object) -> str:
+    """`repr` of a value, cut."""
+    return cut(repr(v))
+
+
 class VetError(Exception):
     """A request that cannot be carried out."""
 

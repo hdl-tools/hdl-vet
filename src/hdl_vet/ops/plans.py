@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 
 from hdl_vet.ops import args
-from hdl_vet.ops.common import DriftError, VetError, _Check, _Plan
+from hdl_vet.ops.common import DriftError, VetError, _Check, _Plan, short
 from hdl_vet.ops.host import _VetHost
 from hdl_vet.ops.text import (
     _append_to_list,
@@ -117,12 +117,12 @@ class _PlanOps(_VetHost):
         if info.disabled_macro is not None:
             raise VetError(
                 f"{op} {mod}: a macro is used in text disabled by {info.disabled_macro}; the names it makes cannot "
-                f"be listed, so {name!r} may clash in another configuration. Edit it by hand or with a raw splice."
+                f"be listed, so {short(name)} may clash in another configuration. Edit it by hand or with a raw splice."
             )
         directive = info.disabled_names.get(name)
         if directive is not None:
             raise VetError(
-                f"{op} {mod}: {name!r} appears in text disabled by {directive}; in another configuration "
+                f"{op} {mod}: {short(name)} appears in text disabled by {directive}; in another configuration "
                 f"the module would no longer compile. Edit it by hand or with a raw splice."
             )
 
@@ -139,7 +139,8 @@ class _PlanOps(_VetHost):
                 else "a class with parameters, whose methods are bound for the types of the call"
             )
             raise VetError(
-                f"{op} {mod}: {name!r} is {what}, so the text cannot be followed and a field in it cannot be typed; "
+                f"{op} {mod}: {short(name)} is {what}, so the text cannot be followed and a field in it "
+                f"cannot be typed; "
                 f"another configuration cannot be judged. Use a raw splice."
             )
         if not found and design.needs_field_check(mod, text, as_type):
@@ -148,7 +149,7 @@ class _PlanOps(_VetHost):
                 path = next((part for part, by_head in lost if by_head), None)
                 if path is not None:
                     raise VetError(
-                        f"{op} {mod}: the path {path.strip()!r} cannot be found from the module, so another "
+                        f"{op} {mod}: the path {short(path.strip())} cannot be found from the module, so another "
                         f"configuration cannot be judged. Use a raw splice."
                     )
                 raise VetError(
@@ -157,7 +158,7 @@ class _PlanOps(_VetHost):
                 )
         for name, directive in found.items():
             raise VetError(
-                f"{op} {mod}: {name!r} is declared inside {directive}, so another configuration may not have it; "
+                f"{op} {mod}: {short(name)} is declared inside {directive}, so another configuration may not have it; "
                 f"the text written here lies outside that directive. Use a raw splice."
             )
 
@@ -166,7 +167,7 @@ class _PlanOps(_VetHost):
         for name in names:
             directive = self.session.loaded.conditional_member(module, name)
             if directive is not None:
-                what = f"{kind} {name!r} of module {module}" if name is not None else f"module {module!r}"
+                what = f"{kind} {short(name)} of module {module}" if name is not None else f"module {short(module)}"
                 raise VetError(
                     f"{op} {mod}: {what} is declared inside {directive}, so another configuration may not have it; "
                     f"the text written here lies outside that directive. Use a raw splice."
@@ -176,7 +177,7 @@ class _PlanOps(_VetHost):
         """Re-load when anything this Vet edited since the last load is still waiting."""
         self._sync()
         if self._all or self._dirty:
-            self.session.refresh()
+            self._refresh()
             self._sync()
 
     def _instances_of(self, mod: str) -> list[tuple[str, InstanceInfo]]:
@@ -258,15 +259,15 @@ class _PlanOps(_VetHost):
             found = data[existing.start : existing.end].decode("utf-8", errors="replace")
             if _same(found, decl):
                 return _Plan("add_port", mod, skip=True)
-            raise DriftError(f"add_port {mod}: port {name!r} exists as {found!r}, not {decl!r}")
+            raise DriftError(f"add_port {mod}: port {short(name)} exists as {short(found)}, not {short(decl)}")
         other = self._other_use(info, name, "port")
         if other is not None:
-            raise DriftError(f"add_port {mod}: the name {name!r} is already used by {other}")
+            raise DriftError(f"add_port {mod}: the name {short(name)} is already used by {other}")
         added = self._added.get(mod, {}).get(name)
         if added is not None:
             if added == ("port", _norm(decl)):
                 return _Plan("add_port", mod, skip=True)
-            raise DriftError(f"add_port {mod}: port {name!r} was already added with a different declaration")
+            raise DriftError(f"add_port {mod}: port {short(name)} was already added with a different declaration")
         _refuse_directive(f"add_port {mod}", "port", info.ports_directive)
         self._refuse_disabled("add_port", mod, info, name)
         if info.ports_close is None:
@@ -310,19 +311,21 @@ class _PlanOps(_VetHost):
             ):
                 return _Plan("add_param", mod, skip=True)
             raise DriftError(
-                f"add_param {mod}: parameter {name!r} exists as type {existing.type_text!r} with default "
-                f"{existing.default!r}, not {type!r} with default {str(default)!r}"
+                f"add_param {mod}: parameter {short(name)} exists as type {short(existing.type_text)} with default "
+                f"{short(existing.default)}, not {short(type)} with default {short(str(default))}"
             )
         if name in info.param_kinds:
-            raise DriftError(f"add_param {mod}: the name {name!r} is already used by a parameter in the module body")
+            raise DriftError(
+                f"add_param {mod}: the name {short(name)} is already used by a parameter in the module body"
+            )
         other = self._other_use(info, name, "param")
         if other is not None:
-            raise DriftError(f"add_param {mod}: the name {name!r} is already used by {other}")
+            raise DriftError(f"add_param {mod}: the name {short(name)} is already used by {other}")
         added = self._added.get(mod, {}).get(name)
         if added is not None:
             if added == ("param", _norm(decl)):
                 return _Plan("add_param", mod, skip=True)
-            raise DriftError(f"add_param {mod}: parameter {name!r} was already added with a different default")
+            raise DriftError(f"add_param {mod}: parameter {short(name)} was already added with a different default")
         _refuse_directive(f"add_param {mod}", "parameter", info.params_directive)
         self._refuse_disabled("add_param", mod, info, name)
         data = self.session.text(info.path)
@@ -354,19 +357,21 @@ class _PlanOps(_VetHost):
             ports = {p.name: p for p in info.ports}
             names = set(ports) | {d.name for d in info.decls}
             if target not in names:
-                raise VetError(f"add_assign {mod}: no net, variable or port {target!r}{_did_you_mean(target, names)}")
+                raise VetError(
+                    f"add_assign {mod}: no net, variable or port {short(target)}{_did_you_mean(target, names)}"
+                )
             if any(a.left == target and _same(a.right, expr) for a in info.assigns):
                 return _Plan("add_assign", mod, skip=True)
             self._refuse_disabled("add_assign", mod, info, target)
             if target in ports and ports[target].direction == "input":
-                raise VetError(f"add_assign {mod}: {target!r} is an input port and cannot be assigned")
+                raise VetError(f"add_assign {mod}: {short(target)} is an input port and cannot be assigned")
             try:
                 drivers = self.session.loaded.drivers_in(mod, target)
             except AdapterError as e:
-                raise VetError(f"add_assign {mod}: cannot analyse {target!r}: {e}") from e
+                raise VetError(f"add_assign {mod}: cannot analyse {short(target)}: {e}") from e
             if drivers:
                 what = "an input port" if any(d.is_input_port for d in drivers) else "already driven"
-                raise VetError(f"add_assign {mod}: {target!r} is {what} and cannot be assigned")
+                raise VetError(f"add_assign {mod}: {short(target)} is {what} and cannot be assigned")
         data = self.session.text(info.path)
         ls = _line_start(data, info.body_end)
         if data[ls : info.body_end].strip() != b"":

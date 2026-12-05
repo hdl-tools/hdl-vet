@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from hdl_vet.listedit import edit_list, line_rule, remove_all
 from hdl_vet.ops import args
-from hdl_vet.ops.common import DriftError, VetError, _Check, _exact, _Plan
+from hdl_vet.ops.common import DriftError, VetError, _Check, _exact, _Plan, short
 from hdl_vet.ops.insert_cell import insert_cell_on_net as _insert_cell_on_net
 from hdl_vet.ops.insert_text import insert_text as _insert_text
 from hdl_vet.ops.instance import Instance
@@ -95,7 +95,7 @@ class Module:
         if len(found) != count:
             listing = ", ".join(i.name for i in found) or "none"
             raise VetError(
-                f"module {self._name!r}: expected {count} matching instances, found {len(found)} ({listing})"
+                f"module {short(self._name)}: expected {count} matching instances, found {len(found)} ({listing})"
             )
         return [Instance(self.vet, self._name, i.name, self._instances) for i in found]
 
@@ -117,12 +117,12 @@ class Module:
     def add_port(self, name: str, direction: str, type: str = "logic", width: int | str | None = None) -> None:
         v, mod = self.vet, self._name
         v._refuse_scope("add_port", mod)
-        args.text(f"add_port {mod}", "type", type)
+        args.type_text(f"add_port {mod}", "type", type)
         args.width(f"add_port {mod}", width)
         if direction not in _DIRECTIONS:
-            raise VetError(f"add_port {mod}: direction must be 'input', 'output' or 'inout', not {direction!r}")
+            raise VetError(f"add_port {mod}: direction must be 'input', 'output' or 'inout', not {short(direction)}")
         if not is_simple_identifier(name):
-            raise VetError(f"add_port {mod}: {name!r} is not a simple identifier (or is a SystemVerilog keyword)")
+            raise VetError(f"add_port {mod}: {short(name)} is not a simple identifier (or is a SystemVerilog keyword)")
         paths = self._confirm_instances("add_port")
         decl = f"{direction:<6} {type}{_range(width)} {name}"
         info = v._info(mod, [("ports", mod)])
@@ -133,10 +133,10 @@ class Module:
     def add_param(self, name: str, default: object, type: str = "int") -> None:
         v, mod = self.vet, self._name
         v._refuse_scope("add_param", mod)
-        args.text(f"add_param {mod}", "type", type)
+        args.type_text(f"add_param {mod}", "type", type)
         args.value(f"add_param {mod}", "default", default)
         if not is_simple_identifier(name):
-            raise VetError(f"add_param {mod}: {name!r} is not a simple identifier (or is a SystemVerilog keyword)")
+            raise VetError(f"add_param {mod}: {short(name)} is not a simple identifier (or is a SystemVerilog keyword)")
         paths = self._confirm_instances("add_param")
         info = v._info(mod, [("params", mod)])
         v._refuse_conditional("add_param", mod, str(default))
@@ -146,11 +146,11 @@ class Module:
     def add_wire(self, name: str, width: int | str | None = None, type: str = "logic") -> None:
         v, mod = self.vet, self._name
         v._refuse_scope("add_wire", mod)
-        args.text(f"add_wire {mod}", "type", type)
+        args.type_text(f"add_wire {mod}", "type", type)
         args.width(f"add_wire {mod}", width)
         paths = self._confirm_instances("add_wire")
         if not is_simple_identifier(name):
-            raise VetError(f"add_wire {mod}: {name!r} is not a simple identifier (or is a SystemVerilog keyword)")
+            raise VetError(f"add_wire {mod}: {short(name)} is not a simple identifier (or is a SystemVerilog keyword)")
         type_text = f"{type}{_range(width)}"
         info = v._info(mod)
         v._refuse_conditional("add_wire", mod, str(width or ""))
@@ -162,16 +162,18 @@ class Module:
             if _same(existing.type_text, type_text):
                 v._record("add_wire", mod, "skipped")
                 return
-            raise DriftError(f"add_wire {mod}: {name!r} is declared as {existing.type_text!r}, not {type_text!r}")
+            raise DriftError(
+                f"add_wire {mod}: {short(name)} is declared as {short(existing.type_text)}, not {short(type_text)}"
+            )
         other = v._other_use(info, name, "decl")
         if other is not None:
-            raise DriftError(f"add_wire {mod}: the name {name!r} is already used by {other}")
+            raise DriftError(f"add_wire {mod}: the name {short(name)} is already used by {other}")
         added = v._added.get(mod, {}).get(name)
         if added is not None:
             if added == ("decl", _norm(type_text)):
                 v._record("add_wire", mod, "skipped")
                 return
-            raise DriftError(f"add_wire {mod}: {name!r} was already added with a different type")
+            raise DriftError(f"add_wire {mod}: {short(name)} was already added with a different type")
         v._refuse_disabled("add_wire", mod, info, name)
         data = v.session.text(info.path)
         nl = data.find(b"\n", info.header_end)
@@ -214,8 +216,8 @@ class Module:
         args.expression(f"add_assign {mod}", "expr", expr)
         self._confirm_instances("add_assign")
         if not _IDENT.fullmatch(target):
-            raise VetError(f"add_assign {mod}: the target must be a plain identifier, not {target!r}")
-        v.session.refresh()  # drivers depend on everything queued
+            raise VetError(f"add_assign {mod}: the target must be a plain identifier, not {short(target)}")
+        v._refresh()  # drivers depend on everything queued
         v._sync()
         info = v._info(mod)
         names = {*info.param_kinds, *info.other_names}
@@ -280,7 +282,7 @@ class Module:
         # An escaped name is any run of non-blank characters (`u/esc`), so only an empty or blank-holding
         # name that the module does not list cannot be an instance name.
         if (not name or any(c.isspace() for c in name)) and name not in [i.name for i in self._fresh().instances]:
-            raise VetError(f"{op} {mod}: {name!r} cannot be an instance name")
+            raise VetError(f"{op} {mod}: {short(name)} cannot be an instance name")
         target = f"{mod}.{name}"
         self._confirm_instances(op)
 
@@ -291,10 +293,10 @@ class Module:
                 v._record(op, target, "skipped")
                 return
             if len(found) > 1:
-                raise VetError(f"{op} {target}: module {mod!r} has {len(found)} instances named {name!r}")
+                raise VetError(f"{op} {target}: module {short(mod)} has {len(found)} instances named {short(name)}")
             inst = found[0]
             if module is not None and inst.module != module:
-                raise DriftError(f"{op} {target}: the instance instantiates {inst.module!r}, not {module!r}")
+                raise DriftError(f"{op} {target}: the instance instantiates {short(inst.module)}, not {short(module)}")
             Instance(v, mod, name)._refuse_macro(op, inst)
             v._refuse_disabled(op, mod, info, name)
             sharing = [i.name for i in info.instances if i.path == inst.path and i.stmt_start == inst.stmt_start]
@@ -339,12 +341,12 @@ class Module:
         if name.startswith("\\"):
             hint = _did_you_mean(name, declared)
             raise VetError(
-                f"{op} {mod}: {name!r} is an escaped spelling; give the identifier without the backslash{hint}"
+                f"{op} {mod}: {short(name)} is an escaped spelling; give the identifier without the backslash{hint}"
             )
         # An escaped name is any run of non-blank characters, so only an empty or blank-holding name that
         # the module does not declare cannot be a name.
         if (not name or any(c.isspace() for c in name)) and name not in declared:
-            raise VetError(f"{op} {mod}: {name!r} cannot be a name")
+            raise VetError(f"{op} {mod}: {short(name)} cannot be a name")
 
     def _baseline_type(self, name: str) -> str | None:
         """The type text of the declaration `name` in the baseline of this module; None when it has none."""
@@ -365,21 +367,23 @@ class Module:
             found = [d for d in info.decls if d.name == name]
             if not found:
                 if name in info.generate_decls:
-                    raise VetError(f"{op} {mod}: {name!r} is declared inside a generate block, which is not supported")
+                    raise VetError(
+                        f"{op} {mod}: {short(name)} is declared inside a generate block, which is not supported"
+                    )
                 other = v._other_use(info, name, "decl")
                 if other is not None:
-                    raise VetError(f"{op} {mod}: {name!r} is {other}, not a net or variable")
+                    raise VetError(f"{op} {mod}: {short(name)} is {other}, not a net or variable")
                 v._record(op, mod, "skipped")
                 return
             decl = found[0]
             if len(found) > 1:
-                raise VetError(f"{op} {mod}: {name!r} is declared {len(found)} times")
+                raise VetError(f"{op} {mod}: {short(name)} is declared {len(found)} times")
             v._refuse_disabled(op, mod, info, name)
             if decl.stmt_start < 0:
-                raise VetError(f"{op} {mod}: the declaration of {name!r} comes from a macro or an include")
+                raise VetError(f"{op} {mod}: the declaration of {short(name)} comes from a macro or an include")
             if decl.stmt_count > 1:
                 raise VetError(
-                    f"{op} {mod}: the declaration of {name!r} declares {decl.stmt_count} names; "
+                    f"{op} {mod}: the declaration of {short(name)} declares {decl.stmt_count} names; "
                     f"edit it by hand or with a raw splice"
                 )
             data = v.session.text(info.path)
@@ -412,18 +416,20 @@ class Module:
         found = [a for a in info.assigns if a.left == target]
         if not found:
             if any(b in info.generate_assigned for b in driven_bases(target)):
-                raise VetError(f"{op} {mod}: {target!r} is assigned inside a generate block, which is not supported")
+                raise VetError(
+                    f"{op} {mod}: {short(target)} is assigned inside a generate block, which is not supported"
+                )
             return None
         if len(found) > 1:
-            raise VetError(f"{op} {mod}: {len(found)} assignments to {target!r}; edit them by hand")
+            raise VetError(f"{op} {mod}: {len(found)} assignments to {short(target)}; edit them by hand")
         assign = found[0]
         if was is not None and not _same(was, assign.right):
-            raise DriftError(f"{op} {mod}: {target!r} is assigned {assign.right!r}, not {str(was)!r}")
+            raise DriftError(f"{op} {mod}: {short(target)} is assigned {short(assign.right)}, not {short(str(was))}")
         if assign.stmt_start < 0:
-            raise VetError(f"{op} {mod}: the assignment to {target!r} comes from a macro or an include")
+            raise VetError(f"{op} {mod}: the assignment to {short(target)} comes from a macro or an include")
         if assign.stmt_count > 1:
             raise VetError(
-                f"{op} {mod}: the statement assigning {target!r} holds {assign.stmt_count} assignments; "
+                f"{op} {mod}: the statement assigning {short(target)} holds {assign.stmt_count} assignments; "
                 f"edit it by hand or with a raw splice"
             )
         return assign
@@ -461,9 +467,11 @@ class Module:
             raise VetError(f"{op} {mod}: the target must be a str, not {type(target).__name__}")
         if target.startswith("\\"):
             hint = _did_you_mean(target[1:].rstrip(), [a.left for a in self._fresh().assigns])
-            raise VetError(f"{op} {mod}: {target!r} is an escaped spelling; give the name without the backslash{hint}")
+            raise VetError(
+                f"{op} {mod}: {short(target)} is an escaped spelling; give the name without the backslash{hint}"
+            )
         if (why := check_expression(target)) is not None:
-            raise VetError(f"{op} {mod}: {target!r} is not an assign target: {why}")
+            raise VetError(f"{op} {mod}: {short(target)} is not an assign target: {why}")
         self._confirm_instances(op)
 
         def run() -> None:
@@ -519,7 +527,7 @@ class Module:
                 nxt = info.ports[at + 1]
                 if tokens(data[nxt.start : nxt.end].decode("utf-8", errors="replace"))[:1] == [nxt.name]:
                     raise VetError(
-                        f"{op} {mod}: port {nxt.name!r} takes its direction and type from {name!r}; "
+                        f"{op} {mod}: port {short(nxt.name)} takes its direction and type from {short(name)}; "
                         f"remove or declare it first"
                     )
             # ADR-0006 D3
@@ -596,7 +604,8 @@ class Module:
             if param is None:
                 if name in info.param_kinds:
                     raise VetError(
-                        f"{op} {mod}: parameter {name!r} is declared in the module body, not in the parameter port list"
+                        f"{op} {mod}: parameter {short(name)} is declared in the module body, not in the "
+                        f"parameter port list"
                     )
                 v._record(op, mod, "skipped")
                 return
@@ -607,7 +616,7 @@ class Module:
                 raise VetError(f"{op} {mod}: cannot find the parameter port list")
             if param.decl_count > 1:
                 raise VetError(
-                    f"{op} {mod}: the declaration of {name!r} declares {param.decl_count} names; "
+                    f"{op} {mod}: the declaration of {short(name)} declares {param.decl_count} names; "
                     f"edit it by hand or with a raw splice"
                 )
             v._refuse_disabled(op, mod, info, name)
