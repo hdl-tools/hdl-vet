@@ -598,7 +598,20 @@ The kinds are:
   \code{\#2} against \code{\#5}. Adding or removing a delay is such a change too.
 \item[strength-changed] The drive strength of a gate primitive has other text, for
   example \code{(strong1, strong0)} against \code{(weak1, weak0)}.
+\item[declaration-changed] A net or a variable declared in the module of the instance has
+  another type, or is added or removed. \code{name} is the name of the declaration. A
+  declaration in a generate block that the design builds has the names of its blocks in front,
+  for example \code{gb[0].v}. The text is \code{variable} or \code{net wire} and then the
+  resolved type, for example \code{variable logic[3:0]}. Ports are not compared here. An
+  instance whose module changed reports no such change.
 \end{description}
+
+The operations \apiname{Module.add_wire}, \apiname{Module.remove_wire},
+\apiname{Module.override_net} and \apiname{Module.insert_cell_on_net} expect the
+declarations they write. \apiname{Instance.set_param} and \apiname{Instance.replace_module}
+permit this change in the instance and below it, because a declaration can follow a
+parameter. They do not require it. \apiname{Vet.propagate_param} keeps the value in use, so
+it permits no such change.
 
 The sign-off compares gate primitives, user-defined primitives and checker instances in
 the same way, with the same kinds of change. The type of such an instance is its module,

@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from hdl_vet.listedit import edit_list, line_rule, remove_all
 from hdl_vet.ops import args
-from hdl_vet.ops.common import DriftError, VetError, _Check, _Plan
+from hdl_vet.ops.common import DriftError, VetError, _Check, _exact, _Plan
 from hdl_vet.ops.insert_cell import insert_cell_on_net as _insert_cell_on_net
 from hdl_vet.ops.insert_text import insert_text as _insert_text
 from hdl_vet.ops.instance import Instance
@@ -31,6 +31,7 @@ from hdl_vet.ops.text import (
     _segment,
 )
 from hdl_vet.slang_adapter import (
+    AdapterError,
     AssignInfo,
     ModuleInfo,
     check_expression,
@@ -147,7 +148,7 @@ class Module:
         v._refuse_scope("add_wire", mod)
         args.text(f"add_wire {mod}", "type", type)
         args.width(f"add_wire {mod}", width)
-        self._confirm_instances("add_wire")
+        paths = self._confirm_instances("add_wire")
         if not is_simple_identifier(name):
             raise VetError(f"add_wire {mod}: {name!r} is not a simple identifier (or is a SystemVerilog keyword)")
         type_text = f"{type}{_range(width)}"
@@ -192,6 +193,14 @@ class Module:
         v._queue(info.path, [(where, where, text)])
         v._mark("decls", mod)
         v._added.setdefault(mod, {})[name] = ("decl", _norm(type_text))
+        # a remove_wire of this run keeps its expectation when the type differs from the baseline's
+        exact = _exact(name)
+        undone = set(v.session.expected_at("declaration-changed", exact))
+        if gone and self._baseline_type(name) is not None and _same(self._baseline_type(name) or "", type_text):
+            v.session.drop_expect("declaration-changed", paths, exact)
+        for p in paths:
+            if p not in undone:
+                v.session.expect("declaration-changed", p, exact, exact=True)
 
         v._set_check(_Check(("wire", mod, name), "add_wire", (mod, name, type_text, _judged_width(width))))
         v._record("add_wire", mod, "applied", ("wire", mod, name))
@@ -337,11 +346,19 @@ class Module:
         if (not name or any(c.isspace() for c in name)) and name not in declared:
             raise VetError(f"{op} {mod}: {name!r} cannot be a name")
 
+    def _baseline_type(self, name: str) -> str | None:
+        """The type text of the declaration `name` in the baseline of this module; None when it has none."""
+        try:
+            found = next((d for d in self.vet.session.baseline.module(self._name).decls if d.name == name), None)
+        except AdapterError:
+            return None
+        return None if found is None else found.type_text
+
     def remove_wire(self, name: str) -> None:
         v, mod, op = self.vet, self._name, "remove_wire"
         v._refuse_scope(op, mod)
         self._refuse_name(op, name, [d.name for d in self._fresh().decls])
-        self._confirm_instances(op)
+        paths = self._confirm_instances(op)
 
         def run() -> None:
             info = self._fresh()
@@ -367,6 +384,10 @@ class Module:
                 )
             data = v.session.text(info.path)
             a, b = line_rule(data, decl.stmt_start, decl.stmt_end)
+            exact = _exact(name)
+            known = set(v.session.expected_at("declaration-changed", exact))
+            # an add_wire of this run is undone (a name of the baseline is not: it stays removed)
+            added = known if self._baseline_type(name) is None else set()
             v._commit_all(
                 op,
                 [
@@ -376,6 +397,8 @@ class Module:
                         path=info.path,
                         splices=[(a, b, b"")],
                         mark=("decls", mod),
+                        expects=[("declaration-changed", p, exact) for p in paths if p not in added and p not in known],
+                        cancels=[("declaration-changed", p, exact) for p in paths if p in added],
                         check=_Check(("wire", mod, name), op, (mod, name)),
                     )
                 ],

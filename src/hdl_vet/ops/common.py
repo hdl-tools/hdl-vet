@@ -2,8 +2,14 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
+
+
+def _exact(name: str) -> str:
+    """`name` as a pattern that `fnmatchcase` matches only against itself."""
+    return re.sub(r"([*?\[])", lambda m: f"[{m.group(1)}]", name)
 
 
 class VetError(Exception):
@@ -49,6 +55,7 @@ class _Plan:
     added: tuple[str, str, tuple[str, str]] | None = None  # (module, name, (kind, text))
     expects: list[tuple[str, str, str]] = field(default_factory=list)
     permits: list[tuple[str, str, str]] = field(default_factory=list)
+    decl_permits: list[str] = field(default_factory=list)  # paths where a declaration change is allowed, and below
     check: _Check | None = None
     # ADR-0006 D1
     cancels: list[tuple[str, str, str]] = field(default_factory=list)  # expectations to forget

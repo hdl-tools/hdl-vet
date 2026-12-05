@@ -138,7 +138,40 @@ class _SnapshotOps(_DesignHost):
             # portConnections flattens a multiport into its constituents; getPortConnection raises on one.
             for conn in sym.portConnections:
                 conns[conn.port.name] = self._connection_text(conn.port, conn)
-        return InstanceSnap(body.definition.name, params, ports, conns, port_types, port_resolved)
+        decls: dict[str, str] = {}
+        own: set[str] = set()  # the net or variable behind each port, which can have another name than the port
+        for port in body.portList:
+            if port.kind == sk.MultiPort:
+                own.update(q.internalSymbol.name for q in port.ports if q.internalSymbol is not None)
+            elif port.kind == sk.Port:  # `.q()` has no internal symbol: it leaves out nothing
+                if port.internalSymbol is not None:
+                    own.add(port.internalSymbol.name)
+            else:
+                own.add(port.name)  # an interface port
+        self._declarations(body, "", own, decls)
+        return InstanceSnap(body.definition.name, params, ports, conns, port_types, port_resolved, decls=decls)
+
+    def _declarations(self, scope: Any, prefix: str, ports: set[str], out: dict[str, str]) -> None:
+        """Add the nets and variables of `scope` to `out`, those of built generate blocks under their names.
+
+        A port has a net or variable member of its own name; it is compared as a port, so it is left out.
+        An implicit net (made by a connection) is not a declaration and is left out.
+        A declaration in a block of a statement is not a member here and is not compared.
+        """
+        sk = pyslang.ast.SymbolKind
+        for m in scope:
+            k = m.kind
+            if k == sk.Variable or k == sk.Net:
+                if (prefix or m.name not in ports) and not (k == sk.Net and m.isImplicit):
+                    kind = "variable" if k == sk.Variable else f"net {m.netType.name}"
+                    out[prefix + m.name] = f"{kind} {_resolved(m.type)}"
+            elif k == sk.GenerateBlock:
+                if not m.isUninstantiated:
+                    self._declarations(m, f"{prefix}{m.name}.", ports, out)
+            elif k == sk.GenerateBlockArray:
+                for e in m.entries:
+                    if not e.isUninstantiated:
+                        self._declarations(e, f"{prefix}{m.name}[{e.constructIndex}].", ports, out)
 
     def parameters_of(self, names: frozenset[str]) -> dict[str, dict[str, str]]:
         """The parameter values of each instance of a module in `names`, by hierarchical path.

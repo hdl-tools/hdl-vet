@@ -110,7 +110,16 @@ Items that say so were not checked by a test.
     % pinned: tests/ops/test_stated_limits.py::test_the_session_by_itself_compares_nothing
   \end{itemize}
 
-  A declaration that \apiname{Module.add_wire} writes has no structural expectation.
+  A declaration in a block of a statement (\code{begin ... end} in an \code{always}, a
+  function, a task) is not compared. A parameter, a \code{typedef} and a \code{genvar} are
+  not declarations here.
+
+  The start value of a declaration is not compared:
+  \code{logic x = 4'd1} and \code{wire x = \{4\{a\}\}}. The body of a class is not
+  compared. An implicit net is not a declaration, so a \code{`default\_nettype} that
+  changes its type is not seen. The kind and the type of the net of a port are not
+  compared (issue 197). An unnamed generate block that is added gives new numbers to the
+  blocks after it, and each of their declarations is reported.
 \item \textbf{Partly undriven signals.} A signal can lose the driver of only some of
   its bits. This can happen through an operation that is not a checked operation (here
   \apiname{Instance.disconnect}), or through a splice. The sign-off passes such a run.

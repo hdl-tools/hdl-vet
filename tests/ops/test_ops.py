@@ -614,7 +614,9 @@ def test_add_wire_and_assign(vet):
         "  logic [3:0] spare_d;",
     ]
     assert lines[-2:] == ["  assign dbg = a & spare_d;", "endmodule"]
-    assert r.changes == []
+    # #123: the two declarations are reported, and add_wire expected them
+    assert [(c.kind, c.name) for c in r.changes] == [("declaration-changed", "dbg"), ("declaration-changed", "flag")]
+    assert r.unexpected_changes == []
 
 
 def test_add_wire_skip_and_drift(vet):

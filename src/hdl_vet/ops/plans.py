@@ -236,6 +236,9 @@ class _PlanOps(_VetHost):
             self.session.expect(kind, path, name, exact=True)
         for kind, path, name in plan.permits:
             self.session.permit(kind, path, name, exact=True)
+        for path in plan.decl_permits:
+            self.session.permit("declaration-changed", path, exact=True)
+            self.session.permit("declaration-changed", path, below=True)
         if plan.check is not None:
             self._set_check(plan.check)
         if not plan.quiet:
