@@ -25,10 +25,11 @@ def _kind(node: Any) -> str:
     return str(node.kind).rsplit(".", 1)[-1]
 
 
-def _paths(text: str, as_type: bool = False) -> list[tuple[list[str], list[str]]]:
+def _paths(text: str, as_type: bool = False) -> list[tuple[list[str], list[str], bool]]:
     """The names of the expression `text` (or of the type `text`), each as its parts split at `::` and `.`.
 
-    A path is a pair: the plain names, and the same parts with their selects (`u[0]`).
+    A path is a triple: the plain names, the same parts with their selects (`u[0]`), and whether the path is
+    called (it is the direct child of an invocation: `sq.size()`, not an argument `a.b` in `f(a.b)`).
 
     A part of a path is a plain name; `a::b` and `a.b.c` are one path each. Read from the syntax tree.
     """
@@ -41,7 +42,7 @@ def _paths(text: str, as_type: bool = False) -> list[tuple[list[str], list[str]]
     tree = pyslang.syntax.SyntaxTree.fromText(wrapped)
     members = list(getattr(tree.root, "members", []))
     names = (_SK.IdentifierName, _SK.IdentifierSelectName)
-    out: list[tuple[list[str], list[str]]] = []
+    out: list[tuple[list[str], list[str], bool]] = []
 
     def flat(n: Any, selects: bool) -> list[str]:
         if n.kind == _SK.ScopedName:
@@ -57,7 +58,7 @@ def _paths(text: str, as_type: bool = False) -> list[tuple[list[str], list[str]]
             return
         parts = flat(n, False)
         if parts and all(parts):  # a missing name (a text that does not parse) is left to the sign-off
-            out.append((parts, flat(n, True)))
+            out.append((parts, flat(n, True), getattr(parent, "kind", None) == _SK.InvocationExpression))
 
     try:
         # Only the sub-tree of the user's text is walked, so no spelling of a name is taken for the wrapper's own.
@@ -88,6 +89,11 @@ def _is_struct(scope: Any) -> bool:
 def _same(a: Any, b: Any) -> bool:
     """True when `a` and `b` are one symbol (the compiler hands out a new wrapper for each lookup)."""
     return a is not None and b is not None and (a.kind, a.name, a.location) == (b.kind, b.name, b.location)
+
+
+def _has_builtin_methods(ty: Any) -> bool:
+    """True when the canonical type `ty` is an unpacked array (of any kind), a string or an enum."""
+    return bool(ty.isUnpackedArray or ty.isString or ty.isEnum)
 
 
 def _lookup(scope: Any, name: str) -> Any:
@@ -529,19 +535,19 @@ class _HierRefOps(_DesignHost):
             return {}
         out: dict[str, str] = {}
         for body in bodies:
-            for parts, full in paths:
-                for sym in self._symbols_of(body, parts, full):
+            for parts, full, called in paths:
+                for sym in self._symbols_of(body, parts, full, called):
                     unresolved = isinstance(sym, str)
                     label = _UNRESOLVED if unresolved else self._conditional(body, sym, "::" in parts)
                     if label is not None:
                         out.setdefault(sym if unresolved else str(sym.name), label)
         return out
 
-    def _symbols_of(self, body: Any, parts: list[str], full: list[str]) -> list[Any]:
+    def _symbols_of(self, body: Any, parts: list[str], full: list[str], called: bool = False) -> list[Any]:
         """The symbol of each part of the path, as the compiler finds it, and the fields behind a variable."""
-        return self._follow(body, parts, full)[0]
+        return self._follow(body, parts, full, called)[0]
 
-    def _follow(self, body: Any, parts: list[str], full: list[str]) -> tuple[list[Any], bool]:
+    def _follow(self, body: Any, parts: list[str], full: list[str], called: bool = False) -> tuple[list[Any], bool]:
         """The symbols of the path and whether every step of it was followed to its last one.
 
         The head, and a part behind a scope (an instance, a block), are looked up with the prefix of the path
@@ -549,7 +555,12 @@ class _HierRefOps(_DesignHost):
         field of the type of that value (an element type for an array): the lookup of the whole path is not used
         to name it, for it gives the head again (`x2.m.x2` gives `x2`). A part that cannot be found while the head
         of a longer path can is answered as its name (a str): the caller refuses it, fail safe. A `break` before
-        the last step (a `let` has no type and is no scope) means not followed.
+        the last step (a `let` has no type and is no scope) means not followed. When the path is called
+        (`sq.size()`) and its last step stands behind a value and is no field, it is a built-in method of the
+        value: the path counts as followed and the step gives no symbol (rule D59). Only an unpacked array,
+        a string and an enum have built-in methods; any other value (a virtual interface) goes on (rule D61).
+        So does a value that is written with a select before the method (`vifs[0].fy()`): the select reaches
+        the element, not the array (rule D62).
         """
         if "::" in parts:
             sym = _lookup(body, "".join(full))
@@ -572,6 +583,14 @@ class _HierRefOps(_DesignHost):
             if field is not None:
                 found.append(field)
                 last = field
+            elif (
+                called
+                and value
+                and k == len(names) - 1
+                and texts[k - 1] == names[k - 1]  # D62: no select before the method
+                and _has_builtin_methods(last.type.canonicalType)
+            ):
+                return found, True  # a built-in method (`size`, `num`) of the value
             elif found and len(names) > 1 and (_is_scope(last) or _is_struct(scope)):
                 found.append(name)
                 return found, False
@@ -586,8 +605,8 @@ class _HierRefOps(_DesignHost):
         except AdapterError:
             return False
         return any(
-            not self._follow(body, parts, full)[1]
-            for parts, full in _paths(text)[:1]
+            not self._follow(body, parts, full, called)[1]
+            for parts, full, called in _paths(text)[:1]
             if len(parts) > 1
             for body in bodies
         )

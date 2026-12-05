@@ -266,8 +266,18 @@ Items that say so were not checked by a test.
 \item \textbf{A text that depends on the size of a struct.} A struct can have a field
   that only one configuration declares. An expression can use the size of that struct
   and read no field, as \code{\$bits(s\_t) - 1} does. hdl-vet accepts it. The other
-  configuration has another size, and the expression can be wrong there.
-  % pinned: tests/ops/test_conditional_field_review.py::test_a_text_that_depends_on_the_size_of_a_struct_is_taken
+  configuration has another size, and the expression can be wrong there. The same is
+  true for an enum with a member that only one configuration declares: hdl-vet accepts
+  \code{cev.num()}, and the other configuration has another count.
+  % pinned: tests/ops/test_conditional_field_review.py::test_a_text_that_depends_on_the_size_of_a_struct_is_taken,
+  %   tests/ops/test_conditional_field_calls.py::test_a_method_of_an_enum_with_a_member_of_one_configuration_is_taken
+\item \textbf{A method behind a select.} hdl-vet accepts a built-in method of an array,
+  a string or an enum, as \code{sq.size()}. It refuses a method behind a select, as
+  \code{aa[0].size()}, also when the text is correct. It does not check that the type has
+  the method. A method that the type does not have is an error in every configuration,
+  and the sign-off reports it.
+  % pinned: tests/ops/test_conditional_field_calls.py::test_a_method_behind_a_select_is_refused,
+  %   tests/ops/test_conditional_field_calls.py::test_a_method_that_the_array_does_not_have_fails_at_the_sign_off
 \item \textbf{A value that decides what exists.} A generate loop can have a length
   that only one configuration sets. A text can name a block of that loop, as
   \code{gl[1].v} does. hdl-vet accepts it, and the other configuration has no such block.
