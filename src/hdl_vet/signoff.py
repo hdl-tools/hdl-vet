@@ -158,7 +158,8 @@ def diff_snapshots(before: Mapping[str, InstanceSnap], after: Mapping[str, Insta
         same = a.module == b.module
         if same:
             for n in set(a.decls) | set(b.decls):
-                if a.decls.get(n) != b.decls.get(n):
+                dx, dy = a.decls.get(n), b.decls.get(n)
+                if dx != dy and not (None in (dx, dy) and (dx or dy or "").startswith("implicit ")):
                     out.append(Change("declaration-changed", path, n, a.decls.get(n), b.decls.get(n)))
         for n in set(a.attrs) | set(b.attrs):
             if a.attrs.get(n) != b.attrs.get(n) and _attr_compared(n, a, b, same):

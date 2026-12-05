@@ -13,6 +13,37 @@ from hdl_vet.slang_adapter.records import InstanceSnap
 from hdl_vet.slang_adapter.text import _clean_text
 
 
+def _net_name(nt: Any) -> str:
+    """The name of a net type: `wire`, or for a user-defined one its scope too (`p::mynet`)."""
+    return str(nt.name if nt.isBuiltIn else nt.hierarchicalPath)
+
+
+def _nettype_text(m: Any) -> str:
+    """A `nettype` of a body as a declaration: `nettype logic`, `nettype logic with r`, `nettype alias T`.
+
+    An alias is a declaration whose type is the name of another net type; that name is looked up
+    in the scope of the declaration, and the target is named as `_net_name` names it.
+    """
+    decl = m.declaredType
+    syntax = None if decl is None else decl.typeSyntax
+    if syntax is not None and syntax.kind == pyslang.syntax.SyntaxKind.NamedType:
+        try:
+            target = m.parentScope.lookupName(str(syntax).strip())
+        except RuntimeError:  # a name that slang cannot look up
+            target = None
+        if target is not None and target.kind == pyslang.ast.SymbolKind.NetType:
+            return f"nettype alias {_net_name(target)}"
+    text = f"nettype {_resolved(decl.type)}" if decl is not None else "nettype"
+    return f"{text} with {m.resolutionFunction.name}" if m.resolutionFunction is not None else text
+
+
+def _kind_of(symbol: Any) -> str:
+    """The net kind of the net or variable behind a port: `wire`, `p::mynet`, `var`; "" for no symbol."""
+    if symbol is None:
+        return ""
+    return _net_name(symbol.netType) if symbol.kind == pyslang.ast.SymbolKind.Net else "var"
+
+
 def _joined_tokens(node: Any) -> str:
     """The tokens of `node` joined with no white space between them: `x[0]`, `x.src`."""
     words: list[str] = []
@@ -161,7 +192,10 @@ class _SnapshotOps(_DesignHost):
         for port in body.portList:
             if port.kind in (sk.Port, sk.MultiPort):
                 ports[port.name] = (_DIRECTIONS[port.direction.name], port.type.bitWidth)
-                port_types[port.name] = str(port.type)
+                # the net kind is part of the text: `wire logic`, `wand logic[3:0]`, `var logic`
+                kinds = [_kind_of(q.internalSymbol) for q in (port.ports if port.kind == sk.MultiPort else [port])]
+                lead = f"{{{', '.join(kinds)}}} " if port.kind == sk.MultiPort else f"{kinds[0]} " if kinds[0] else ""
+                port_types[port.name] = f"{lead}{port.type}"
                 port_resolved[port.name] = _resolved(port.type)
             else:
                 ports[port.name] = ("interface", 0)
@@ -263,17 +297,26 @@ class _SnapshotOps(_DesignHost):
         """Add the nets and variables of `scope` to `out`, those of built generate blocks under their names.
 
         A port has a net or variable member of its own name; it is compared as a port, so it is left out.
-        An implicit net (made by a connection) is not a declaration and is left out.
+        An implicit net (made by a connection or an assignment) is recorded as `implicit net T`: its type
+        follows `default_nettype`. The sign-off does not compare one that is on one side only.
         A declaration in a block of a statement is not a member here and is not compared.
         """
         sk = pyslang.ast.SymbolKind
         for m in scope:
             k = m.kind
             if k == sk.Variable or k == sk.Net:
-                if (prefix or m.name not in ports) and not (k == sk.Net and m.isImplicit):
-                    kind = "variable" if k == sk.Variable else f"net {m.netType.name}"
+                if prefix or m.name not in ports:
+                    implicit = k == sk.Net and m.isImplicit
+                    kind = (
+                        "variable"
+                        if k == sk.Variable
+                        else f"{'implicit ' if implicit else ''}net {_net_name(m.netType)}"
+                    )
                     out[prefix + m.name] = f"{kind} {_resolved(m.type)}"
-                    self._add_attrs(attrs, f"decl.{prefix}{m.name}:", m.syntax, m)
+                    if not implicit:
+                        self._add_attrs(attrs, f"decl.{prefix}{m.name}:", m.syntax, m)
+            elif k == sk.NetType:
+                out[prefix + m.name] = _nettype_text(m)
             elif k == sk.GenerateBlock:
                 if not m.isUninstantiated:
                     self._declarations(m, f"{prefix}{m.name}.", ports, out, attrs)
