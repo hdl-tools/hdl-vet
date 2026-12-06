@@ -11,6 +11,7 @@ import pyslang
 from hdl_vet.slang_adapter.facts import InstanceFacts, _generated, instance_facts
 from hdl_vet.slang_adapter.host import _DesignHost
 from hdl_vet.slang_adapter.model import _DIRECTIVES
+from hdl_vet.slang_adapter.pkgchain import package_gives
 from hdl_vet.slang_adapter.records import AdapterError, BindRef, Driver, DriverDetail, HierRef, InstanceSite
 from hdl_vet.slang_adapter.text import _first_token
 
@@ -539,9 +540,19 @@ class _HierRefOps(_DesignHost):
         out: dict[str, str] = {}
         for body in bodies:
             for parts, full, called in paths:
+                if len(parts) == 1 and not self._symbols_of(body, parts, full, called):
+                    # D70: a name no lookup finds may still come through a package that exports it only in a region
+                    for pkg in self._comp.getPackages():
+                        if _lookup(pkg, parts[0]) is not None:
+                            label = self._import_label(body, str(pkg.name), parts[0])
+                            if label is not None:
+                                out.setdefault(parts[0], label)
                 for sym in self._symbols_of(body, parts, full, called):
                     unresolved = isinstance(sym, str)
-                    label = _UNRESOLVED if unresolved else self._conditional(body, sym, "::" in parts)
+                    unit = parts[0] == "::"
+                    label = (
+                        _UNRESOLVED if unresolved else self._conditional(body, sym, "::" in parts and not unit, unit)
+                    )
                     if label is not None:
                         out.setdefault(sym if unresolved else str(sym.name), label)
         return out
@@ -565,6 +576,11 @@ class _HierRefOps(_DesignHost):
         So does a value that is written with a select before the method (`vifs[0].fy()`): the select reaches
         the element, not the array (rule D62).
         """
+        if parts[0] == "::":  # `$unit::name`: the syntax has no identifier for `$unit`; the name is in the unit
+            name = "".join(full[1:])
+            sym = _lookup(body.compilationUnit, name)
+            # fail safe: a name of the unit that is not found is answered as its text, which the caller refuses
+            return ([f"$unit::{name}"] if sym is None else [sym]), sym is not None
         if "::" in parts:
             sym = _lookup(body, "".join(full))
             return ([] if sym is None else [sym]), sym is not None
@@ -614,8 +630,12 @@ class _HierRefOps(_DesignHost):
             for body in bodies
         )
 
-    def _conditional(self, body: Any, sym: Any, scoped: bool) -> str | None:
-        """The directive that makes `sym` conditional for the module `body`, or None."""
+    def _conditional(self, body: Any, sym: Any, scoped: bool, unit: bool = False) -> str | None:
+        """The directive that makes `sym` conditional for the module `body`, or None.
+
+        `unit`: the name is written `$unit::name`, which looks in the compilation unit alone, so only
+        the imports of the unit count and not those of the module.
+        """
         if getattr(sym, "location", None) is None:
             return None
         label = self._label_at(sym.location, body.definition.syntax, True)
@@ -625,7 +645,7 @@ class _HierRefOps(_DesignHost):
         while top is not None and top.parent is not None:
             top = top.parent
         if top is not None and _kind(top) == "PackageDeclaration" and not scoped:
-            return self._import_label(body, str(top.header.name.valueText), str(sym.name))
+            return self._import_label(body, str(top.header.name.valueText), str(sym.name), unit)
         return None
 
     def _label_at(self, loc: Any, mod: Any, leave_out_module: bool) -> str | None:
@@ -699,13 +719,16 @@ class _HierRefOps(_DesignHost):
             if loc is None or loc.buffer.id == 0:
                 return None
 
-    def _import_label(self, body: Any, package: str, name: str) -> str | None:
-        """The directive of an import of `package` (wildcard, or of `name`) in a region, visible to `body`."""
+    def _import_label(self, body: Any, package: str, name: str, unit_only: bool = False) -> str | None:
+        """The directive of an import of `package` (wildcard, or of `name`) in a region, visible to `body`.
+
+        An import of another package counts when that package gives `name` as the one of `package` (an
+        `export`). With `unit_only` the imports inside the module do not count (`$unit::name`).
+        """
         syn = body.definition.syntax
         tree = self._tree_of(self._original(syn.getFirstToken().location))
         if tree is None:
             return None
-        regions = self._tree_facts(tree)[0]
         found: list[str] = []
         outside = False
 
@@ -721,14 +744,29 @@ class _HierRefOps(_DesignHost):
                     nested = True
                 up = up.parent
             mine = unit is not None and unit.getFirstToken().location == syn.getFirstToken().location
-            if nested or (unit is not None and not mine):
-                return  # the import does not reach the module
+            if nested or (unit is not None and not mine) or (unit_only and mine):
+                return  # the import does not reach the module, or `$unit::` does not look at it
             for item in n.items:
-                if str(item.package.valueText) == package and item.item.rawText in ("*", name):
-                    at = self._original(item.getFirstToken().location)
-                    hit = self._region_at(at, regions)
-                    found.extend([] if hit is None else [hit])
-                    outside = outside or hit is None
+                if item.item.rawText not in ("*", name):
+                    continue
+                # a macro whose text holds a directive counts, as for a declaration
+                hit = self._label_at(item.getFirstToken().location, syn, False)
+                imported = str(item.package.valueText)
+                via = (
+                    (True, None)
+                    if imported == package
+                    else package_gives(
+                        self._comp, lambda loc, sy: self._label_at(loc, sy, False), imported, package, name
+                    )
+                )
+                if via is None:  # the package gives nothing: it is no import of the name
+                    continue
+                label = hit or via[1]
+                if label is not None:
+                    found.append(label)
+                else:
+                    # D72: a chain only adds a refusal; the export of a name a package never uses proves nothing
+                    outside = outside or imported == package
 
         tree.root.visit(visit)
         return found[0] if found and not outside else None  # one import outside every region is enough

@@ -288,6 +288,13 @@ Items that say so were not checked by a test.
   %   tests/ops/test_conditional_names_review.py::test_a_port_of_a_header_that_a_directive_chooses_is_refused,
   %   tests/ops/test_conditional_names_review.py::test_the_value_of_set_param_is_looked_at,
   %   tests/ops/test_conditional_names_review.py::test_the_maps_of_replace_module_are_looked_at
+\item \textbf{A name of the compilation unit.} The same holds for a name outside every
+  module, in the compilation unit of the file. It holds when the name is written with
+  \code{\$unit::}, and when an import of the unit or an \code{export} of a package
+  brings it.
+  % pinned: tests/ops/test_conditional_unit_calls.py::test_a_function_of_one_configuration_in_the_compilation_unit_is_refused,
+  %   tests/ops/test_conditional_unit_calls_review.py::test_a_unit_name_that_a_conditional_import_brings_is_refused,
+  %   tests/ops/test_conditional_unit_calls_review.py::test_an_import_that_gives_the_name_through_an_export_is_refused
 \item \textbf{A port, a parameter or a module of one configuration.} An operation
   can take the name of a port, a parameter or a module of another module. It refuses a
   name that is declared inside a conditional directive, because another configuration
