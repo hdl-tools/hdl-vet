@@ -52,9 +52,17 @@ value. This is decided from the netlists that `prepared.json` holds (no Yosys, n
   first step runs as rule I1 had it: `-set-init-undef`, every flop undefined (also those of the gate, so `===` and
   a value that cancels have the old answers there), nothing shared. The limit: in a fallback pair a gate that adds
   a flop of its own to an output that the gold takes from a flop is a wrong "proved".
-- Two shapes of issue #164 come from the gold and stay stated limits, each a wrong "proved"
-  (test_equiv_first_shared_review.py, test_equiv_first_groups_review.py): a gold that cancels an undefined flop
-  with `a ^ a`, and a flop of the gold with no partner of its kind. They hold in both modes.
+- A gold that cancels an undefined flop (`a ^ a`, #164) is an "error", not "proved" (rules I35 to I38,
+  tests/equiv/test_equiv_first_cancel.py). `cancelling` walks the netlist of the gold when the first step finds
+  no difference: from each bit that starts undefined (a state bit with no partner)
+  through the cells to the output ports. The first step is one time step, so a flop ends the way.
+  The bit counts when two ways from it join in one cell, or when the way passes a cell that is no exact model
+  of an undefined value (anything but a buffer, not, and, or, xor, xnor, a multiplexer, a reduction, a logic
+  not, and, or). It is a walk over the cells with one bit mask per net, with no extra run of Yosys. A right
+  pair whose gold has such logic is an "error" too, for the netlist decides. The other shape of #164 stays a
+  stated limit, a wrong "proved" (test_equiv_first_groups_review.py): a flop of the gold with no partner of
+  its kind. It holds in both modes. A pair that falls back is not checked (owner decision, rule I37): there
+  the gold that cancels a flop stays a wrong "proved" (test_equiv_first_cancel.py).
 - Each state bit is told to `sat` once (a second constraint on the same bits replaces the first, silently,
   measured): a shared pair through one name and position, a bit with no partner through one net. Bits that are
   next to each other in a net are one constraint on a range, `NET[7:4]` (a bit select and a range were measured to
@@ -73,10 +81,10 @@ constraints on the same bits (the last one wins), which is why they are never ma
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
-__all__ = ["GUARD_OK", "constraints"]
+__all__ = ["GUARD_OK", "cancelling", "constraints"]
 
 GUARD_OK = "SAT solving finished - model found:"
 
@@ -178,8 +186,9 @@ def _group(places: list[tuple[str, int]]) -> list[tuple[str, int, int]]:
 
 def constraints(
     gold: Mapping[str, Any], gate: Mapping[str, Any], keeps_state: Callable[[str], bool]
-) -> tuple[list[str], list[str], str] | None:
-    """What the first step adds to the script: lines before the miter, lines after it, the `sat` options.
+) -> tuple[list[str], list[str], str, frozenset[int]] | None:
+    """What the first step adds to the script: lines before the miter, lines after it, the `sat` options, and
+    the bits of the gold that start undefined (rule I37).
 
     None is the fallback: nothing is constrained for the pair (rule I17).
     """
@@ -254,4 +263,154 @@ def constraints(
             # The gate: any defined value (rule I30). The gold: undefined, the gate may have any value (rule I34).
             options.append(f"{('-set-all-undef-at', '-set-def-at')[side]} 1 {part(side, name, low, high)}")
     first = [x for s in ("gold", "gate") if before[s] for x in (f"cd {s}", *before[s], "cd ..")]
-    return first, (["cd miter", *after, "cd .."] if after else []), " ".join(options)
+    return first, (["cd miter", *after, "cd .."] if after else []), " ".join(options), frozenset(alone[0])
+
+
+# --- rules I35 to I38: logic of the gold that could cancel an undefined start bit (#164) ---------------
+
+_FLOPS = _PLAIN | _RESET | _LOAD
+_UNARY = frozenset({"$not", "$pos", "$buf", "$_NOT_", "$_BUF_"})
+_BITWISE = frozenset({"$and", "$or", "$xor", "$xnor", "$_AND_", "$_OR_", "$_XOR_", "$_XNOR_"})
+_REDUCE = frozenset({"$reduce_and", "$reduce_or", "$reduce_xor", "$reduce_xnor", "$reduce_bool", "$logic_not"})
+_LOGIC = frozenset({"$logic_and", "$logic_or"})
+_MUX = frozenset({"$mux", "$_MUX_"})
+_ASYNC = frozenset({"ARST", "ALOAD", "AD"})
+_Fanin = list[tuple[Any, list[Any]]]
+
+
+def _fanin(cell: Mapping[str, Any]) -> _Fanin | None:
+    """For an exact cell: each output bit with the input bits it depends on. None: the model is not exact."""
+    kind, pins = str(cell["type"]), cell["connections"]
+    y = pins.get("Y", [])
+    params = cell.get("parameters", {})
+
+    def at(pin: str, k: int) -> list[Any]:
+        bits = pins.get(pin, [])
+        if k < len(bits):
+            return [bits[k]]
+        return [bits[-1]] if bits and str(params.get(f"{pin}_SIGNED", "0")).endswith("1") else []
+
+    if kind in _UNARY:
+        return [(b, at("A", k)) for k, b in enumerate(y)]
+    if kind in _BITWISE:
+        return [(b, at("A", k) + at("B", k)) for k, b in enumerate(y)]
+    if kind in _MUX:
+        return [(b, at("A", k) + at("B", k) + pins.get("S", [])[:1]) for k, b in enumerate(y)]
+    if kind == "$pmux":
+        width, sel = len(y), pins.get("S", [])
+        return [(b, at("A", k) + [pins["B"][i * width + k] for i in range(len(sel))] + sel) for k, b in enumerate(y)]
+    if kind in _REDUCE or kind in _LOGIC:
+        every = pins.get("A", []) + (pins.get("B", []) if kind in _LOGIC else [])
+        return [(b, every if k == 0 else []) for k, b in enumerate(y)]
+    return None
+
+
+def _named(side: Mapping[str, Any], bit: int) -> str:
+    for name, net in side.get("netnames", {}).items():
+        if not net.get("hide_name") and bit in net["bits"]:
+            return str(name) if len(net["bits"]) == 1 else f"{name}[{net['bits'].index(bit)}]"
+    return f"bit {bit}"
+
+
+def cancelling(side: Mapping[str, Any], starts: Collection[int]) -> str | None:
+    """The name of a bit that starts undefined and that logic could cancel on its way to an output, or None.
+
+    `starts`: the bits that start undefined (rule I37).
+    The first step is one time step, so a flop ends the way: its output is its start value and its
+    data pin leads nowhere; its async pins act as a multiplexer. A cell that is no exact model counts
+    too (rule I35). The check is a walk over the netlist, from the start bits in step with
+    the cells, one bit mask per net: two ways join in a cell when a start bit is on two inputs of one output.
+    """
+    cells = side["cells"]
+    driver: dict[Any, str] = {}
+    for name, cell in cells.items():
+        if "port_directions" not in cell:
+            return "a cell with no pin directions"  # fail safe
+        for pin, bits in cell["connections"].items():
+            if cell["port_directions"].get(pin) == "output":
+                driver.update({b: name for b in bits if isinstance(b, int)})
+    if not starts:
+        return None
+    index = {b: 1 << i for i, b in enumerate(sorted(starts))}
+
+    def inputs(name: str) -> list[Any]:
+        """The input bits that decide the outputs of a cell. A flop shows its start value in the first step, and
+        only its asynchronous pins (`ARST`, `ALOAD`, `AD`) can change it: its clock, data, enable and
+        synchronous reset do not."""
+        cell = cells[name]
+        only = _ASYNC if str(cell["type"]) in _FLOPS else None
+        return [
+            b
+            for pin, bits in cell["connections"].items()
+            if cell["port_directions"].get(pin) == "input" and (only is None or pin in only)
+            for b in bits
+            if isinstance(b, int)
+        ]
+
+    cone: set[Any] = set()  # the nets that an output of the gold depends on
+    todo = [b for port in side["ports"].values() if port["direction"] != "input" for b in port["bits"]]
+    while todo:
+        bit = todo.pop()
+        if isinstance(bit, int) and bit not in cone:
+            cone.add(bit)
+            if bit in driver:
+                todo.extend(inputs(driver[bit]))
+    mask: dict[Any, int] = {}
+    done: dict[str, int] = {}  # cell -> 1 while it is walked, 2 when done
+    bad = 0
+    for first in sorted(driver.values()):
+        stack = [first]
+        while stack:
+            name = stack[-1]
+            if done.get(name) == 2:
+                stack.pop()
+                continue
+            done[name] = 1
+            waits = [driver[b] for b in inputs(name) if b in driver and done.get(driver[b]) != 2]
+            if any(done.get(w) == 1 for w in waits if w != name) or name in waits:
+                return "a combinational loop"  # fail safe
+            if waits:
+                stack.extend(waits)
+                continue
+            cell, got = cells[name], [mask.get(b, 0) for b in inputs(name)]
+            outs = [
+                b
+                for pin, bits in cell["connections"].items()
+                if cell["port_directions"].get(pin) == "output"
+                for b in bits
+            ]
+            seen = {b for b in outs if isinstance(b, int) and b in cone}
+            if str(cell["type"]) in _FLOPS:
+                pins = cell["connections"]
+                for k, b in enumerate(pins["Q"]):
+                    once = twice = 0
+                    for m in (
+                        index.get(b, 0),
+                        *(mask.get(x[0], 0) for x in (pins.get("ARST", []), pins.get("ALOAD", [])) if x),
+                        *(mask.get(x[k], 0) for x in [pins.get("AD", [])] if k < len(x)),
+                    ):
+                        twice |= once & m
+                        once |= m
+                    mask[b] = once
+                    bad |= twice if b in cone else 0
+            elif (fanin := _fanin(cell)) is not None:
+                for b, deps in fanin:
+                    once = twice = 0
+                    for m in (mask.get(d, 0) if isinstance(d, int) else 0 for d in deps):
+                        twice |= once & m
+                        once |= m
+                    mask[b] = once | index.get(b, 0)
+                    bad |= twice if b in cone else 0
+            else:
+                total = 0
+                for m in got:
+                    total |= m
+                for b in outs:
+                    mask[b] = total | index.get(b, 0)
+                bad |= total if seen else 0
+            done[name] = 2
+            stack.pop()
+    if not bad:
+        return None
+    low = (bad & -bad).bit_length() - 1
+    return _named(side, sorted(starts)[low])
