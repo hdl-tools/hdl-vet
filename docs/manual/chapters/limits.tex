@@ -472,7 +472,10 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   gold is undefined where it shows. An edit that renames a flop and also adds a flop of its
   own to the same output is not seen by the first step. A flop with an asynchronous reset
   is shared only when both sides reset it to the same value.
-  % pinned: open
+  % pinned: tests/equiv/test_equiv_first_shared.py::test_a_renamed_flop_is_proved,
+  %   tests/equiv/test_equiv_first_groups.py::test_a_flop_of_the_gate_added_to_a_split_register_is_refuted,
+  %   tests/equiv/test_equiv_first_cancel.py::test_a_flop_of_the_gold_that_the_gate_splits_into_two_is_still_proved,
+  %   tests/equiv/test_equiv_first_shared.py::test_a_shared_flop_with_another_reset_is_never_proved
 \item \textbf{Names that disagree.} Two net names can give one bit of a flop two different
   partners. The first step then starts every flop with an undefined value, as in the next
   item.
