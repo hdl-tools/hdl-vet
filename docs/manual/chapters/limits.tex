@@ -30,7 +30,8 @@ Items that say so were not checked by a test.
   \item The check proves that the module is equal. It cannot prove that an intended change
     of function is right. Such a splice needs a waiver that names the check that covers it,
     for example a testbench.
-    % pinned: open
+    % pinned: tests/ops/test_raw_splice.py::test_a_waived_splice_is_still_compared,
+    %   tests/ops/test_raw_splice.py::test_the_silent_bug_fails_the_sign_off
   \item A splice outside the modules is never compared. Its waiver is a statement of
     yours. A change in a package, in a macro or in a header can change a module that no
     splice touched. Nothing compares such a module.
@@ -263,7 +264,7 @@ Items that say so were not checked by a test.
 \item \textbf{One configuration.} The sign-off sees the design with the defines of the
   file list. An operation refuses a list that holds a conditional compilation directive,
   because it cannot check another configuration.
-  % pinned: open
+  % pinned: tests/ops/test_ops_review.py::test_lists_with_conditional_compilation_are_refused
 \item \textbf{An expression that names something of one configuration.} An argument that
   an operation writes as an expression or a value can use a name that only one branch
   of a conditional directive declares. The edited design would then not compile in the
@@ -369,12 +370,15 @@ undefined values. A waiver is the way to go on when the check cannot judge.
 \item \textbf{One module.} The proof is of the edited module only. The check does not
   prove what a connection of the enable does. The sign-off follows the enable up to the top
   module and looks at the connections (section~\ref{sec:enable}). That is not a proof.
-  % pinned: open
+  % pinned: tests/ops/test_override.py::test_the_proof_is_of_the_edited_module_only,
+  %   tests/ops/test_override_levels.py::test_not_off_without_a_waiver_fails_the_sign_off
 \item \textbf{The way of an enable goes by the connection.} A pin is off only when it
   connects a constant 0 or a new input port of the parent. An enable that goes through a
   gate, a register or a wire is \emph{not off}, although it can be 0 in fact. Give the
   operation a waiver. The sign-off then passes, and it shows the waiver.
-  % pinned: open
+  % pinned: tests/ops/test_override_levels.py::test_another_connection_at_the_top_is_not_off,
+  %   tests/ops/test_override_levels.py::test_not_off_without_a_waiver_fails_the_sign_off,
+  %   tests/ops/test_override_levels_review.py::test_what_off_is
 \item \textbf{A module that only carries an enable.} Such a module has no comparison. The
   sign-off trusts its connections as section~\ref{sec:enable} reads them.
   % pinned: open
@@ -395,13 +399,16 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   port, with one edge, the same on both sides. A module with flops on more than one clock
   of its own is an \code{error}. This holds for a bridge between clock domains. When the
   check looks into the children of the module, their flops count too.
-  % pinned: open
+  % pinned: tests/equiv/test_equiv_review.py::test_a_module_the_engine_cannot_judge_costs_no_proof,
+  %   tests/equiv/test_equiv.py::test_a_changed_clock_is_never_proved,
+  %   tests/equiv/test_equiv_inert.py::test_without_inert_the_two_clocks_are_an_error
 \item \textbf{What the check cannot model.} These cases give \code{error}:
   % pinned: none (it leads into the list below)
   \begin{itemize}
   \item an initial value, such as \code{logic r = 1'b1;}, or an \code{initial} block, on
     either side, also when both sides are the same
-    % pinned: open
+    % pinned: tests/equiv/test_equiv_review.py::test_a_difference_in_an_initial_value_is_not_proved,
+    %   tests/equiv/test_equiv_review.py::test_an_initial_value_on_one_side_only_is_not_proved
   \item a latch
     % pinned: tests/equiv/test_equiv_limits.py::test_a_module_that_the_check_cannot_model_is_an_error
   \item a clock that reaches a flop through a multiplexer that is not tied, or through a
@@ -421,7 +428,9 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   set or load still acts. So a reset pulse between two clock edges is compared. An inverter
   on the clock is read as the other edge of the input. Flops with different asynchronous
   resets are compared too.
-  % pinned: open
+  % pinned: tests/equiv/test_equiv_reset.py::test_such_a_pair_is_refuted_and_not_refused,
+  %   tests/equiv/test_equiv_reset.py::test_an_inverted_clock_is_the_other_edge,
+  %   tests/equiv/test_equiv_reset.py::test_a_reset_is_compared_as_before
 \item \textbf{Time.} A time limit of 300 seconds holds for each check. A wide multiplier
   that is written in another way, and a memory of 1000 words of 32 bits, reach it. The
   answer is \code{error}.
@@ -437,7 +446,8 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   \code{error} when the clock input reaches a data, enable or synchronous reset pin of a
   flop, on either side. The detail asks for a waiver. Such a module gives \code{error} for
   every edit.
-  % pinned: open
+  % pinned: tests/equiv/test_equiv_reset.py::test_a_flop_that_reads_its_clock_as_data_is_an_error,
+  %   tests/equiv/test_equiv_reset.py::test_a_module_with_such_a_flop_is_an_error_for_every_edit
 \item \textbf{Memories with a reset.} A memory with an asynchronous reset makes the proof
   slower. A memory of 16 words of 8 bits takes about 10 seconds, and one of 64 words about
   two minutes. A larger one can reach the time limit, and the answer is then \code{error}.
@@ -447,7 +457,8 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   that only one side has starts with an undefined value. A gate that differs only before
   its first clock edge or its first reset is \code{refuted}. So is a gate that adds a flop
   of its own to an output.
-  % pinned: open
+  % pinned: tests/equiv/test_equiv_first.py::test_a_gate_that_differs_only_in_its_first_state_is_refuted,
+  %   tests/equiv/test_equiv_first_shared.py::test_a_flop_of_the_gate_added_to_an_output_is_refuted_at_every_depth
 \item \textbf{Flops are matched by name.} The match is bit by bit, through every net name
   that both sides have. A register that is an array or a struct is matched in this way too.
   A flop that is renamed between the two sides is not shared in the first step, and the
@@ -514,7 +525,7 @@ undefined values. A waiver is the way to go on when the check cannot judge.
 \item \textbf{A loop that is none.} Through an adder, a comparison or a shift the loop
   check takes every output bit as made from every input bit. A vector that feeds its own
   lower bits into such a cell gives \code{error} although it has no loop.
-  % pinned: open
+  % pinned: tests/equiv/test_equiv_loop.py::test_a_vector_through_an_adder_is_an_error_although_it_is_no_loop
 \item \textbf{A flop that loads its own output.} A flop with an asynchronous load passes
   its load value to its output while the load is active. If the load value depends on the
   output of the same flop, the loop check reports a loop. It does not ask whether the load
@@ -525,7 +536,8 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   in the comparison of the module. If the child is waived, refuted or not checked, hdl-vet
   compares the module with that child flattened. If the two then have flops on more than one
   clock, the answer is \code{error}, and the override of the upper module needs a waiver.
-  % pinned: open
+  % pinned: tests/ops/test_override_levels.py::test_a_waived_child_is_not_inert,
+  %   tests/ops/test_override_levels.py::test_a_child_that_is_not_proved_is_not_inert
 \item \textbf{A black box with other values.} The check gives \code{error} when an
   instance of a black box is on one side only. It gives \code{error} when the instance has
   other parameter values in the edited design than in the input design. It gives
@@ -557,11 +569,13 @@ undefined values. A waiver is the way to go on when the check cannot judge.
 \item \textbf{A net with two widths.} \apiname{Module.insert_cell_on_net} refuses a net
   whose width is not the same in every elaboration of the module.
   % pinned: tests/ops/test_stated_limits_stage5.py::test_a_net_with_two_widths_is_refused
-\item \textbf{A loop that a raw splice writes.} The engine says \code{proved} for a
-  combinational loop that can hold more than one value.
+\item \textbf{A loop that a raw splice writes.} The engine alone says \code{proved} for a
+  combinational loop that can hold more than one value. The loop check before the proof
+  catches such a loop, so a raw splice that writes one gives \code{error}.
   \apiname{Module.insert_cell_on_net} does not write one, because it refuses a connection
-  that reads the net. A raw splice that writes a loop is not caught.
-  % pinned: open
+  that reads the net.
+  % pinned: tests/equiv/test_equiv_loop.py::test_a_loop_in_the_gate_is_an_error,
+  %   tests/ops/test_insert_cell.py::test_a_connection_that_reads_the_net_is_refused
 \item \textbf{A type as a parameter value.} A value in \code{params} that is a type, for
   a type parameter, is refused, because only a value parameter can be set there.
   % pinned: tests/ops/test_stated_limits_stage5.py::test_a_type_as_a_parameter_value_is_refused
@@ -597,7 +611,13 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   always true. A value that reads a net which a child drives, and which does not in fact
   carry the loop, is refused as well. A package constant, such as \code{pk::W}, is refused
   although it can never be part of a loop. Its first name is not a member of the module.
-  % pinned: open
+  % pinned: tests/ops/test_override_loop_review.py::test_a_loop_the_review_found_is_refused,
+  %   tests/ops/test_override_loop.py::test_a_clocked_block_ends_the_path,
+  %   tests/ops/test_override_child_edge.py::test_an_output_that_does_not_depend_on_the_loop_is_refused_too,
+  %   tests/ops/test_override_value_scope.py::test_a_value_hdl_vet_cannot_follow_is_refused,
+  %   tests/ops/test_override_value_scope.py::test_a_struct_member_is_not_refused_for_its_dot,
+  %   tests/ops/test_override_value_scope.py::test_a_system_call_is_not_refused_for_its_parentheses,
+  %   tests/ops/test_override_value_scope.py::test_a_package_constant_is_refused_as_a_limit
 \item \textbf{A rare answer of not the same.} The check compares the children that it does
   not look into. Two identical children with symmetric logic that has no names can come in
   another order. The answer is then an \code{error}, never a wrong \code{proved}.
@@ -673,12 +693,14 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   keeps from zero, as in \code{(d != 0) ? n / d : 0}, still gives \code{error}.
   A constant zero divisor is a constant undefined value, and on an output port or a pin of
   a black box child it gives \code{error}.
-  % pinned: open
+  % pinned: tests/ops/test_logic_ops_review.py::test_a_divisor_that_only_the_logic_keeps_from_zero_is_not_proved,
+  %   tests/ops/test_logic_ops_review.py::test_a_division_that_cannot_show_an_undefined_value_is_proved,
+  %   tests/ops/test_logic_ops_review.py::test_a_constant_undefined_bit_on_a_port_is_never_proved
 \item \textbf{A port tied to an undefined constant.} A module can have an output that is the
   constant \code{'z} or \code{'x}, or an output that nothing drives. Every logic edit of such
   a module gives \code{error}, also an edit that does not touch that output. Such an edit
   needs a waiver.
-  % pinned: open
+  % pinned: tests/ops/test_logic_ops_review.py::test_an_edit_beside_an_output_tied_to_an_undefined_constant_is_not_proved
 \item \textbf{A waiver on wiring.} A call that needs no proof, such as wiring, can still
   carry \code{waiver=}. That waiver leaves no record, because the call leaves no mark.
   % pinned: tests/ops/test_logic_ops.py::test_a_waiver_on_wiring_leaves_no_record
@@ -689,7 +711,8 @@ undefined values. A waiver is the way to go on when the check cannot judge.
 \item \textbf{Struct members and enum indexes.} A struct member (\code{s.v}) is logic, as
   every name with a dot is. So is a select whose index is a package constant or an enum name.
   Such a call costs a proof or a waiver.
-  % pinned: open
+  % pinned: tests/ops/test_stated_limits_wiring.py::test_logic_costs_a_proof_or_a_waiver,
+  %   tests/ops/test_stated_limits_stage6.py::test_a_let_name_and_an_enum_index_cost_a_proof_or_a_waiver
 \item \textbf{What the sandbox is given.} The Yosys of the extra \code{equiv} runs as
   WebAssembly, and it sees only what the run gives it. The run gives it the \emph{first}
   part of each path it needs, because its runtime takes no deeper mountpoint. So a whole
