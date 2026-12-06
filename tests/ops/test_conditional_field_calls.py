@@ -35,7 +35,8 @@ STATED LIMITS
   and `sq.nosuch()` are taken by the operation; the text is wrong in every configuration, and the
   sign-off reports the new error. A test pins that.
 - Older, found by the review, not made by this change: a function of one configuration in the
-  compilation unit (`ufe()`, `$unit::ufe()`) is taken. A method with a `with` clause that reads
+  compilation unit (`ufe()`, `$unit::ufe()`) was taken; issue #195 refuses it
+  (test_conditional_unit_calls.py). A method with a `with` clause that reads
   `item.a` is refused. A `let` called by a path from above is refused.
 """
 
