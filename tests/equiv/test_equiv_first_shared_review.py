@@ -49,11 +49,10 @@ STATED LIMITS
 - In a pair that falls back to rule I1 (I17), a gate that adds a flop of its own to an output
   that the gold takes from a flop is a wrong "proved", as it was before rule I9. A module with a
   flop that loads a net asynchronously is such a pair for every edit. Pinned by a test.
-- Two holes of the undefined value itself, in both modes and older than this part (issue #164).
-  Where the gold cancels an undefined flop (`a ^ a`), its output counts as undefined, and the
-  gate may have any value there, although hardware gives 0. And `===` gives a defined answer for
-  an undefined flop, so a gate `(c === 1'b0)` with a flop `c` of its own is equal to 0 for the
-  solver, although `c` can start at 0. Both are a wrong "proved", pinned by a test.
+- Two holes of the undefined value itself, older than this part (issue #164), were pinned here as
+  a wrong "proved". Both are closed: a gate `(c === 1'b0)` with a flop `c` of its own by rule I30
+  (test_equiv_first_defined.py), and a gold that cancels an undefined flop (`a ^ a`) by rules I35
+  to I38 (test_equiv_first_cancel.py), which moved its test there.
 """
 
 from __future__ import annotations
@@ -243,14 +242,6 @@ def test_a_flop_with_a_reset_that_only_the_gate_has_is_still_looked_at(tmp_path)
 # --- the stated limits of the undefined value (issue #164) ------------------------------------------
 
 HOLDS = "  logic c;\n  always_ff @(posedge clk) c <= c;\n"
-
-
-@needs_yosys
-def test_a_gold_that_cancels_an_undefined_flop_lets_the_gate_free(tmp_path):
-    """Stated limit, a wrong "proved": the gold gives 0 in hardware, the gate gives the start value of `c`."""
-    gold = short("  logic a;\n  always_ff @(posedge clk) a <= d;\n  assign o = a ^ a;\n  assign q = 1'b0;\n")
-    gate = short(HOLDS + "  assign o = c;\n  assign q = 1'b0;\n")
-    assert answer_short(tmp_path, gold, gate).status == "proved"
 
 
 @needs_yosys

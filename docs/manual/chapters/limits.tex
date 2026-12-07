@@ -472,7 +472,10 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   gold is undefined where it shows. An edit that renames a flop and also adds a flop of its
   own to the same output is not seen by the first step. A flop with an asynchronous reset
   is shared only when both sides reset it to the same value.
-  % pinned: open
+  % pinned: tests/equiv/test_equiv_first_shared.py::test_a_renamed_flop_is_proved,
+  %   tests/equiv/test_equiv_first_groups.py::test_a_flop_of_the_gate_added_to_a_split_register_is_refuted,
+  %   tests/equiv/test_equiv_first_cancel.py::test_a_flop_of_the_gold_that_the_gate_splits_into_two_is_still_proved,
+  %   tests/equiv/test_equiv_first_shared.py::test_a_shared_flop_with_another_reset_is_never_proved
 \item \textbf{Names that disagree.} Two net names can give one bit of a flop two different
   partners. The first step then starts every flop with an undefined value, as in the next
   item.
@@ -494,11 +497,15 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   under that name. A flop has a name that is no plain word, such as an escaped identifier.
   A net of the design has a name that starts with \code{hv\_first\_}.
   % pinned: open
-\item \textbf{An undefined value of the gold.} One more shape is \code{proved} although it
-  differs. The gold cancels an undefined flop by an exclusive or with itself, and the gate
-  puts a flop of its own there. A flop that only the gate has starts with every defined
-  value, but a flop that only the gold has starts undefined.
-  % pinned: tests/equiv/test_equiv_first_shared_review.py::test_a_gold_that_cancels_an_undefined_flop_lets_the_gate_free
+\item \textbf{An undefined value of the gold.} A flop that only the gate has starts with every
+  defined value, but a flop that only the gold has starts undefined. Logic of the gold can
+  cancel such a flop, as \code{a ^ a} does, and the gate would then be free there. So the
+  first step gives \code{error} when that start reaches an output through logic that could
+  cancel it. Such logic is two ways from the flop that join again, or an arithmetic cell or
+  a comparison. The check follows the netlist, so a right pair can give \code{error} too,
+  and it skips a pair that falls back.
+  % pinned: tests/equiv/test_equiv_first_cancel.py::test_a_gold_that_cancels_a_flop_of_its_own_is_an_error,
+  %   tests/equiv/test_equiv_first_cancel.py::test_a_right_pair_with_such_logic_is_an_error_too
 \item \textbf{A renamed flop that is compared with an undefined value.} Take a flop that is
   renamed between the two sides and that both sides read with the operator \code{===}. The
   flop of the gold starts undefined, and the operator has a defined answer for that. The
@@ -509,9 +516,11 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   every flop undefined, the flops of the gate are undefined too. The exclusive or of
   such a flop with itself stays undefined there. A gate with such a term is \code{refuted}
   although it computes the same. A gate that compares such a flop with
-  \code{===} is \code{proved} although it differs.
+  \code{===} is \code{proved} although it differs. So is a gate where the gold cancels a
+  flop, for the check of the item above does not look at such a pair.
   % pinned: tests/equiv/test_equiv_first_defined.py::test_in_a_fallback_pair_the_old_answers_hold,
-  %   tests/equiv/test_equiv_first_defined.py::test_in_a_fallback_pair_a_case_equality_hides_the_flop
+  %   tests/equiv/test_equiv_first_defined.py::test_in_a_fallback_pair_a_case_equality_hides_the_flop,
+  %   tests/equiv/test_equiv_first_cancel.py::test_in_a_fallback_pair_a_gold_that_cancels_a_flop_is_still_proved
 \item \textbf{The cost of the first step.} The first step leaves out a specify block and a
   \code{\$display}, because they are no logic. If it meets another cell that it cannot
   model, the answer is \code{error}. The step takes about 4 seconds on a large design. It

@@ -75,10 +75,12 @@ Stated limits (each gives "error" or "refuted", except those that say "proved" o
   `]`). Fallback: when either side has any other state (a load of a net, a state cell of another kind, a
   plain bit that no usable net holds, a bit of the gold with a reset and no partner, a shared reset that
   comes from a flop, a bit with two partners), or a net of the design is named `hv_first_...`, the pair
-  runs as before the shared value: every flop undefined, also those of the gate, nothing shared. Two
-  shapes of issue #164 come from the gold and are stated limits, each a wrong "proved" (a gold that
-  cancels an undefined flop with `a ^ a`; a flop of the gold with no partner of its kind): see
-  tests/equiv/test_equiv_first_shared_review.py and test_equiv_first_groups_review.py. In a fallback pair
+  runs as before the shared value: every flop undefined, also those of the gate, nothing shared. A gold
+  that cancels an undefined flop (`a ^ a`, or an arithmetic cell or a comparison on it) is "error", not
+  "proved", also for a right pair, and asks for a waiver (#164, `equiv_first.cancelling`); a pair that falls
+  back is not checked, so there it stays a wrong "proved". A flop of the
+  gold with no partner of its kind is a stated limit, a wrong "proved"
+  (tests/equiv/test_equiv_first_groups_review.py). In a fallback pair
   a gate that adds a flop of its own to an output that the gold takes from a flop is a wrong "proved", and
   a module with a flop that loads a net asynchronously is such a pair for every edit. A flop that is
   renamed between the two sides and read with `===` on both is a right pair that is "refuted" (it was
@@ -688,7 +690,7 @@ def proof_script() -> str:
     return "\n".join(lines) + "\n"
 
 
-def first_script(plan: tuple[Sequence[str], Sequence[str], str] | None) -> str:
+def first_script(plan: tuple[Sequence[str], Sequence[str], str, frozenset[int]] | None) -> str:
     """The first step (#139): first values from `equiv_first`, every input defined, one step, outputs compared.
 
     The specify cells and `$print` are already out (`_NO_LOGIC`, in the prepare step). Any other cell that
@@ -701,7 +703,7 @@ def first_script(plan: tuple[Sequence[str], Sequence[str], str] | None) -> str:
         before: Sequence[str] = []
         after: Sequence[str] = []
     else:
-        before, after, options = plan
+        before, after, options, _ = plan
         base = "-seq 1 -set-def-inputs -enable_undef " + options
         sats = [f"sat {base} miter", f"sat -verify -prove trigger 0 {base} miter"]
     lines = [
@@ -732,8 +734,16 @@ def _first_state(gold: Mapping[str, Any] | None, gate: Mapping[str, Any] | None)
     if _FIRST_FAIL in log and _FIRST_OK not in log:
         return "refuted", "differs in the first state of a flop"
     if code == 0 and _FIRST_OK in log and _FIRST_FAIL not in log:
-        if plan is None or (equiv_first.GUARD_OK in log and "SAT solving finished - no model found" not in log):
-            return None
+        if plan is None:
+            return None  # a pair that falls back is not checked for a gold that cancels a flop (#164, rule I37)
+        if equiv_first.GUARD_OK in log and "SAT solving finished - no model found" not in log:
+            cancel = equiv_first.cancelling(gold, plan[3])
+            if cancel is None:
+                return None
+            return "error", _FIRST_NOT + (
+                f"logic of the gold could cancel an undefined flop of the gold ({cancel}), so the first "
+                "state cannot be judged: give a waiver"
+            )
         return "error", _FIRST_NOT + "no first state meets the shared values"
     return "error", _FIRST_NOT + _problem(log)
 
