@@ -498,7 +498,8 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   more cases. The gold has a flop with an asynchronous reset that the gate does not have
   under that name. A flop has a name that is no plain word, such as an escaped identifier.
   A net of the design has a name that starts with \code{hv\_first\_}.
-  % pinned: open
+  % pinned: tests/equiv/test_stated_limits_stage9.py::test_a_reset_flop_of_the_gold_with_no_partner_makes_the_first_step_start_undefined,
+  %   tests/equiv/test_stated_limits_stage9.py::test_a_net_named_hv_first_makes_the_first_step_start_undefined
 \item \textbf{An undefined value of the gold.} A flop that only the gate has starts with every
   defined value, but a flop that only the gold has starts undefined. Logic of the gold can
   cancel such a flop, as \code{a ^ a} does, and the gate would then be free there. So the

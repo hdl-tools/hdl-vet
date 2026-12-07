@@ -5,16 +5,10 @@ limit is gone or is stated wrongly, and the chapter has to change with it.
 
 S1  An interface port gives "error" (item "What the check cannot model").
 S2  The first step starts every flop undefined when a net of the design has a name that starts with
-    `hv_first_` (item "More that makes the first step start undefined"). It shows as the limit of
-    that mode: a gate that adds a flop of its own to an output that the gold takes from a flop is
-    "proved".
-
-NOT PINNED
-
-- The same item says that a flop of the gold with an asynchronous reset that the gate does not have
-  under that name makes the first step start undefined. Measured on 2026-12-07 with a gold flop `r`
-  and a gate flop `s`, both reset by `rst_n`: the pair with a flop of the gate's own on `o` is
-  refuted in the first state, so the limit did not show. The item stays `open` for that claim.
+    `hv_first_`, or when the gold has a flop with an asynchronous reset that the gate does not have
+    under that name (item "More that makes the first step start undefined"). It shows as the limit
+    of that mode: a gate that adds a flop of its own to an output that the gold takes from a flop is
+    "proved". The flop must be on no output: a net of the same name on both sides makes a partner.
 S3  The check of undefined values follows the netlist (item "Limits of that check"): an undefined
     value that cancels (`u ^ u`) still gives "error".
 S4  A select whose index stays in range by its logic still gives "error" when the width allows more
@@ -84,6 +78,13 @@ def test_the_hole_is_refuted_in_a_pair_with_constraints(tmp_path):
 def test_a_net_named_hv_first_makes_the_first_step_start_undefined(tmp_path):
     named = "  logic hv_first_x;\n  assign hv_first_x = d;\n  assign q = hv_first_x;\n"
     assert first_step_falls_back(tmp_path, named, named).status == "proved"
+
+
+@needs_yosys
+def test_a_reset_flop_of_the_gold_with_no_partner_makes_the_first_step_start_undefined(tmp_path):
+    """The flop `r` is on no output: a net of the same name on both sides (such as `q`) would make a partner."""
+    reset = "  (* keep *) logic r;\n  always_ff @(posedge clk or negedge rst_n) if (!rst_n) r <= 1'b0; else r <= d;\n"
+    assert first_step_falls_back(tmp_path, reset + "  assign q = d;\n", "  assign q = d;\n").status == "proved"
 
 
 # --- S3, S4: the check of undefined values ---------------------------------------------------------
