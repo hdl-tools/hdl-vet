@@ -426,7 +426,7 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   \item an asynchronous set together with an asynchronous reset on one flop
     % pinned: tests/equiv/test_equiv_limits.py::test_a_module_that_the_check_cannot_model_is_an_error
   \item an interface port
-    % pinned: open
+    % pinned: tests/equiv/test_stated_limits_stage9.py::test_an_interface_port_is_an_error
   \item a memory that the tool cannot map to flops
     % pinned: open
   \end{itemize}
@@ -447,7 +447,9 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   free in the proof, so it cannot take the registers as unchanged. A single renamed register
   is compared. A rewrite that keeps the name of an internal signal but changes what it
   carries is \code{refuted} too.
-  % pinned: open
+  % pinned: tests/equiv/test_equiv.py::test_a_renamed_chain_of_registers_is_refuted,
+  %   tests/equiv/test_equiv.py::test_one_renamed_register_is_proved,
+  %   tests/equiv/test_stated_limits_stage9.py::test_a_rewrite_that_keeps_a_name_but_changes_what_it_carries_is_refuted
 \item \textbf{A clock that is read as data.} The proof takes the data of a flop from the
   step before the clock edge, where the clock still has its old value. So the check gives
   \code{error} when the clock input reaches a data, enable or synchronous reset pin of a
@@ -537,7 +539,9 @@ undefined values. A waiver is the way to go on when the check cannot judge.
 \item \textbf{What the loop check does not see.} A loop through a child that is a black box
   is not seen. It shows when the parent is compared with the child flattened. A loop that
   nothing reads is not reported.
-  % pinned: open
+  % pinned: tests/equiv/test_equiv_loop.py::test_a_loop_through_a_black_box_is_not_seen,
+  %   tests/equiv/test_equiv_loop.py::test_a_loop_through_a_flattened_child_is_an_error,
+  %   tests/equiv/test_stated_limits_stage9.py::test_a_loop_that_nothing_reads_is_not_reported
 \item \textbf{A loop that is none.} Through an adder, a comparison or a shift the loop
   check takes every output bit as made from every input bit. A vector that feeds its own
   lower bits into such a cell gives \code{error} although it has no loop.
@@ -684,10 +688,12 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   or a line break gives \code{error}.
   % pinned: open
 \item \textbf{Changes that the proof does not see.} Some changes of a port are
-  \code{proved}: its signedness, the order of the fields of a struct port, and the order of
-  the ports. The module computes the same. A parent that connects by position or by field
-  sees the change. The comparison of the structure reports it.
-  % pinned: open
+  \code{proved}: its signedness and the order of the ports. The module computes the same.
+  A parent that connects by position sees the change. The comparison of the structure
+  reports it. A change of the order of the fields of a struct port is \code{refuted},
+  because the bits of the port move.
+  % pinned: tests/equiv/test_equiv_limits.py::test_a_change_of_a_port_that_the_proof_does_not_see_is_proved,
+  %   tests/equiv/test_stated_limits_stage9.py::test_a_change_of_the_order_of_the_fields_of_a_struct_port_is_refuted
 \item \textbf{Undefined values.} The engine can say \code{proved} when the input module has an
   undefined value, because the edited module can choose a value. The answer is \code{error}
   when that value can reach an output port or an input pin of a black box child.
@@ -697,12 +703,12 @@ undefined values. A waiver is the way to go on when the check cannot judge.
 \item \textbf{Limits of that check.} It does not see a value that cancels, such as
   \code{u ^ u}. It follows the netlist and not the logic. A value that other logic masks
   still gives \code{error}.
-  % pinned: open
+  % pinned: tests/equiv/test_stated_limits_stage9.py::test_the_check_of_undefined_values_follows_the_netlist
 \item \textbf{A select that leaves its range.} Take \code{v[i +: 1]} with a \code{v} of
   3 bits and an \code{i} of 2 bits. The index can pass the end of \code{v}, which gives an
   undefined value. The check looks at the widths only. A select whose index stays in range
   by its logic still gives \code{error} when the width allows more.
-  % pinned: open
+  % pinned: tests/equiv/test_stated_limits_stage9.py::test_the_check_of_undefined_values_follows_the_netlist
 \item \textbf{A division by zero.} A division or a modulo whose divisor can be zero makes
   an undefined value. The check counts it as it counts the select, from the netlist
   only. The divisor counts unless one of its bits is the constant 1. A divisor that the logic

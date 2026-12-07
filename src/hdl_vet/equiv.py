@@ -100,9 +100,10 @@ Stated limits (each gives "error" or "refuted", except those that say "proved" o
   checked: " prefix). The memory passes of the read step run without `opt_mem`, because it makes a bit
   that is only written with a constant that constant (#159).
 - A wide multiplier written another way can reach the timeout.
-- A change of the signedness of a port, of the order of the fields of a struct port or of the
-  order of the ports is "proved": the module computes the same, but a parent that connects by
-  position or by field sees a change. The structure comparison of the sign-off reports it.
+- A change of the signedness of a port or of the order of the ports is "proved": the module
+  computes the same, but a parent that connects by position sees a change. The structure
+  comparison of the sign-off reports it. A change of the order of the fields of a struct port is
+  "refuted": the bits of the port move (measured 2026-12-07, test_stated_limits_stage9.py).
 - A module with flops on two clocks of its own (a clock-domain bridge) is always an "error", and
   it is answered before any proof is run.
 - A memory of 1000 words of 32 bits reaches the timeout. A parameter value cannot be a string.
