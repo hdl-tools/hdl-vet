@@ -18,6 +18,10 @@ S6  A rewrite that keeps the name of an internal signal but changes what it carr
     although the module computes the same (item "Renamed registers").
 S7  A change of the order of the fields of a struct port is "refuted": the bits of the port move.
     The chapter said "proved" until this stage (item "Changes that the proof does not see").
+S8  A module with a raw splice is judged as a whole: a harmless splice beside a connection that
+    changes the behaviour makes the module "refuted" (item "Logic of a raw edit").
+S9  The limits of the engine hold for a splice: a splice that adds a flop on a second clock gives
+    "error" (same item).
 """
 
 from __future__ import annotations
@@ -28,7 +32,7 @@ import pytest
 
 from equiv_designs import run
 from hdl_vet import equiv
-from override_design import Design
+from override_design import Design, records
 
 pytestmark = [pytest.mark.equiv]
 
@@ -175,3 +179,31 @@ def test_a_change_of_the_order_of_the_fields_of_a_struct_port_is_refuted(tmp_pat
     """The manual said "proved" until stage 9: the bits of the port move, and the proof sees that."""
     result = run(tmp_path, with_struct("x", "y"), with_struct("y", "x"), "m")
     assert result.status == "refuted", result
+
+
+# --- S8, S9: a raw splice -------------------------------------------------------------------------------
+
+SAME = (b"assign rst_o    = rst_sync_n;", b"assign rst_o    = rst_sync_n & 1'b1;")
+
+
+@needs_yosys
+def test_a_module_with_a_raw_splice_is_judged_as_a_whole(tmp_path):
+    design = Design(tmp_path / "design")
+    vet = design.vet()
+    design.replace(vet, "core", *SAME)
+    vet.module("core").instance("u_timer").connect("en_i", "en_i[1]", was="en_i[0]")
+    assert records(vet.finish()) == [("core", "refuted")]
+
+
+@needs_yosys
+def test_a_splice_that_adds_a_second_clock_is_an_error(tmp_path):
+    design = Design(tmp_path / "design")
+    vet = design.vet()
+    second = (
+        b"(* keep *) logic z;\n  always_ff @(posedge rst_ni) z <= rst_sync_n;\n"
+        b"  assign rst_o    = rst_sync_n | (z & 1'b0);"
+    )
+    design.replace(vet, "core", SAME[0], second)
+    result = vet.finish()
+    assert records(result) == [("core", "error")]
+    assert "clock" in result.equivalence[0].detail, result.report()

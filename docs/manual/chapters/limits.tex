@@ -26,7 +26,7 @@ Items that say so were not checked by a test.
   \item A module with a raw splice is judged as a whole. A structural operation in the same
     module that changes the behaviour, such as another connection of a pin, makes the
     module \emph{not equivalent} too.
-    % pinned: open
+    % pinned: tests/equiv/test_stated_limits_stage9.py::test_a_module_with_a_raw_splice_is_judged_as_a_whole
   \item The check proves that the module is equal. It cannot prove that an intended change
     of function is right. Such a splice needs a waiver that names the check that covers it,
     for example a testbench.
@@ -43,7 +43,7 @@ Items that say so were not checked by a test.
     %   tests/ops/test_stated_limits_stage6.py::test_a_comment_in_a_file_with_a_macro_of_a_header_marks_the_module
   \item The limits of the engine hold (section~\ref{sec:equiv}). For example, a module
     with registers on more than one clock gives \code{error}.
-    % pinned: open
+    % pinned: tests/equiv/test_stated_limits_stage9.py::test_a_splice_that_adds_a_second_clock_is_an_error
   \item A module that is read from outside, by a hierarchical name, is \code{error}
     (section~\ref{sec:equiv}). A waiver is the way on. Finding the names costs one walk
     over the design for the check, on each side.
