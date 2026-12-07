@@ -565,7 +565,7 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   \code{error} when a pin of an enable is not the constant 0 after the ties. It gives
   \code{error} when the pin is on a net with more than one driver. It does not follow a pin
   through a gate, so a pin that is 0 only by logic gives \code{error}.
-  % pinned: open
+  % pinned: tests/equiv/test_equiv_inert.py::test_a_black_box_with_other_values_is_an_error
 \item \textbf{A black box that the check cannot take.} The check cannot take the interface
   of a black box in two cases. A pin has a name that it cannot handle, as in an instance
   array or a generate loop. Or the child has a new port other than the enable pins. hdl-vet then
