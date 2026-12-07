@@ -64,10 +64,11 @@ the last one, which the caller must know)
   an internal signal but changes what it carries: "refuted". Before #137 the
   chain could have five registers; one renamed register is still "proved".
 - A wide multiplier written another way can reach the timeout.
-- A change of the signedness of a port, of the order of the fields of a struct
-  port or of the order of the ports is "proved": the module computes the same,
-  but a parent that connects by position or by field sees a change. The
-  structure comparison of the sign-off reports a changed port.
+- A change of the signedness of a port or of the order of the ports is
+  "proved": the module computes the same, but a parent that connects by
+  position sees a change. The structure comparison of the sign-off reports a
+  changed port. A change of the order of the fields of a struct port is
+  "refuted" (test_stated_limits_stage9.py).
 """
 
 from __future__ import annotations
