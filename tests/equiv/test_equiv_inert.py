@@ -40,6 +40,10 @@ I6  An inert child inside a child that is flattened is found and checked in the
     same way.
 I7  What is in the inert child does not matter to the comparison of the parent:
     a child with flops on another clock than the parent's is accepted.
+I8  Stated limit (item "A black box with other values" of the chapter on limits):
+    an instance on one side only, other parameter values, a pin on a net with
+    more than one driver and a pin that is 0 only by logic are each "error".
+    The check does not follow a pin through a gate.
 """
 
 from __future__ import annotations
@@ -277,3 +281,47 @@ def test_two_levels_of_inert_children(tmp_path):
     result = run(tmp_path / "b", gold, (LEAF_EN, MID_EN, wrong), "outer", tie=TIE, inert={"mid": ["en_i"]})
     assert result.status == "error", result.detail
     assert "u_mid" in result.detail
+
+
+# --- I8: stated limit ---------------------------------------------------------
+
+PIN = ".en_i(en_i), .d(d)"
+INST = "leaf u_leaf (.clk_b(clk_b), .rst_ni(rst_ni), .en_i(en_i), .d(d), .q(lq));"
+TWO = "  logic lq, r, y_pre;\n"
+CASES = {
+    "one-side": (
+        MID_EN.replace(
+            "  assign y_pre = r;",
+            "  logic lq2;\n"
+            "  leaf u_two (.clk_b(clk_b), .rst_ni(rst_ni), .en_i(en_i), .d(d), .q(lq2));\n"
+            "  assign y_pre = r | (lq2 & 1'b0);",
+        ),
+        "the instance u_two is only in the gate",
+    ),
+    "other-parameter": (
+        MID_EN.replace(
+            INST,
+            "logic [1:0] lq2;\n"
+            "  leaf #(.W(2)) u_leaf (.clk_b(clk_b), .rst_ni(rst_ni), .en_i(en_i), .d({d, d}), .q(lq2));\n"
+            "  assign lq = lq2[0];",
+        ),
+        "u_leaf of leaf has another interface",
+    ),
+    "two-drivers": (
+        MID_EN.replace(TWO, TWO + "  logic e;\n  assign e = en_i;\n  assign e = 1'b0;\n").replace(
+            PIN, ".en_i(e), .d(d)"
+        ),
+        "more than one driver",
+    ),
+    "zero-by-logic": (MID_EN.replace(PIN, ".en_i(en_i & d), .d(d)"), "is not the constant 0"),
+}
+
+
+@needs_yosys
+@pytest.mark.parametrize("case", list(CASES))
+def test_a_black_box_with_other_values_is_an_error(tmp_path, case):
+    gate, reason = CASES[case]
+    assert gate != MID_EN
+    result = mid(tmp_path, gate_mid=gate)
+    assert result.status == "error", result.detail
+    assert reason in result.detail, result.detail

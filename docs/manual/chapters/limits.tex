@@ -565,7 +565,7 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   \code{error} when a pin of an enable is not the constant 0 after the ties. It gives
   \code{error} when the pin is on a net with more than one driver. It does not follow a pin
   through a gate, so a pin that is 0 only by logic gives \code{error}.
-  % pinned: open
+  % pinned: tests/equiv/test_equiv_inert.py::test_a_black_box_with_other_values_is_an_error
 \item \textbf{A black box that the check cannot take.} The check cannot take the interface
   of a black box in two cases. A pin has a name that it cannot handle, as in an instance
   array or a generate loop. Or the child has a new port other than the enable pins. hdl-vet then
@@ -579,7 +579,8 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   % pinned: tests/ops/test_insert_cell.py::test_a_cell_that_is_not_off_at_0_is_never_proved
 \item \textbf{A cell that the check cannot judge.} A clock gate with a latch is an
   \code{error}, and the call needs a waiver.
-  % pinned: open
+  % pinned: tests/ops/test_stated_limits_stage10.py::test_a_clock_gate_with_a_latch_is_an_error,
+  %   tests/ops/test_stated_limits_stage10.py::test_a_clock_gate_with_a_latch_passes_with_a_waiver
 \item \textbf{A cell at the driver.} \apiname{Module.insert_cell_on_net} puts the cell at
   the driver, so every reader of the net is behind it. A cell in front of one reader only
   is not this operation.
@@ -687,7 +688,9 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   A define with a value that has a dollar sign, a backslash or a line break gives
   \code{error}. A file name or an include folder with a quote, a backslash, a dollar sign
   or a line break gives \code{error}.
-  % pinned: open
+  % pinned: tests/equiv/test_equiv_review.py::test_a_define_value_that_cannot_be_passed_on_is_an_error_answer,
+  %   tests/ops/test_stated_limits_stage10.py::test_a_file_name_with_a_dollar_sign_is_an_error,
+  %   tests/ops/test_stated_limits_stage10.py::test_an_include_folder_with_a_dollar_sign_is_an_error
 \item \textbf{Changes that the proof does not see.} Some changes of a port are
   \code{proved}: its signedness and the order of the ports. The module computes the same.
   A parent that connects by position sees the change. The comparison of the structure
