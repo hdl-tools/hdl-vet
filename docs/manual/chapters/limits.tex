@@ -224,7 +224,11 @@ Items that say so were not checked by a test.
   elaborated design cannot give them. Reading the drive strength of a primitive raises in
   pyslang 12.1.0 and in 12.2.0, which is reported upstream, and the elaborated delay
   carries no value.
-  % pinned: open
+  % pinned: tests/core/test_gate_timing.py::test_changing_only_the_delay_is_reported,
+  %   tests/core/test_gate_timing.py::test_changing_only_the_strength_is_reported,
+  %   tests/ops/test_manual_findings.py::test_a_user_defined_primitive_is_compared,
+  %   tests/ops/test_stated_limits_splice.py::test_a_change_of_an_attribute_of_a_primitive_is_a_change_of_the_structure,
+  %   tests/ops/test_stated_limits_splice.py::test_a_change_of_the_delay_or_the_strength_of_a_primitive_is_a_change_of_the_structure
 \item \textbf{A driver in a generate branch that is not taken.} The compiler counts an
   assignment inside a generate branch as a driver, also when the elaboration does not take
   that branch. The signal then has no driver in the design that is built, and the compiler
