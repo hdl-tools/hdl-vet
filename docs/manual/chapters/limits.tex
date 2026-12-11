@@ -65,7 +65,8 @@ Items that say so were not checked by a test.
   \item A child with a waived raw splice under a parent that is marked itself: hdl-vet compares
     the parent with the child inside. The waived change of the child shows in the record of
     the parent. Give the splice of the parent a waiver too.
-    % pinned: open
+    % pinned: tests/ops/test_stated_limits_stage11_ops.py::test_a_waived_change_of_a_child_shows_in_the_record_of_its_parent,
+    %   tests/ops/test_stated_limits_stage11_ops.py::test_the_splice_of_the_parent_alone_is_proved
   \item A module that holds an \code{interface class} makes every raw splice in it outside the
     modules, unless the splice changes only blanks and comments. So does another construct whose opening keyword pairs with the closing keyword
     of a declaration at file level.
