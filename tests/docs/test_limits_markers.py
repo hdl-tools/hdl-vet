@@ -56,7 +56,7 @@ import re
 from repo import REPO
 
 CHAPTER = REPO / "docs" / "manual" / "chapters" / "limits.tex"
-OPEN = 14  # stage 1 found 77 of 127 items; goes down, or up by a new item that a review found (#178)
+OPEN = 2  # stage 1 found 77 of 127 items; goes down, or up by a new item that a review found (#178)
 NONE = 10
 TEST = re.compile(r"tests/[a-z]+/test_[a-z0-9_]+\.py::test_[A-Za-z0-9_]+\Z")
 

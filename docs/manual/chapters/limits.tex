@@ -21,7 +21,14 @@ Items that say so were not checked by a test.
   \apiname{Instance.connect}. Three always do: \apiname{Module.replace_expr},
   \apiname{Instance.set_param} and \apiname{Instance.replace_module}. These limits hold for
   them and for a raw splice:
-  % pinned: open
+  % pinned: tests/ops/test_raw_splice.py::test_the_silent_bug_fails_the_sign_off,
+  %   tests/ops/test_logic_ops.py::test_connect_with_logic_is_refused_without_yosys,
+  %   tests/ops/test_logic_ops.py::test_connect_with_wiring_needs_nothing,
+  %   tests/ops/test_logic_ops.py::test_add_assign_with_logic_is_refused_without_yosys,
+  %   tests/ops/test_logic_ops.py::test_add_assign_with_wiring_needs_nothing,
+  %   tests/ops/test_logic_ops.py::test_set_param_is_refused_without_yosys,
+  %   tests/ops/test_logic_ops.py::test_replace_module_is_refused_without_yosys,
+  %   tests/ops/test_replace_expr.py::test_a_name_in_the_place_of_a_name_is_compared_too
   \begin{itemize}
   \item A module with a raw splice is judged as a whole. A structural operation in the same
     module that changes the behaviour, such as another connection of a pin, makes the
@@ -65,7 +72,8 @@ Items that say so were not checked by a test.
   \item A child with a waived raw splice under a parent that is marked itself: hdl-vet compares
     the parent with the child inside. The waived change of the child shows in the record of
     the parent. Give the splice of the parent a waiver too.
-    % pinned: open
+    % pinned: tests/ops/test_stated_limits_stage11_ops.py::test_a_waived_change_of_a_child_shows_in_the_record_of_its_parent,
+    %   tests/ops/test_stated_limits_stage11_ops.py::test_the_splice_of_the_parent_alone_is_proved
   \item A module that holds an \code{interface class} makes every raw splice in it outside the
     modules, unless the splice changes only blanks and comments. So does another construct whose opening keyword pairs with the closing keyword
     of a declaration at file level.
@@ -216,7 +224,11 @@ Items that say so were not checked by a test.
   elaborated design cannot give them. Reading the drive strength of a primitive raises in
   pyslang 12.1.0 and in 12.2.0, which is reported upstream, and the elaborated delay
   carries no value.
-  % pinned: open
+  % pinned: tests/core/test_gate_timing.py::test_changing_only_the_delay_is_reported,
+  %   tests/core/test_gate_timing.py::test_changing_only_the_strength_is_reported,
+  %   tests/ops/test_manual_findings.py::test_a_user_defined_primitive_is_compared,
+  %   tests/ops/test_stated_limits_splice.py::test_a_change_of_an_attribute_of_a_primitive_is_a_change_of_the_structure,
+  %   tests/ops/test_stated_limits_splice.py::test_a_change_of_the_delay_or_the_strength_of_a_primitive_is_a_change_of_the_structure
 \item \textbf{A driver in a generate branch that is not taken.} The compiler counts an
   assignment inside a generate branch as a driver, also when the elaboration does not take
   that branch. The signal then has no driver in the design that is built, and the compiler
@@ -388,7 +400,8 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   %   tests/ops/test_override_levels_review.py::test_what_off_is
 \item \textbf{A module that only carries an enable.} Such a module has no comparison. The
   sign-off trusts its connections as section~\ref{sec:enable} reads them.
-  % pinned: open
+  % pinned: tests/ops/test_stated_limits_stage11_ops.py::test_a_module_that_only_carries_an_enable_has_no_comparison,
+  %   tests/ops/test_override_levels.py::test_a_punched_enable_is_carried_to_the_top
 \item \textbf{The top.} The way of an enable ends at a new input port of the top module of
   the session. If that module is a wrapper inside a larger design, the way ends at its new
   port. hdl-vet does not look above it.
@@ -481,7 +494,7 @@ undefined values. A waiver is the way to go on when the check cannot judge.
 \item \textbf{Names that disagree.} Two net names can give one bit of a flop two different
   partners. The first step then starts every flop with an undefined value, as in the next
   item.
-  % pinned: open
+  % pinned: tests/equiv/test_stated_limits_stage11.py::test_names_that_disagree_make_the_first_step_start_undefined
 \item \textbf{A reset that the edit adds.} A flop is shared only with a flop of its kind.
   Take a gate that gives a flop an asynchronous reset that the gold does not have. The
   two are not shared, and the gold is undefined where the flop shows. A flop that the same
@@ -493,7 +506,8 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   behind a reset synchroniser. With such a flop on either side, the first step starts every
   flop with an undefined value. A gate that adds a flop of its own to an output that the
   gold takes from a flop is then \code{proved} although it differs.
-  % pinned: open
+  % pinned: tests/equiv/test_stated_limits_stage11.py::test_the_hole_is_refuted_with_flops_that_are_shared,
+  %   tests/equiv/test_stated_limits_stage11.py::test_a_flop_that_cannot_be_shared_makes_the_first_step_start_undefined
 \item \textbf{More that makes the first step start undefined.} The same holds in three
   more cases. The gold has a flop with an asynchronous reset that the gate does not have
   under that name. A flop has a name that is no plain word, such as an escaped identifier.
@@ -529,7 +543,9 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   model, the answer is \code{error}. The step takes about 4 seconds on a large design. It
   can reach the time limit when an edit rewrites arithmetic in front of a wide multiplier,
   and the answer is then \code{error}.
-  % pinned: open
+  % pinned: tests/equiv/test_stated_limits_stage11.py::test_the_first_step_leaves_out_what_is_no_logic,
+  %   tests/equiv/test_stated_limits_stage11.py::test_another_cell_that_the_first_step_cannot_model_is_an_error,
+  %   tests/equiv/test_equiv.py::test_a_timeout_is_an_error_and_stops_the_process
 \item \textbf{A combinational loop.} Before the proof the check looks for a combinational
   loop in each side. A loop on either side gives \code{error}, also when both sides have
   the same loop. A module that has such a loop on purpose cannot be proved, and every edit
@@ -571,7 +587,9 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   array or a generate loop. Or the child has a new port other than the enable pins. hdl-vet then
   compares the module with the child inside. This holds for the interface only, never for a
   pin that is not 0.
-  % pinned: open
+  % pinned: tests/ops/test_override_levels_review.py::test_an_inert_child_in_a_loop_or_an_array_gives_no_false_failure,
+  %   tests/ops/test_override_levels_review.py::test_a_new_output_of_a_proved_child_gives_no_false_failure,
+  %   tests/equiv/test_equiv_inert.py::test_a_pin_that_is_not_zero_is_never_proved
 \item \textbf{A cell is off when its enable pin is 0.} \apiname{Module.insert_cell_on_net}
   proves the edited module equal to the input module with the enable at 0. A cell whose
   bypass is active at 1 is \code{refuted}. Wrap it in a module that inverts the pin, or
@@ -584,7 +602,7 @@ undefined values. A waiver is the way to go on when the check cannot judge.
 \item \textbf{A cell at the driver.} \apiname{Module.insert_cell_on_net} puts the cell at
   the driver, so every reader of the net is behind it. A cell in front of one reader only
   is not this operation.
-  % pinned: open
+  % pinned: tests/ops/test_insert_cell.py::test_a_cell_on_a_net_that_an_instance_drives
 \item \textbf{A cell with a port that is not plain.} A cell with an interface port, a
   non-ANSI port list or a port list from a macro is refused.
   % pinned: tests/ops/test_stated_limits_stage5.py::test_a_cell_with_a_port_that_is_not_plain_is_refused
@@ -660,7 +678,10 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   nearly always changes the function, so it nearly always needs a waiver that names the check
   that covers it. The comparison then documents what changed. An undefined value of the input
   design that can reach a port makes the answer \code{error}, not \code{proved}.
-  % pinned: open
+  % pinned: tests/ops/test_logic_ops.py::test_set_param_that_changes_the_child_is_never_proved,
+  %   tests/ops/test_logic_ops.py::test_a_waiver_keeps_the_answer_of_the_check,
+  %   tests/ops/test_logic_ops_review.py::test_connect_in_the_place_of_an_undriven_net_is_never_proved,
+  %   tests/ops/test_logic_ops_review.py::test_add_assign_to_a_net_that_a_flop_of_a_port_reads_is_never_proved
 \item \textbf{Not compared.} \apiname{Instance.disconnect}, the removals,
   \apiname{Vet.punch_port} and \apiname{Vet.propagate_param} are not compared. A select
   bound with a call such as \code{\$clog2(W)} counts as logic.
@@ -703,7 +724,10 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   when that value can reach an output port or an input pin of a black box child.
   The way can pass any number of cells and flops. The check follows the netlist, so a child
   in a generate block counts. A net that nothing outside sees does not count.
-  % pinned: open
+  % pinned: tests/ops/test_logic_ops_review.py::test_add_assign_to_a_net_that_a_child_reads_is_never_proved,
+  %   tests/ops/test_logic_ops_review.py::test_add_assign_to_a_net_that_a_flop_of_a_port_reads_is_never_proved,
+  %   tests/ops/test_logic_ops_review.py::test_an_undefined_value_behind_other_nets_is_never_proved,
+  %   tests/ops/test_logic_ops_review.py::test_an_undefined_value_behind_a_net_that_nothing_sees_does_not_count
 \item \textbf{Limits of that check.} It does not see a value that cancels, such as
   \code{u ^ u}. It follows the netlist and not the logic. A value that other logic masks
   still gives \code{error}.
@@ -749,7 +773,8 @@ undefined values. A waiver is the way to go on when the check cannot judge.
 \item \textbf{Where the design can lie.} The check needs each path it reads to be inside
   a top-level folder that it can read and enter. A path that is not gives \code{error},
   and the detail names it. A design in the root folder itself is such a path.
-  % pinned: open
+  % pinned: tests/equiv/test_mount.py::test_a_path_outside_any_top_level_directory_is_refused,
+  %   tests/equiv/test_mount.py::test_a_path_under_a_part_that_cannot_be_given_is_refused
 \end{itemize}
 
 \section{What the operations refuse}

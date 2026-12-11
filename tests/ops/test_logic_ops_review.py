@@ -166,7 +166,8 @@ def test_add_assign_to_a_net_that_a_child_reads_is_never_proved(tmp_path):
     vet = build(tmp_path, BOX).vet()
     vet.module("mid").add_assign("n", "~a_i")
     result = vet.finish()
-    assert one(result).status in ("refuted", "error"), one(result)
+    assert one(result).status == "error", one(result)
+    assert "undefined at a port" in one(result).detail, one(result)
     assert not result.ok
 
 
@@ -175,7 +176,8 @@ def test_connect_in_the_place_of_an_undriven_net_is_never_proved(tmp_path):
     vet = build(tmp_path, BOX).vet()
     vet.module("mid").instance("u_c").connect("en_i", "~a_i", was="n")
     result = vet.finish()
-    assert one(result).status in ("refuted", "error"), one(result)
+    assert one(result).status == "error", one(result)
+    assert "undefined at a port" in one(result).detail, one(result)
     assert not result.ok
 
 
@@ -184,7 +186,8 @@ def test_add_assign_to_a_net_that_a_flop_of_a_port_reads_is_never_proved(tmp_pat
     vet = build(tmp_path, FLOP).vet()
     vet.module("mid").add_assign("n", "~a_i")
     result = vet.finish()
-    assert one(result).status in ("refuted", "error"), one(result)
+    assert one(result).status == "error", one(result)
+    assert "undefined at a port" in one(result).detail, one(result)
     assert not result.ok
 
 
@@ -207,7 +210,8 @@ def test_a_raw_splice_that_drives_an_undriven_net_is_never_proved(tmp_path, mid)
     vet = design.vet()
     design.replace(vet, "mid", b"  logic n;\n", b"  logic n;\n  assign n = ~a_i;\n")
     result = vet.finish()
-    assert one(result).status in ("refuted", "error"), one(result)
+    assert one(result).status == "error", one(result)
+    assert "undefined at a port" in one(result).detail, one(result)
     assert not result.ok
 
 
@@ -342,7 +346,8 @@ def test_an_undefined_value_behind_other_nets_is_never_proved(tmp_path, mid):
     vet = build(tmp_path, mid).vet()
     vet.module("mid").add_assign("n", "~a_i")
     result = vet.finish()
-    assert one(result).status in ("refuted", "error"), one(result)
+    assert one(result).status == "error", one(result)
+    assert "undefined at a port" in one(result).detail, one(result)
     assert not result.ok
 
 
