@@ -10,6 +10,14 @@ K4  One load lists each folder at most once to spell the headers it includes (th
     which spells the sources, lists the folders above them once more). The first version of
     the fix listed every folder of the path again for each header, which made a load of 500
     headers about five times slower.
+
+STATED LIMIT
+
+- K3 holds where paths compare with their case (Linux, macOS). On Windows a path compares without
+  case, so in a folder that Windows was told to treat as case-sensitive, an override-only header
+  can still take the spelling of a file on disk. The old lookup did the same for the last part of
+  a path. A session cannot reach this: it reads every header from disk, so its overrides carry the
+  spelling the disk holds. That is why the manual has no item for it.
 """
 
 from __future__ import annotations
