@@ -5,28 +5,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-__all__ = ["Spelling", "same_file", "true_case", "within"]
-
-
-def true_case(path: Path) -> Path:
-    """`path` with its last part spelled as the filesystem holds it.
-
-    `Path.resolve()` canonicalises case on Windows but not on macOS, where a name that
-    differs only in case opens the same file under a spelling that is not the one on
-    disk. Two spellings of one include would then be two paths. The directory is asked
-    for the name it really holds, and only when the given spelling is not among them, so
-    on a case-sensitive filesystem nothing changes.
-    """
-    path = Path(path)
-    try:
-        names = {entry.name for entry in os.scandir(path.parent)}
-    except OSError:  # the directory is gone or cannot be read; the spelling is all there is
-        return path
-    if path.name in names:
-        return path
-    folded = path.name.casefold()
-    # ADR-0010 D1
-    return next((path.with_name(n) for n in sorted(names) if n.casefold() == folded), path)
+__all__ = ["Spelling", "same_file", "within"]
 
 
 def same_file(a: Path, b: Path) -> bool:
@@ -62,8 +41,8 @@ def within(path: Path, parent: Path) -> bool:
 class Spelling:
     """Spells whole paths as the file system holds them, remembering what it has listed.
 
-    `true_case` answers for the last part of a path only, so a directory named in another
-    case survives it. This walks every part. The cost is the question: asking for each
+    It walks every part, so a directory named in another case is spelled as on disk too
+    (#125: the include lookup spelled only the last part). The cost is the question: asking for each
     part of each path lists one directory again for every file in it, which measured five
     times the cost of reading a file list of 500 sources. One instance shared over a whole
     read lists each directory once instead, and measured under a tenth of that.

@@ -12,7 +12,7 @@ from typing import Any
 import pyslang
 
 from hdl_vet.filelist import Filelist
-from hdl_vet.paths import same_file, true_case
+from hdl_vet.paths import Spelling, same_file
 from hdl_vet.slang_adapter.records import AdapterError, ParseLimitError
 from hdl_vet.slang_adapter.text import _BOM, _key, _read
 
@@ -283,7 +283,7 @@ class _Loader:
         for base in (real_dir, *self.fl.incdirs):
             cand = self.cache.resolved(base / name)
             if cand in self.overrides or cand.is_file():
-                real = true_case(cand)
+                real = Spelling()(cand)
                 # ADR-0012 D2
                 asked = Path(os.path.normpath(base / name))
                 found = (real, asked if same_file(asked, real) else real)
