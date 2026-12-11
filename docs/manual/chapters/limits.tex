@@ -766,7 +766,8 @@ undefined values. A waiver is the way to go on when the check cannot judge.
 \item \textbf{Where the design can lie.} The check needs each path it reads to be inside
   a top-level folder that it can read and enter. A path that is not gives \code{error},
   and the detail names it. A design in the root folder itself is such a path.
-  % pinned: open
+  % pinned: tests/equiv/test_mount.py::test_a_path_outside_any_top_level_directory_is_refused,
+  %   tests/equiv/test_mount.py::test_a_path_under_a_part_that_cannot_be_given_is_refused
 \end{itemize}
 
 \section{What the operations refuse}
