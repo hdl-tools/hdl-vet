@@ -21,7 +21,14 @@ Items that say so were not checked by a test.
   \apiname{Instance.connect}. Three always do: \apiname{Module.replace_expr},
   \apiname{Instance.set_param} and \apiname{Instance.replace_module}. These limits hold for
   them and for a raw splice:
-  % pinned: open
+  % pinned: tests/ops/test_raw_splice.py::test_the_silent_bug_fails_the_sign_off,
+  %   tests/ops/test_logic_ops.py::test_connect_with_logic_is_refused_without_yosys,
+  %   tests/ops/test_logic_ops.py::test_connect_with_wiring_needs_nothing,
+  %   tests/ops/test_logic_ops.py::test_add_assign_with_logic_is_refused_without_yosys,
+  %   tests/ops/test_logic_ops.py::test_add_assign_with_wiring_needs_nothing,
+  %   tests/ops/test_logic_ops.py::test_set_param_is_refused_without_yosys,
+  %   tests/ops/test_logic_ops.py::test_replace_module_is_refused_without_yosys,
+  %   tests/ops/test_replace_expr.py::test_a_name_in_the_place_of_a_name_is_compared_too
   \begin{itemize}
   \item A module with a raw splice is judged as a whole. A structural operation in the same
     module that changes the behaviour, such as another connection of a pin, makes the
