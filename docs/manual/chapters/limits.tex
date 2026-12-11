@@ -481,7 +481,7 @@ undefined values. A waiver is the way to go on when the check cannot judge.
 \item \textbf{Names that disagree.} Two net names can give one bit of a flop two different
   partners. The first step then starts every flop with an undefined value, as in the next
   item.
-  % pinned: open
+  % pinned: tests/equiv/test_stated_limits_stage11.py::test_names_that_disagree_make_the_first_step_start_undefined
 \item \textbf{A reset that the edit adds.} A flop is shared only with a flop of its kind.
   Take a gate that gives a flop an asynchronous reset that the gold does not have. The
   two are not shared, and the gold is undefined where the flop shows. A flop that the same
@@ -493,7 +493,8 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   behind a reset synchroniser. With such a flop on either side, the first step starts every
   flop with an undefined value. A gate that adds a flop of its own to an output that the
   gold takes from a flop is then \code{proved} although it differs.
-  % pinned: open
+  % pinned: tests/equiv/test_stated_limits_stage11.py::test_the_hole_is_refuted_with_flops_that_are_shared,
+  %   tests/equiv/test_stated_limits_stage11.py::test_a_flop_that_cannot_be_shared_makes_the_first_step_start_undefined
 \item \textbf{More that makes the first step start undefined.} The same holds in three
   more cases. The gold has a flop with an asynchronous reset that the gate does not have
   under that name. A flop has a name that is no plain word, such as an escaped identifier.
@@ -529,7 +530,9 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   model, the answer is \code{error}. The step takes about 4 seconds on a large design. It
   can reach the time limit when an edit rewrites arithmetic in front of a wide multiplier,
   and the answer is then \code{error}.
-  % pinned: open
+  % pinned: tests/equiv/test_stated_limits_stage11.py::test_the_first_step_leaves_out_what_is_no_logic,
+  %   tests/equiv/test_stated_limits_stage11.py::test_another_cell_that_the_first_step_cannot_model_is_an_error,
+  %   tests/equiv/test_equiv.py::test_a_timeout_is_an_error_and_stops_the_process
 \item \textbf{A combinational loop.} Before the proof the check looks for a combinational
   loop in each side. A loop on either side gives \code{error}, also when both sides have
   the same loop. A module that has such a loop on purpose cannot be proved, and every edit
@@ -584,7 +587,7 @@ undefined values. A waiver is the way to go on when the check cannot judge.
 \item \textbf{A cell at the driver.} \apiname{Module.insert_cell_on_net} puts the cell at
   the driver, so every reader of the net is behind it. A cell in front of one reader only
   is not this operation.
-  % pinned: open
+  % pinned: tests/ops/test_insert_cell.py::test_a_cell_on_a_net_that_an_instance_drives
 \item \textbf{A cell with a port that is not plain.} A cell with an interface port, a
   non-ANSI port list or a port list from a macro is refused.
   % pinned: tests/ops/test_stated_limits_stage5.py::test_a_cell_with_a_port_that_is_not_plain_is_refused
@@ -660,7 +663,10 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   nearly always changes the function, so it nearly always needs a waiver that names the check
   that covers it. The comparison then documents what changed. An undefined value of the input
   design that can reach a port makes the answer \code{error}, not \code{proved}.
-  % pinned: open
+  % pinned: tests/ops/test_logic_ops.py::test_set_param_that_changes_the_child_is_never_proved,
+  %   tests/ops/test_logic_ops.py::test_a_waiver_keeps_the_answer_of_the_check,
+  %   tests/ops/test_logic_ops_review.py::test_connect_in_the_place_of_an_undriven_net_is_never_proved,
+  %   tests/ops/test_logic_ops_review.py::test_add_assign_to_a_net_that_a_flop_of_a_port_reads_is_never_proved
 \item \textbf{Not compared.} \apiname{Instance.disconnect}, the removals,
   \apiname{Vet.punch_port} and \apiname{Vet.propagate_param} are not compared. A select
   bound with a call such as \code{\$clog2(W)} counts as logic.
@@ -703,7 +709,10 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   when that value can reach an output port or an input pin of a black box child.
   The way can pass any number of cells and flops. The check follows the netlist, so a child
   in a generate block counts. A net that nothing outside sees does not count.
-  % pinned: open
+  % pinned: tests/ops/test_logic_ops_review.py::test_add_assign_to_a_net_that_a_child_reads_is_never_proved,
+  %   tests/ops/test_logic_ops_review.py::test_add_assign_to_a_net_that_a_flop_of_a_port_reads_is_never_proved,
+  %   tests/ops/test_logic_ops_review.py::test_an_undefined_value_behind_other_nets_is_never_proved,
+  %   tests/ops/test_logic_ops_review.py::test_an_undefined_value_behind_a_net_that_nothing_sees_does_not_count
 \item \textbf{Limits of that check.} It does not see a value that cancels, such as
   \code{u ^ u}. It follows the netlist and not the logic. A value that other logic masks
   still gives \code{error}.
