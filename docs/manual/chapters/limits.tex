@@ -396,7 +396,8 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   %   tests/ops/test_override_levels_review.py::test_what_off_is
 \item \textbf{A module that only carries an enable.} Such a module has no comparison. The
   sign-off trusts its connections as section~\ref{sec:enable} reads them.
-  % pinned: open
+  % pinned: tests/ops/test_stated_limits_stage11_ops.py::test_a_module_that_only_carries_an_enable_has_no_comparison,
+  %   tests/ops/test_override_levels.py::test_a_punched_enable_is_carried_to_the_top
 \item \textbf{The top.} The way of an enable ends at a new input port of the top module of
   the session. If that module is a wrapper inside a larger design, the way ends at its new
   port. hdl-vet does not look above it.
@@ -582,7 +583,9 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   array or a generate loop. Or the child has a new port other than the enable pins. hdl-vet then
   compares the module with the child inside. This holds for the interface only, never for a
   pin that is not 0.
-  % pinned: open
+  % pinned: tests/ops/test_override_levels_review.py::test_an_inert_child_in_a_loop_or_an_array_gives_no_false_failure,
+  %   tests/ops/test_override_levels_review.py::test_a_new_output_of_a_proved_child_gives_no_false_failure,
+  %   tests/equiv/test_equiv_inert.py::test_a_pin_that_is_not_zero_is_never_proved
 \item \textbf{A cell is off when its enable pin is 0.} \apiname{Module.insert_cell_on_net}
   proves the edited module equal to the input module with the enable at 0. A cell whose
   bypass is active at 1 is \code{refuted}. Wrap it in a module that inverts the pin, or
