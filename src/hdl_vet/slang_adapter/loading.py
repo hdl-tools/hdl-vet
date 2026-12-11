@@ -259,6 +259,7 @@ class _Loader:
         self.sm = shared.sm
         self.cache = cache
         self.boms: dict[Path, bool] = {}  # per load: a Design must keep its own
+        self.spelling = Spelling()  # per load: each folder is listed once, nothing kept after
 
     @property
     def real(self) -> dict[str, Path]:
@@ -283,7 +284,9 @@ class _Loader:
         for base in (real_dir, *self.fl.incdirs):
             cand = self.cache.resolved(base / name)
             if cand in self.overrides or cand.is_file():
-                real = Spelling()(cand)
+                real = self.spelling(cand)
+                if real != cand and not same_file(real, cand):
+                    real = cand  # an override in a folder of another case: keep its spelling
                 # ADR-0012 D2
                 asked = Path(os.path.normpath(base / name))
                 found = (real, asked if same_file(asked, real) else real)
