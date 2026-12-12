@@ -17,17 +17,26 @@ upward, and a module whose records are all "proved" is a black box in the compar
 The engine checks that each of its enable pins is the constant 0. See `tests/ops/test_override.py` and
 `tests/ops/test_override_levels.py` for the rules. `hdl_vet.enables` follows each enable up to the top.
 
+Answers are reused (rules R1 to R4 of `tests/equiv/test_proof_reuse.py`): the Vet keeps the "proved" and "refuted"
+answers of the engine, keyed on the digest of both written trees and the arguments of the call. A second `check()` or
+`finish()` on the same text does not run the engine again. Nothing is kept on disk. A "proved" that rests on an
+undefined value is not kept (R5). The key is taken from the text the session holds, not from the written files (R7),
+and it leaves out the one-line header that `finish` splices into each changed file, but keeps its place (R6); see
+`tests/equiv/test_proof_reuse_review.py`.
+
 This module does not import pyslang; it talks to `hdl_vet.slang_adapter`, `hdl_vet.equiv` and the session.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import tempfile
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 from hdl_vet import equiv
@@ -40,6 +49,7 @@ if TYPE_CHECKING:
 __all__ = ["LogicOp", "Outside", "Proof", "Record", "prove"]
 
 _STATUSES = ("proved", "refuted", "error")
+Answer = Any  # an engine answer: `equiv.Result`, or a kept copy of it with the same four fields
 _ENABLED = ("override_net", "insert_cell_on_net")
 
 
@@ -152,7 +162,13 @@ class Proof:
     outside: list[Outside] = field(default_factory=list)
 
 
-def prove(session: Session, design: Design, ops: Sequence[LogicOp], outside: Sequence[Outside] = ()) -> Proof:
+def prove(
+    session: Session,
+    design: Design,
+    ops: Sequence[LogicOp],
+    outside: Sequence[Outside] = (),
+    answers: dict[str, Answer] | None = None,
+) -> Proof:
     """One record for each module of `ops` and each set of parameter values of it, and the way of the enables.
 
     The modules are compared from the leaves upward. The records are in the order of the first operation of each
@@ -175,6 +191,7 @@ def prove(session: Session, design: Design, ops: Sequence[LogicOp], outside: Seq
     inert: dict[str, list[str]] = {}
     with tempfile.TemporaryDirectory(prefix="hdl_vet_proof_", ignore_cleanup_errors=True) as folder:
         trees = _Trees(session, Path(folder))
+        kept = answers if answers is not None else {}
         memo: dict[str, bool] = {}
         for module in order:
             own = list(dict.fromkeys(op.enable for op in by_module[module] if op.kind in _ENABLED))
@@ -182,7 +199,21 @@ def prove(session: Session, design: Design, ops: Sequence[LogicOp], outside: Seq
             use = {name: pins for name, pins in inert.items() if name in below[module]}
             moved = _moved_params(session, design, module)
             done[module] = [
-                _judge(session, design, module, params, by_module[module], trees, logic, memo, ties, use, reads, moved)
+                _judge(
+                    session,
+                    design,
+                    module,
+                    params,
+                    by_module[module],
+                    trees,
+                    logic,
+                    memo,
+                    ties,
+                    use,
+                    reads,
+                    moved,
+                    kept,
+                )
                 for params in _param_sets(design, module)
             ]
             if ties and all(record.status == "proved" for record in done[module]):
@@ -224,6 +255,7 @@ def _judge(
     inert: dict[str, list[str]],
     reads: dict[str, str],
     moved: dict[str, str],
+    kept: dict[str, Answer],
 ) -> Record:
     labels = list(dict.fromkeys(op.label for op in ops))  # a module with several raw splices has one label
     waivers = list(dict.fromkeys((op.label, op.waiver) for op in ops if op.waiver is not None))
@@ -244,10 +276,35 @@ def _judge(
         gold, gate = trees.sources()
         same = _same_children(session, design, module, logic, memo)
         used = inert
-        answer = equiv.check(gold, gate, module, params=params, tie=dict.fromkeys(enables, 0), same=same, inert=used)
+        tie = dict.fromkeys(enables, 0)
+
+        def ask(**more: Any) -> Answer:
+            key = json.dumps(
+                [
+                    trees.digest(),
+                    module,
+                    sorted(params.items()),
+                    sorted(tie),
+                    sorted(same),
+                    {k: sorted(v) for k, v in sorted(more.get("inert", {}).items())},
+                ]
+            )
+            if key not in kept:
+                got = equiv.check(gold, gate, module, params=params, tie=tie, same=same, **more)
+                if got.status == "refuted" or (got.status == "proved" and not got.undefined_seen):  # R3, R5
+                    kept[key] = SimpleNamespace(
+                        status=got.status,
+                        detail=trees.clean(got.detail),
+                        undefined_seen=got.undefined_seen,
+                        inert_refused=got.inert_refused,
+                    )
+                return got
+            return kept[key]
+
+        answer = ask(inert=used)
         if answer.inert_refused:  # only the interface of a child was refused: compare with the children inside
             used = {}
-            answer = equiv.check(gold, gate, module, params=params, tie=dict.fromkeys(enables, 0), same=same)
+            answer = ask()
         status, detail, seen = answer.status, trees.clean(answer.detail), answer.undefined_seen
     except Exception as exc:
         status, detail = "error", f"the check could not be run: {type(exc).__name__}: {exc}"
@@ -490,6 +547,15 @@ def _identical(
 # --- the two trees ---------------------------------------------------------------------------------
 
 
+def _one_line_header(text: bytes) -> bool:
+    """True when `text` is the header line of the sign-off: its mark, and no line break but the last one."""
+    from hdl_vet.session import HEADER_MARK
+
+    body = text[2:] if text.startswith(b"\r\n") else text[1:] if text.startswith(b"\n") else text
+    body = body.removesuffix(b"\n").removesuffix(b"\r")
+    return body.startswith(HEADER_MARK) and all(0x20 <= byte <= 0x7E for byte in body)
+
+
 class _Trees:
     """The input design and the edited design as files, in the layout of the real tree."""
 
@@ -497,6 +563,42 @@ class _Trees:
         self._session = session
         self._folder = folder
         self._pair: tuple[equiv.Source, equiv.Source] | None = None
+        self._digest: str | None = None
+
+    def digest(self) -> str:
+        """A hash of both sides from the text the session holds (R6, R7), not from the written files."""
+        if self._digest is None:
+            session = self._session
+            root, listing = session.layout_root, session.filelist
+
+            def rel(path: Path) -> str:
+                return path.relative_to(root).as_posix()
+
+            def side(text: Any, extra: dict[str, bytes]) -> list[Any]:
+                files = [[rel(p), *text(p)] for p in session.files]
+                files += [[name, hashlib.sha256(data).hexdigest(), 0] for name, data in sorted(extra.items())]
+                return [
+                    files,
+                    [rel(p) for p in listing.files],
+                    [rel(p) for p in listing.incdirs],
+                    sorted((k, v) for k, v in listing.defines.items()),
+                ]
+
+            def gold(p: Path) -> tuple[str, int]:
+                return hashlib.sha256(session.original(p)).hexdigest(), 0
+
+            def gate(p: Path) -> tuple[str, int]:
+                data, at = session.text(p), 0
+                head = session.header_splice(p)
+                if head is not None and _one_line_header(head.text):
+                    n = len(head.text)
+                    if data[head.start : head.start + n] == head.text:  # leave the header out, keep its place
+                        data, at = data[: head.start] + data[head.start + n :], head.start
+                return hashlib.sha256(data).hexdigest(), at
+
+            parts = [side(gold, {}), side(gate, dict(session.added))]
+            self._digest = hashlib.sha256(json.dumps(parts).encode()).hexdigest()
+        return self._digest
 
     def clean(self, text: str) -> str:
         """`text` with the path of the temporary folder taken out: a file is named by its path in the design."""

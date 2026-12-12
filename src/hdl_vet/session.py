@@ -387,6 +387,7 @@ class Session:
         self._init_raw()
         self.scripts: list[tuple[str, str]] = []  # (name, sha256) of the scripts applied so far, in order
         self._finished = False
+        self._headers_now: dict[Path, Splice] = {}  # the header splice of each changed file, in the finish in progress
         self._expects: list[Expect] = []
         self._files = list(self._orig)
         sources = set(self._fl.files)
@@ -431,6 +432,10 @@ class Session:
     def files(self) -> list[Path]:
         """Every source and included file of the design."""
         return list(self._files)
+
+    def header_splice(self, path: Path) -> Splice | None:
+        """The header line that the finish in progress spliced into `path`, or None."""
+        return self._headers_now.get(Path(path).resolve())
 
     def original(self, path: Path) -> bytes:
         """The bytes of `path` as they were when the session started."""
@@ -871,6 +876,7 @@ class Session:
         if self._finished:
             raise SessionError("the session is already finished")
         self._finished = True
+        self._headers_now = {}
         scripts = list(scripts)
         checks = list(checks)
         queued = any(len(q) for q in self._queue.values())
@@ -880,6 +886,7 @@ class Session:
             hs = _header_splice(p, self._text[p], scripts)
             self._text[p] = apply_splices(self._text[p], [hs])
             self._maps.setdefault(p, []).append(OffsetMap([hs]))
+            self._headers_now[p] = hs
         if not changed:
             unexpected, unmatched = check_changes([], self._expects)
             if queued:  # the loaded design is behind the text (the edits may have cancelled out)
@@ -1013,6 +1020,7 @@ class Session:
             return self.finish(scripts, checks, proof)
         finally:
             self.rollback(cp)
+            self._headers_now = {}
             self._finished = False
 
     # --- saved sessions ------------------------------------------------------

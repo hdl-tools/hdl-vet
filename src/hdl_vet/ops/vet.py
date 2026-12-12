@@ -91,6 +91,7 @@ class Vet(_RawOps, _ScopeOps, _PlanOps, _HierOps):
         self.log: list[OpRecord] = []
         self._script_dir: Path | None = None  # folder of the running script, set by the CLI per script
         self.notes: list[str] = []
+        self._answers: dict[str, Any] = {}  # engine answers kept for reuse (see `hdl_vet.prove`)
         self._kept: list[tuple[int, str]] = []  # (index in `notes`, text) the last finish or check gave
         self._depth = 0  # open `group` blocks (a checked operation counts as one while it runs)
         self._scope: _Scope | None = None
@@ -373,7 +374,7 @@ class Vet(_RawOps, _ScopeOps, _PlanOps, _HierOps):
             return None
 
         def proof(session: Session, design: Design) -> Proof:
-            return prove(session, design, ops, outside)
+            return prove(session, design, ops, outside, self._answers)
 
         return proof
 
