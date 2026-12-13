@@ -183,6 +183,140 @@ class _DiagnosticsOps(_DesignHost):
             out[(module, name)] = found or None
         return out
 
+    def multiple_drivers(self, module: str) -> list[str] | None:
+        """The nets and variables of `module`, in any elaborated body, that have a bit with more than one driver.
+
+        A driver is a continuous assign, a procedural block (all assignments of one block are one driver), the
+        net's own initialiser, an output port connection of a child instance, or the connection of an input
+        port from outside. Two drivers conflict when their bit ranges overlap. The initial value of a variable
+        is not a driver. Two iterations of a generate loop are two drivers, as the path of the elaborated
+        scope tells them apart. Names are as the body spells them, with the names of generate blocks before them.
+        None when it cannot be told: the module is not elaborated, it has an interface port or an interface
+        instance, it reads the net of one of its own output ports (that net is shared with the outside), the design
+        has an `InputPortCoercion` warning, a continuous assign, net or gate has a drive strength, a child has a
+        port that is not plain or two ports on one net (a child that drives its own input net), the
+        left side of a continuous assign or an output connection of a child instance is not a plain name, select
+        or member (a concatenation or a streaming operator can write a bit twice, and slang counts
+        one driver), or slang does not answer for a net.
+        """
+        try:
+            analysis = self._analyze()  # first: the canonical bodies are known only after the analysis
+            bodies: dict[str, Any] = {}
+
+            def one(sym: Any) -> None:
+                if sym.body.definition.name == module:
+                    body = sym.canonicalBody or sym.body
+                    bodies.setdefault(str(body.hierarchicalPath), body)
+
+            self._visit_instances(one)
+            if not bodies:
+                return None
+            raw = [*self._comp.getAllDiagnostics(), *analysis.getDiagnostics()]
+            if any(_CODE_NAMES.get(d.code) == "InputPortCoercion" for d in raw):
+                return None  # a child that drives its own input net drives the net outside too
+            found: set[str] = set()
+            for body in bodies.values():
+                if any(p.kind == pyslang.ast.SymbolKind.InterfacePort for p in body.portList):
+                    return None  # the nets of an interface are not looked at
+                if any(self._net_port_read(body, p) for p in body.portList):
+                    return None  # the net of an output port joins the net outside, which the module does not see
+                self._clashes(analysis, body, "", found)
+            return sorted(found)
+        except Exception:  # not told: the caller refuses
+            return None
+
+    def _clashes(self, analysis: Any, scope: Any, prefix: str, found: set[str]) -> None:
+        sk = pyslang.ast.SymbolKind
+        for sym in scope:
+            if sym.kind in (sk.GenerateBlock, sk.GenerateBlockArray):
+                self._clashes(analysis, sym, f"{prefix}{sym.name}.", found)
+            if sym.kind in (sk.ContinuousAssign, sk.Net, sk.PrimitiveInstance) and self._has_strength(sym):
+                raise ValueError("a drive strength")  # Yosys drops it, and a highz driver of 0 is z
+            if sym.kind == sk.ContinuousAssign:
+                self._plain_target(sym.assignment)
+            if sym.kind == sk.InstanceArray:
+                raise ValueError("an instance array is not looked into")
+            if sym.kind == sk.Instance:
+                ports = list(sym.body.portList)
+                names = [
+                    p.internalSymbol.name if p.kind == sk.Port and p.internalSymbol is not None else None for p in ports
+                ]
+                if None in names or len(set(names)) != len(names):
+                    raise ValueError(
+                        "a port that is not plain, or two ports of one net"
+                    )  # `module jn (a, a)` joins nets
+                for conn in sym.portConnections:
+                    if conn.expression is not None and str(conn.port.direction).split(".")[-1] in ("Out", "InOut"):
+                        self._plain_target(conn.expression)
+            if sym.kind == sk.Instance and sym.body.definition.definitionKind == pyslang.ast.DefinitionKind.Interface:
+                raise ValueError("an interface instance")
+            if sym.kind not in (sk.Net, sk.Variable):
+                continue
+            drivers = list(analysis.getDrivers(sym))  # a TypeError is "not told": the caller gets None
+            seen: dict[tuple[object, ...], list[tuple[int, int]]] = {}  # one driver: a block, an assign, a port
+            for d in drivers:
+                cs = d.containingSymbol
+                if sym.kind == sk.Variable and cs.kind == sk.InstanceBody:
+                    continue  # the initial value of a variable
+                where = (
+                    d.sourceRange.start.offset if cs.kind == sk.Instance else 0
+                )  # each port of an instance is a driver
+                key = (str(d.kind), str(cs.hierarchicalPath), cs.kind, cs.location.buffer.id, cs.location.offset, where)
+                seen.setdefault(key, []).append(tuple(d.bounds))
+            spans = [(key, r) for key, ranges in seen.items() for r in ranges]
+            if sym.kind == sk.Net and getattr(sym, "initializer", None) is not None:
+                spans.append((("initializer", None), (0, max(int(sym.type.bitWidth) - 1, 0))))
+            if any(
+                a[0] != b[0] and a[1][0] <= b[1][1] and b[1][0] <= a[1][1]
+                for i, a in enumerate(spans)
+                for b in spans[:i]
+            ):
+                found.add(f"{prefix}{sym.name}")
+
+    @staticmethod
+    def _net_port_read(body: Any, port: Any) -> bool:
+        """True when `port` is an output or inout port of `body` whose internal symbol is a net that `body` reads.
+
+        A net port is one net with the net outside the module: another driver there changes what the module
+        reads, so a read of it inside is not the module alone. An output variable is not shared.
+        """
+        if port.kind != pyslang.ast.SymbolKind.Port:
+            return False
+        inner = port.internalSymbol
+        if inner is None or inner.kind != pyslang.ast.SymbolKind.Net:
+            return False
+        if str(port.direction).split(".")[-1] not in ("Out", "InOut"):
+            return False
+        return _reads_symbol(body, inner)
+
+    @staticmethod
+    def _has_strength(sym: Any) -> bool:
+        """True when `sym` has an explicit drive strength, or when that cannot be told.
+
+        slang gives `(None, None)` for none. For a strength the binding cannot convert the answer and raises.
+        """
+        try:
+            strong0, strong1 = sym.driveStrength
+        except AttributeError:
+            return False  # a kind of symbol with no such property
+        except Exception:
+            return True
+        return strong0 is not None or strong1 is not None
+
+    @staticmethod
+    def _plain_target(expr: Any) -> None:
+        """Raise ValueError unless the left side of `expr` is a plain name, a select or a member.
+
+        A concatenation or a streaming operator can write one bit twice in one statement (`{w, w} = ...`), which
+        slang counts as one driver. Any other kind of expression is not known to be plain either.
+        """
+        ek = pyslang.ast.ExpressionKind
+        while expr.kind in (ek.Assignment, ek.Conversion):
+            expr = expr.left if expr.kind == ek.Assignment else expr.operand
+        plain = (ek.NamedValue, ek.HierarchicalValue, ek.ElementSelect, ek.RangeSelect, ek.MemberAccess)
+        if expr.kind not in plain:
+            raise ValueError(f"the target is a {expr.kind}")
+
     def _make_diag(self, diag: Any, severity: str, with_module: bool = False) -> Diag:
         in_macro = bool(self._sm.isMacroLoc(diag.location))
         loc = self._original(diag.location)

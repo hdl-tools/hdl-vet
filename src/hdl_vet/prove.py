@@ -33,13 +33,13 @@ import hashlib
 import json
 import re
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
-from hdl_vet import equiv
+from hdl_vet import equiv, equiv_pin
 from hdl_vet.enables import Enable, follow
 from hdl_vet.slang_adapter import Design
 
@@ -181,7 +181,6 @@ def prove(
     by_module: dict[str, list[LogicOp]] = {}
     for op in ops:
         by_module.setdefault(op.module, []).append(op)
-    ways = follow(session, design, [op for op in ops if op.kind in _ENABLED])
     logic = set(by_module) | _moved_modules(session, design)
     below = {module: _below(design, module) for module in by_module}
     reads = _read_from_outside(session, design, list(by_module))
@@ -192,11 +191,20 @@ def prove(
     with tempfile.TemporaryDirectory(prefix="hdl_vet_proof_", ignore_cleanup_errors=True) as folder:
         trees = _Trees(session, Path(folder))
         kept = answers if answers is not None else {}
+        ways = follow(session, design, [op for op in ops if op.kind in _ENABLED], _pin_proof(session, design, trees))
         memo: dict[str, bool] = {}
         for module in order:
             own = list(dict.fromkeys(op.enable for op in by_module[module] if op.kind in _ENABLED))
             ties = list(dict.fromkeys([*own, *ways.carried.get(module, [])]))
-            use = {name: pins for name, pins in inert.items() if name in below[module]}
+            # E5: a child whose pin needed the proof of a parent that is compared with it inside is not inert there
+            use = {
+                name: pins
+                for name, pins in inert.items()
+                if name in below[module]
+                and not any(
+                    child == name and (parent == module or parent in below[module]) for parent, child in ways.proved
+                )
+            }
             moved = _moved_params(session, design, module)
             done[module] = [
                 _judge(
@@ -219,6 +227,36 @@ def prove(
             if ties and all(record.status == "proved" for record in done[module]):
                 inert[module] = ties  # a module with no enable is not inert: its parent is compared with it inside
     return Proof([record for module in by_module for record in done[module]], ways.records, spared)
+
+
+def _pin_proof(
+    session: Session, design: Design, trees: _Trees
+) -> Callable[[str, str, str, list[str]], list[str] | None]:
+    """The proof of an enable pin through logic (`hdl_vet.equiv_pin`) for each set of parameter values of the parent.
+
+    None (not proved) when Yosys is missing, when the parent has a type parameter set to another type than its
+    default, or a name from outside or a bind reaches into it (the proof reads the parent alone), and for any error.
+    """
+
+    def proof(parent: str, instance: str, pin: str, new: list[str]) -> list[str] | None:
+        try:
+            if not equiv.available() or _other_types(design, parent) or _read_from_outside(session, design, [parent]):
+                return None
+            if (
+                design.multiple_drivers(parent) != []
+            ):  # E9: Yosys joins the drivers, so the proof would read a wrong net
+                return None
+            ports: set[str] = set()
+            for params in _param_sets(design, parent):
+                got = equiv_pin.check(trees.sources()[1], parent, instance, pin, new, params=params)
+                if got is None:
+                    return None
+                ports.update(got)
+            return sorted(ports)
+        except Exception:
+            return None
+
+    return proof
 
 
 def _children(design: Design, module: str) -> set[str]:

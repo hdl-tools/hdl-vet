@@ -277,6 +277,7 @@ def _run_child(
     inert: dict[str, list[str]],
     timeout: float,
     done: Callable[[str, str], Result],
+    extra: Mapping[str, Any] | None = None,  # more keys of the specification (`hdl_vet.equiv_pin`)
 ) -> Result:
     with tempfile.TemporaryDirectory(prefix="hdl_vet_equiv_", ignore_cleanup_errors=True) as folder:
         work = Path(folder)
@@ -298,7 +299,7 @@ def _run_child(
             _write_list(work / "gate.f", gate, seen)
         except _Refused as exc:
             return done("error", str(exc))
-        spec = {"module": module, "params": params, "tie": tie, "same": same, "inert": inert}
+        spec = {"module": module, "params": params, "tie": tie, "same": same, "inert": inert, **(extra or {})}
         (work / "spec.json").write_text(json.dumps(spec), encoding="utf-8")
         # The child must not put its scratch folders outside the work folder (the Yosys runtime
         # makes one in the temp folder of each run), so the temp variables point inside it.
@@ -1486,7 +1487,12 @@ def _report_child(spec_path: str) -> int:
 def _child(spec_path: str) -> int:
     try:
         spec = json.loads(Path(spec_path).read_text(encoding="utf-8"))
-        status, detail = _decide(spec)
+        if "pin" in spec:
+            from hdl_vet import equiv_pin  # not at the top: it imports this module
+
+            status, detail = equiv_pin.decide(spec)
+        else:
+            status, detail = _decide(spec)
     except BaseException as exc:  # ADR-0003 D2
         status, detail = "error", f"Yosys crashed: {type(exc).__name__}: {exc}"
     Path("result.json").write_text(json.dumps({"status": status, "detail": detail}), encoding="utf-8")
