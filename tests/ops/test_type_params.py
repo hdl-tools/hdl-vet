@@ -34,6 +34,13 @@ P9  Two types are the same only when they are the same at every level: the membe
     A tagged union is not the untagged union with the same members: its tag makes it wider (fourth review).
     A name in a key is quoted: an escaped enum label such as `\\A=2'b0,B` made an enum of one label look like
     one of two (fifth review).
+P10 A struct with an enum member declared in place is compared as before: the key skips the names that the
+    labels of such an enum add to the struct (sixth review: the key failed, and the module was "error").
+
+STATED LIMIT
+- The default value of a member of an unpacked struct is not part of a type: two structs that differ only there
+  are the same type here. The comparison does not model initial values, so it changes no answer today (not
+  pinned: the engine gives "error" or "proved" for both alike).
 """
 
 from __future__ import annotations
@@ -376,3 +383,19 @@ def test_an_escaped_enum_label_is_not_two_labels(tmp_path, leaf):
     got = [r for r in result.equivalence if r.module == "leaf"]
     assert got and all(r.status != "proved" for r in got), result.report()
     assert not result.ok
+
+
+ANON = (
+    "typedef struct packed {enum logic [1:0] {A, B} e; logic z;} s_t;\n"
+    "module leaf #(parameter type T = s_t) (input logic [2:0] a, output logic q);\n"
+    "  T x;\n  assign x = T'(a);\n  assign q = ^x;\nendmodule\n"
+)
+ANON_TOP = "module top (input logic [2:0] a, output logic y);\n  leaf u (.a(a), .q(y));\nendmodule\n"
+
+
+@needs_yosys
+@pytest.mark.parametrize(("edit", "status"), [(HARMLESS, "proved"), (ONLY_TWO, "refuted")], ids=["harmless", "real"])
+def test_a_struct_with_an_enum_in_place_is_compared(tmp_path, edit, status):
+    """P10: no instance sets T; `main` gave these answers."""
+    _, _, result = run(tmp_path, edit, files={"leaf": ANON, "top": ANON_TOP})
+    assert [r.status for r in result.equivalence if r.module == "leaf"] == [status], result.report()

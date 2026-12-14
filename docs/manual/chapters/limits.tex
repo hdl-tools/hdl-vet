@@ -87,9 +87,11 @@ Items that say so were not checked by a test.
   \item A module with a type parameter at another type than its default is compared at
     that type. The type must mean the same inside the module, so a typedef of the parent
     gives \code{error}. A type parameter in the body of the module, or with its default in
-    a macro or with no default, gives \code{error} too.
+    a macro or with no default, gives \code{error} too. Two types are the same when they match
+    at every level. The default value of a member of an unpacked struct does not count. The comparison does not model initial values, so no answer changes by it.
     % pinned: tests/ops/test_type_params.py::test_a_type_local_to_the_parent_is_never_taken_wrongly,
-    %   tests/ops/test_type_params.py::test_a_default_that_cannot_be_rewritten_is_an_error
+    %   tests/ops/test_type_params.py::test_a_default_that_cannot_be_rewritten_is_an_error,
+    %   tests/ops/test_type_params.py::test_a_type_is_the_same_only_at_every_level
   \item A comment can be a directive for another tool, such as \code{// synopsys
     translate_off} or \code{// synopsys full_case}. hdl-vet reads it as a comment. A splice
     that adds or removes one needs nothing, and no comparison sees it.

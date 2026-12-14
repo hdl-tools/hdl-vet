@@ -115,7 +115,10 @@ def _deep(t: Any) -> str:
     other key has, so that two such types are never taken for one.
     """
     c = t.canonicalType
-    shape = _shape(c)
+    try:
+        shape = _shape(c)
+    except (RuntimeError, AttributeError, TypeError):  # a type that is not understood is never equal to another
+        shape = f"<unknown {next(_UNKNOWN)}>"
     return shape if shape.startswith("<unknown") else f"{c.bitWidth}:{shape}"  # a width guards every level
 
 
@@ -125,7 +128,14 @@ def _shape(c: Any) -> str:
     if k in (sk.PackedStructType, sk.UnpackedStructType, sk.PackedUnionType, sk.UnpackedUnionType):
         signed = " signed" if k in (sk.PackedStructType, sk.PackedUnionType) and c.isSigned else ""
         signed += " tagged" if k in (sk.PackedUnionType, sk.UnpackedUnionType) and c.isTagged else ""
-        return f"{k.name}{signed}{{{';'.join(f'{m.name!r}:{_deep(m.type)}' for m in c)}}}"
+        fields = []
+        for m in c:
+            if m.kind == sk.TransparentMember:  # a label of an enum declared in place: its enum is a field
+                continue
+            if m.kind != sk.Field:
+                return f"<unknown {m.kind.name} {next(_UNKNOWN)}>"
+            fields.append(f"{m.name!r}:{_deep(m.type)}")
+        return f"{k.name}{signed}{{{';'.join(fields)}}}"
     if k == sk.EnumType:
         return f"enum<{_deep(c.baseType)}>{{{','.join(f'{v.name!r}={str(v.value)!r}' for v in c)}}}"
     if k in (sk.PackedArrayType, sk.FixedSizeUnpackedArrayType):
