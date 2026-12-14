@@ -32,6 +32,8 @@ P9  Two types are the same only when they are the same at every level: the membe
     its name made a struct of 1-bit `i_t` and one of 2-bit `i_t` alike (third review), both for the default
     (P8) and for the check of the rewritten copy (P4). Where a key cannot be made deep, the types are not the same.
     A tagged union is not the untagged union with the same members: its tag makes it wider (fourth review).
+    A name in a key is quoted: an escaped enum label such as `\\A=2'b0,B` made an enum of one label look like
+    one of two (fifth review).
 """
 
 from __future__ import annotations
@@ -342,6 +344,35 @@ def test_a_tagged_union_is_not_the_untagged_one(tmp_path, leaf_type, top_type):
     """P9: the edit differs only where T is wider than 4 bits."""
     edit = (b"assign q = ($bits(T) == 4) ? ^a : ~^a;", b"assign q = ^a;")
     _, _, result = run(tmp_path, edit, files={"leaf": leaf_type + UNION_BODY, "top": top_type + UNION_TOP})
+    got = [r for r in result.equivalence if r.module == "leaf"]
+    assert got and all(r.status != "proved" for r in got), result.report()
+    assert not result.ok
+
+
+TWO_LABELS = "typedef enum logic [1:0] {A=0, B=1} e_t;\n"
+ONE_ESCAPED = "typedef enum logic [1:0] {\\A=2'b0,B = 2'b1} e_t;\n"
+ENUM_TOP = "module top (input logic [1:0] a, output logic y);\n  leaf #(.T(e_t)) u (.a(a), .q(y));\nendmodule\n"
+
+
+@needs_yosys
+@pytest.mark.parametrize(
+    "leaf",
+    [
+        TWO_LABELS
+        + LEAF.replace("parameter type T = logic", "parameter type T = e_t").replace(
+            "assign x = a;", "assign x = T'(a);"
+        ),
+        TWO_LABELS
+        + LEAF.replace("parameter type T = logic", "parameter type T = logic [1:0]").replace(
+            "assign x = a;", "assign x = T'(a);"
+        ),
+    ],
+    ids=["as-the-default", "in-the-rewritten-copy"],
+)
+def test_an_escaped_enum_label_is_not_two_labels(tmp_path, leaf):
+    """P9: at the instance's enum of one label, `num()` is 1, so the edit changes q."""
+    edit = (b"assign q = ^x;", b"assign q = (x.num() == 2) ? ^x : 1'b0;")
+    _, _, result = run(tmp_path, edit, files={"leaf": leaf, "top": ONE_ESCAPED + ENUM_TOP})
     got = [r for r in result.equivalence if r.module == "leaf"]
     assert got and all(r.status != "proved" for r in got), result.report()
     assert not result.ok

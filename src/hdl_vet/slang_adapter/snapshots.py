@@ -125,15 +125,15 @@ def _shape(c: Any) -> str:
     if k in (sk.PackedStructType, sk.UnpackedStructType, sk.PackedUnionType, sk.UnpackedUnionType):
         signed = " signed" if k in (sk.PackedStructType, sk.PackedUnionType) and c.isSigned else ""
         signed += " tagged" if k in (sk.PackedUnionType, sk.UnpackedUnionType) and c.isTagged else ""
-        return f"{k.name}{signed}{{{';'.join(f'{m.name}:{_deep(m.type)}' for m in c)}}}"
+        return f"{k.name}{signed}{{{';'.join(f'{m.name!r}:{_deep(m.type)}' for m in c)}}}"
     if k == sk.EnumType:
-        return f"enum<{_deep(c.baseType)}>{{{','.join(f'{v.name}={v.value}' for v in c)}}}"
+        return f"enum<{_deep(c.baseType)}>{{{','.join(f'{v.name!r}={str(v.value)!r}' for v in c)}}}"
     if k in (sk.PackedArrayType, sk.FixedSizeUnpackedArrayType):
         return f"{k.name}[{c.fixedRange.left}:{c.fixedRange.right}]({_deep(c.elementType)})"
     if k in (sk.DynamicArrayType, sk.QueueType):
-        return f"{k.name}[{_UNNAMED.sub('', str(c))}]({_deep(c.elementType)})"
+        return f"{k.name}[{_UNNAMED.sub('', str(c))!r}]({_deep(c.elementType)})"
     if k in (sk.ScalarType, sk.PredefinedIntegerType, sk.FloatingType, sk.StringType, sk.VoidType):
-        return f"{k.name} {c}{'' if c.isFourState else ' (two-state)'}"
+        return f"{k.name} {str(c)!r}{'' if c.isFourState else ' (two-state)'}"
     return f"<unknown {k.name} {next(_UNKNOWN)}>"
 
 
