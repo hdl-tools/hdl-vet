@@ -199,6 +199,9 @@ def prove(
             ties = list(dict.fromkeys([*own, *ways.carried.get(module, [])]))
             use = {name: pins for name, pins in inert.items() if name in below[module]}
             moved = _moved_params(session, design, module, trees)
+            sets = _param_sets(design, module, trees)
+            if sets is None:  # the sets cannot be read and the module has a type parameter: never the defaults only
+                sets, moved = [({}, {})], {"*": f"the parameter sets of {module} could not be read"}
             done[module] = [
                 _judge(
                     session,
@@ -216,7 +219,7 @@ def prove(
                     kept,
                     wanted,
                 )
-                for params, wanted in _param_sets(design, module, trees)
+                for params, wanted in sets
             ]
             if ties and all(record.status == "proved" for record in done[module]):
                 inert[module] = ties  # a module with no enable is not inert: its parent is compared with it inside
@@ -447,20 +450,28 @@ def _set_of(
     return found
 
 
-def _param_sets(design: Design, module: str, trees: _Trees) -> list[tuple[dict[str, str], dict[str, str]]]:
+def _may_have_types(design: Design, module: str) -> bool:
+    """True unless the module is known to have no type parameter."""
+    try:
+        return "type" in design.module(module).param_kinds.values()
+    except Exception:
+        return True
+
+
+def _param_sets(design: Design, module: str, trees: _Trees) -> list[tuple[dict[str, str], dict[str, str]]] | None:
     """The sets of parameters the module is elaborated with, as text, each with the type behind the aliases of its
     types (name -> text; a name with two types behind it gets one that never matches).
 
     Every value is given: the snapshot lists the parameters with their default as well. A value parameter that an
     instance can override is named, as the engine needs. A type parameter is named only where an instance sets it to
-    another type than the default.
+    another type than the default. None: the sets cannot be read and the module may have a type parameter.
     """
     try:
         info = design.module(module)
         snapshot = design.snapshot()
         types = design.type_parameters(module)
     except Exception:
-        return [({}, {})]
+        return None if _may_have_types(design, module) else [({}, {})]
     found: dict[tuple[tuple[str, str], ...], tuple[dict[str, str], dict[str, str]]] = {}
     for path in sorted(snapshot):
         snap = snapshot[path]
