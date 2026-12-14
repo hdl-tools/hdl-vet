@@ -49,6 +49,7 @@ The package `slang_adapter` is the only place that imports `pyslang`:
 | `design.py` | the class `Design` |
 | `loading.py` | the load cache and the loader |
 | `model.py` | modules and instances |
+| `typeparams.py` | the default of a type parameter, rewritten in a copy of a module |
 | `snapshots.py` | the structure of the design, for the comparison of the sign-off |
 | `diagnostics.py` | diagnostics, drivers, signals that are undriven or unused |
 | `pkgchain.py` | how a package gives a name through its imports and exports |

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import re
 import sys
 from typing import Any
@@ -101,6 +102,39 @@ def _resolved(t: Any) -> str:
     c = t.canonicalType
     text = _UNNAMED.sub("", str(c))
     return sys.intern(text if c.isFourState else f"{text} (two-state)")
+
+
+_UNKNOWN = itertools.count()
+
+
+def _deep(t: Any) -> str:
+    """The type as a key with every level behind its aliases: a member of a struct or union, an element of an array
+    and the base of an enum are expanded too, which `_resolved` does not do (it names a typedef inside a type).
+
+    A level that is not expanded here (a class, an associative array, an error) gives a key with a number that no
+    other key has, so that two such types are never taken for one.
+    """
+    c = t.canonicalType
+    shape = _shape(c)
+    return shape if shape.startswith("<unknown") else f"{c.bitWidth}:{shape}"  # a width guards every level
+
+
+def _shape(c: Any) -> str:
+    sk = pyslang.ast.SymbolKind
+    k = c.kind
+    if k in (sk.PackedStructType, sk.UnpackedStructType, sk.PackedUnionType, sk.UnpackedUnionType):
+        signed = " signed" if k in (sk.PackedStructType, sk.PackedUnionType) and c.isSigned else ""
+        signed += " tagged" if k in (sk.PackedUnionType, sk.UnpackedUnionType) and c.isTagged else ""
+        return f"{k.name}{signed}{{{';'.join(f'{m.name}:{_deep(m.type)}' for m in c)}}}"
+    if k == sk.EnumType:
+        return f"enum<{_deep(c.baseType)}>{{{','.join(f'{v.name}={v.value}' for v in c)}}}"
+    if k in (sk.PackedArrayType, sk.FixedSizeUnpackedArrayType):
+        return f"{k.name}[{c.fixedRange.left}:{c.fixedRange.right}]({_deep(c.elementType)})"
+    if k in (sk.DynamicArrayType, sk.QueueType):
+        return f"{k.name}[{_UNNAMED.sub('', str(c))}]({_deep(c.elementType)})"
+    if k in (sk.ScalarType, sk.PredefinedIntegerType, sk.FloatingType, sk.StringType, sk.VoidType):
+        return f"{k.name} {c}{'' if c.isFourState else ' (two-state)'}"
+    return f"<unknown {k.name} {next(_UNKNOWN)}>"
 
 
 _DIRECTIONS = {
@@ -354,6 +388,24 @@ class _SnapshotOps(_DesignHost):
                     if p.kind == sk.TypeParameter and p.isOverridden:
                         found[(str(p.name), str(p.targetType.type))] = None
         return list(found)
+
+    def type_parameters(self, module: str) -> dict[str, dict[str, tuple[str, str, bool]]]:
+        """For each instance of `module`, by path: its type parameters as name -> (the type as slang prints it,
+        the type with every level behind its aliases as `_deep` gives it, whether an instance sets it).
+        """
+        sk = pyslang.ast.SymbolKind
+        out: dict[str, dict[str, tuple[str, str, bool]]] = {}
+        for sym in self._instances():
+            body = sym.body
+            if body.definition.name == module:
+                found: dict[str, tuple[str, str, bool]] = {}
+                for p in body.parameters:
+                    if p.kind == sk.TypeParameter:
+                        t = p.targetType.type
+                        key = _deep(t)
+                        found[str(p.name)] = (str(t), key, bool(p.isOverridden))
+                out[str(sym.hierarchicalPath)] = found
+        return out
 
     def packed_ranges(self, module: str, name: str) -> list[tuple[str, tuple[tuple[int, int], ...]]]:
         """For each instance of `module`: (path, the packed dimensions of the port, net or variable `name`).

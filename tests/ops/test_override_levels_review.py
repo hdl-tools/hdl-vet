@@ -138,27 +138,32 @@ def both_levels(vet) -> None:
 
 @needs_yosys
 def test_a_type_parameter_at_another_type_is_never_proved(tmp_path):
-    """The branch for the wide type is changed by hand: at the default type nothing differs."""
+    """The branch for the wide type is changed by hand: at the default type nothing differs.
+
+    Until #50 the record was "error" (the type was not covered). Since #50 the module is compared at the type of
+    its instance (tests/ops/test_type_params.py), and the change is found there.
+    """
     design = typed(tmp_path)
     vet = design.vet()
     both_levels(vet)
     design.replace(vet, "leaf", b"begin : g_wide\n    assign p = q_r;", b"begin : g_wide\n    assign p = ~q_r;")
     result = vet.finish()
     leaf = [r for r in result.equivalence if r.module == "leaf"]
-    assert [r.status for r in leaf] == ["error"], result.report()
-    assert "T" in leaf[0].detail and "type" in leaf[0].detail
+    assert [r.status for r in leaf] == ["refuted"], result.report()
+    assert dict(leaf[0].params).get("T") == "logic[1:0]", result.report()
     assert records(result)["mid"] != "proved", result.report()
     assert not result.ok
 
 
 @needs_yosys
-def test_a_type_parameter_at_another_type_is_an_error_without_any_change_too(tmp_path):
+def test_a_type_parameter_at_another_type_is_compared_at_that_type(tmp_path):
+    """Until #50 this was "error" without any change; since #50 the module is compared at the type it is used at."""
     design = typed(tmp_path)
     vet = design.vet()
     both_levels(vet)
     result = vet.finish()
-    assert records(result)["leaf"] == "error", result.report()
-    assert not result.ok
+    assert records(result) == {"leaf": "proved", "mid": "proved"}, result.report()
+    assert result.ok
 
 
 @needs_yosys

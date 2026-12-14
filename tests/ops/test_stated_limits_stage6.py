@@ -16,9 +16,9 @@ L9  A file that cannot be read by itself. A comment added to a file that uses a 
 L10 An `interface class` in a module makes a raw splice in it outside the modules: refused with
     no waiver, and in `Result.outside` with one. The same splice in a module without it is
     inside.
-L11 A type parameter at another type than its default. A harmless raw splice in such a module
-    gives the record "error", and the detail names the parameter. The engine is not asked. At
-    the default type the engine is asked.
+L11 A type parameter at another type than its default. Until #50 the engine was not asked for such a
+    module; since #50 it is asked at that type too (tests/ops/test_type_params.py). With an engine that
+    fails, the record is "error" at both types.
 L12 `__LINE__`. The header line that hdl-vet writes into a changed file moves every line down by
     one. A port whose width is `__LINE__` changes, and the sign-off fails on it.
 L13 Time. A `connect` that follows an `add_port` loads the design again. After an `add_wire` it
@@ -220,12 +220,7 @@ def test_a_harmless_splice_beside_a_type_parameter_at_another_type_is_an_error(t
     (record,) = result.equivalence
     assert (record.module, record.status) == ("leaf", "error")
     assert not result.ok
-    if wide:
-        assert record.detail == (
-            "the type parameter T is set to the type logic[1:0], not to its default: the check does not cover it"
-        )
-    else:
-        assert "the engine was asked" in record.detail, record.detail
+    assert "the engine was asked" in record.detail, record.detail
 
 
 # --- L12: __LINE__ --------------------------------------------------------------------------------
