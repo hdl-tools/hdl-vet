@@ -41,7 +41,8 @@ from typing import TYPE_CHECKING, Any
 
 from hdl_vet import equiv
 from hdl_vet.enables import Enable, follow
-from hdl_vet.slang_adapter import Design
+from hdl_vet.slang_adapter import AdapterError, Design, ModuleInfo
+from hdl_vet.slang_adapter.typeparams import retype, type_keys, unequal_types
 
 if TYPE_CHECKING:
     from hdl_vet.session import Session
@@ -197,7 +198,10 @@ def prove(
             own = list(dict.fromkeys(op.enable for op in by_module[module] if op.kind in _ENABLED))
             ties = list(dict.fromkeys([*own, *ways.carried.get(module, [])]))
             use = {name: pins for name, pins in inert.items() if name in below[module]}
-            moved = _moved_params(session, design, module)
+            moved = _moved_params(session, design, module, trees)
+            sets = _param_sets(design, module, trees)
+            if sets is None:  # the sets cannot be read and the module has a type parameter: never the defaults only
+                sets, moved = [({}, {})], {"*": f"the parameter sets of {module} could not be read"}
             done[module] = [
                 _judge(
                     session,
@@ -213,8 +217,9 @@ def prove(
                     reads,
                     moved,
                     kept,
+                    wanted,
                 )
-                for params in _param_sets(design, module)
+                for params, wanted in sets
             ]
             if ties and all(record.status == "proved" for record in done[module]):
                 inert[module] = ties  # a module with no enable is not inert: its parent is compared with it inside
@@ -256,6 +261,7 @@ def _judge(
     reads: dict[str, str],
     moved: dict[str, str],
     kept: dict[str, Answer],
+    wanted: dict[str, str],
 ) -> Record:
     labels = list(dict.fromkeys(op.label for op in ops))  # a module with several raw splices has one label
     waivers = list(dict.fromkeys((op.label, op.waiver) for op in ops if op.waiver is not None))
@@ -263,17 +269,23 @@ def _judge(
     everything_waived = all(op.waiver is not None for op in ops)
     if everything_waived and not equiv.available():
         return Record(module, params, labels, "waived", "", waiver, None, enables, waivers)
-    try:
-        wrong = _other_types(design, module)
-    except Exception:
-        wrong = "the type parameters of the module could not be read"
-    wrong = wrong or reads.get(module) or moved.get(_key(params)) or moved.get("*")
+    wrong = reads.get(module) or moved.get(_key(params)) or moved.get("*")
+    types = {name: text for name, text in params.items() if name in wanted}
+    values = {name: text for name, text in params.items() if name not in wanted}
+    sides: tuple[equiv.Source, equiv.Source] | None = None
+    if wrong is None and types:
+        try:
+            sides = trees.typed(design, module, types, values, wanted)
+        except AdapterError as exc:  # a type that the copy cannot be shown to read right: never proved
+            wrong = str(exc)
+        except Exception as exc:
+            wrong = f"the type parameter {', '.join(types)} of {module} could not be set in a copy: {exc}"
     if wrong is not None:  # the proof is at the values of the value parameters only: never proved, never inert
         status = "waived" if everything_waived else "error"
         return Record(module, params, labels, status, wrong, waiver, "error", enables, waivers)
     status, detail, seen = "error", "", False
     try:
-        gold, gate = trees.sources()
+        gold, gate = sides or trees.sources()
         same = _same_children(session, design, module, logic, memo)
         used = inert
         tie = dict.fromkeys(enables, 0)
@@ -290,7 +302,7 @@ def _judge(
                 ]
             )
             if key not in kept:
-                got = equiv.check(gold, gate, module, params=params, tie=tie, same=same, **more)
+                got = equiv.check(gold, gate, module, params=values, tie=tie, same=same, **more)
                 if got.status == "refuted" or (got.status == "proved" and not got.undefined_seen):  # R3, R5
                     kept[key] = SimpleNamespace(
                         status=got.status,
@@ -377,49 +389,35 @@ def _bound_from_outside(
                     found.setdefault(module, note)
 
 
-def _other_types(design: Design, module: str) -> str | None:
-    """The complaint when an instance sets a type parameter of `module` to another type than its default.
-
-    The comparison is at the values of the value parameters. A type parameter is compared at its default
-    only, so a module with another type is not proved. A type is the default when the two texts are the
-    same without blanks.
-    """
-    info = design.module(module)
-    for name, text in design.overridden_types(module):
-        default = next((p.default for p in info.params if p.name == name), None)
-        if default is None or "".join(default.split()) != "".join(text.split()):
-            return (
-                f"the type parameter {name} is set to the type {text}, not to its default: the check does not cover it"
-            )
-    return None
-
-
 def _key(params: dict[str, str]) -> str:
     return ",".join(f"{name}={value}" for name, value in sorted(params.items()))
 
 
-def _moved_params(session: Session, design: Design, module: str) -> dict[str, str]:
-    """For each set of parameter values of `module` in the edited design: the first parameter whose value at an
+def _moved_params(session: Session, design: Design, module: str, trees: _Trees) -> dict[str, str]:
+    """For each set of parameters of `module` in the edited design: the first parameter whose value (or type) at an
     instance differs from the one that the input design gives the same instance, as text; "*" when it cannot be told.
 
     The engine compares the two sides at one value of each parameter. A value that the edit changed (a default that
     a raw splice changed, or an override that `set_param` changed) is a change of the design that the comparison of the
-    module does not cover, so the record of that set is "error", never "proved".
+    module does not cover, so the record of that set is "error", never "proved". A type parameter is the same (P5).
     """
     found: dict[str, str] = {}
     try:
-        names = [name for name, kind in design.module(module).param_kinds.items() if kind == "value"]
+        info = design.module(module)
+        names = [name for name, kind in info.param_kinds.items() if kind in ("value", "type")]
         before = session.baseline_snapshot()
+        types = design.type_parameters(module)
         for path, snap in sorted(design.snapshot().items()):
             old = before.get(path)
             if snap.module != module or old is None or old.module != module:
                 continue
-            values = {name: snap.params[name] for name in names if name in snap.params}
+            key = _key(_set_of(info, snap.params, types.get(path, {}), trees, module))
             for name in names:
                 if name in old.params and name in snap.params and old.params[name] != snap.params[name]:
+                    what = "type parameter" if info.param_kinds[name] == "type" else "parameter"
                     found.setdefault(
-                        _key(values),
-                        f"the parameter {name} of {module} is {old.params[name]} in the input design and "
+                        key,
+                        f"the {what} {name} of {module} is {old.params[name]} in the input design and "
                         f"{snap.params[name]} in the edited design at {path}: one value is used for both sides",
                     )
     except Exception:
@@ -427,26 +425,68 @@ def _moved_params(session: Session, design: Design, module: str) -> dict[str, st
     return found
 
 
-def _param_sets(design: Design, module: str) -> list[dict[str, str]]:
-    """The sets of values of the overridable parameters the module is elaborated with, as text.
+def _set_of(
+    info: ModuleInfo,
+    params: dict[str, str],
+    types: dict[str, tuple[str, str, bool]],
+    trees: _Trees,
+    module: str,
+) -> dict[str, str]:
+    """The parameters of one instance that name its set: each value, and each type that an instance sets and that
+    is not shown to be the default. The default is what the compiler elaborates for the module alone at the values
+    of the instance, and the type is it only when the two resolve to the same type (P8); in doubt it is named."""
+    values = {name: params[name] for name, kind in info.param_kinds.items() if kind == "value" and name in params}
+    defaults = trees.defaults(module, values) if any(t[2] for t in types.values()) else {}
+    found = dict(values)
+    for name, kind in info.param_kinds.items():
+        if (
+            kind == "type"
+            and name in params
+            and name in types
+            and types[name][2]
+            and defaults.get(name) != types[name][1]
+        ):
+            found[name] = params[name]
+    return found
 
-    Every value is given: the snapshot lists the parameters with their default as well. Nothing but
-    value parameters that an instance can override is named, as the engine needs.
+
+def _may_have_types(design: Design, module: str) -> bool:
+    """True unless the module is known to have no type parameter."""
+    try:
+        return "type" in design.module(module).param_kinds.values()
+    except Exception:
+        return True
+
+
+def _param_sets(design: Design, module: str, trees: _Trees) -> list[tuple[dict[str, str], dict[str, str]]] | None:
+    """The sets of parameters the module is elaborated with, as text, each with the type behind the aliases of its
+    types (name -> text; a name with two types behind it gets one that never matches).
+
+    Every value is given: the snapshot lists the parameters with their default as well. A value parameter that an
+    instance can override is named, as the engine needs. A type parameter is named only where an instance sets it to
+    another type than the default. None: the sets cannot be read and the module may have a type parameter.
     """
     try:
-        kinds = design.module(module).param_kinds
+        info = design.module(module)
         snapshot = design.snapshot()
+        types = design.type_parameters(module)
     except Exception:
-        return [{}]
-    names = [name for name, kind in kinds.items() if kind == "value"]
-    found: dict[tuple[tuple[str, str], ...], dict[str, str]] = {}
+        return None if _may_have_types(design, module) else [({}, {})]
+    found: dict[tuple[tuple[str, str], ...], tuple[dict[str, str], dict[str, str]]] = {}
     for path in sorted(snapshot):
         snap = snapshot[path]
         if snap.module != module:
             continue
-        values = {name: snap.params[name] for name in names if name in snap.params}
-        found.setdefault(tuple(sorted(values.items())), values)
-    return [found[key] for key in sorted(found)] or [{}]
+        values = _set_of(info, snap.params, types.get(path, {}), trees, module)
+        wanted = {name: types[path][name][1] for name in values if name in types.get(path, {})}
+        key = tuple(sorted(values.items()))
+        if key in found:
+            for name, text in wanted.items():
+                if found[key][1][name] != text:
+                    found[key][1][name] = "\0 two types"
+        else:
+            found[key] = (values, wanted)
+    return [found[key] for key in sorted(found)] or [({}, {})]
 
 
 # --- `same`: the children that did not change -----------------------------------------------------
@@ -564,6 +604,8 @@ class _Trees:
         self._folder = folder
         self._pair: tuple[equiv.Source, equiv.Source] | None = None
         self._digest: str | None = None
+        self._typed: dict[str, tuple[equiv.Source, equiv.Source]] = {}
+        self._defaults: dict[str, dict[str, str]] = {}
 
     def digest(self) -> str:
         """A hash of both sides from the text the session holds (R6, R7), not from the written files."""
@@ -603,13 +645,13 @@ class _Trees:
     def clean(self, text: str) -> str:
         """`text` with the path of the temporary folder taken out: a file is named by its path in the design."""
         found = text
-        for name in ("gold", "gate"):
+        for name in ("gold", "gate", *(f"t{n}/{side}" for n in range(len(self._typed)) for side in ("gold", "gate"))):
             for form in self._forms(self._folder / name):
                 found = re.sub(re.escape(form) + r"[/\\]?", "", found, flags=re.IGNORECASE)
         for form in self._forms(self._folder):
             found = re.sub(re.escape(form) + r"[/\\]?", "", found, flags=re.IGNORECASE)
         # Any other spelling of the folder, such as the mount point of the Yosys runtime on POSIX.
-        other = r"[^\s'\"()]*" + re.escape(self._folder.name) + r"(?:[/\\](?:gold|gate))?[/\\]?"
+        other = r"[^\s'\"()]*" + re.escape(self._folder.name) + r"(?:[/\\]t\d+)?(?:[/\\](?:gold|gate))?[/\\]?"
         return re.sub(other, "", found, flags=re.IGNORECASE)
 
     @staticmethod
@@ -622,15 +664,54 @@ class _Trees:
             self._pair = (self._write("gold", False), self._write("gate", True))
         return self._pair
 
-    def _write(self, name: str, edited: bool) -> equiv.Source:
+    def defaults(self, module: str, values: dict[str, str]) -> dict[str, str]:
+        """The resolved type of each type parameter of `module` at its default and at `values`, as the compiler
+        elaborates the module alone on both sides, where the two agree; {} when it cannot be told."""
+        key = json.dumps([module, sorted(values.items())])
+        if key not in self._defaults:
+            try:
+                gold, gate = (type_keys(x.files, x.incdirs, x.defines, module, values) for x in self.sources())
+                self._defaults[key] = {n: k for n, k in gate.items() if gold.get(n) == k}  # the same on both sides
+            except Exception:
+                self._defaults[key] = {}
+        return self._defaults[key]
+
+    def typed(
+        self, design: Design, module: str, types: dict[str, str], values: dict[str, str], wanted: dict[str, str]
+    ) -> tuple[equiv.Source, equiv.Source]:
+        """Both sides with the default of each type parameter in `types` replaced in `module` (P2).
+
+        Each copy is then read as the top module at `values`: the type parameter must have the type of `wanted`,
+        else the copy is not the instance and AdapterError says which one (P4, P7).
+        """
+        key = json.dumps([module, sorted(types.items()), sorted(values.items()), sorted(wanted.items())])
+        if key not in self._typed:
+            session = self._session
+            sub = f"t{len(self._typed)}"
+            sides = []
+            for name, edited, known in (("gold", False, session.baseline), ("gate", True, design)):
+                info = known.module(module)
+                data = session.text(info.path) if edited else session.original(info.path)
+                sides.append(self._write(name, edited, sub, {info.path: retype(info, data, types)}))
+            for side in sides:
+                bad = unequal_types(side.files, side.incdirs, side.defines, module, values, wanted)
+                if bad is not None:
+                    raise AdapterError(
+                        f"the type parameter {bad} of {module} is set to the type {types[bad]}, which the module "
+                        "does not read as that type: the check does not cover it"
+                    )
+            self._typed[key] = (sides[0], sides[1])
+        return self._typed[key]
+
+    def _write(self, name: str, edited: bool, sub: str = "", patch: dict[Path, bytes] | None = None) -> equiv.Source:
         session = self._session
-        base = self._folder / name
+        base = self._folder / sub / name
         root = session.layout_root
         listing = session.filelist
         for path in session.files:
             dest = base / path.relative_to(root)
             dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_bytes(session.text(path) if edited else session.original(path))
+            dest.write_bytes((patch or {}).get(path) or (session.text(path) if edited else session.original(path)))
         files = [base / path.relative_to(root) for path in listing.files]
         if edited:
             for out, data in session.added.items():
