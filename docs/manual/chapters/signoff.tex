@@ -595,7 +595,8 @@ The kinds are:
 \item[port-type-changed] The direction and width stay, but the declared type differs. The
   type starts with the kind of the net of the port, or \code{var} for a variable. So
   \code{wire logic} and \code{wand logic} differ, and so do \code{wire logic} and
-  \code{var logic}.
+  \code{var logic}. The type behind a \code{typedef} name is compared too, at every level.
+  A \code{typedef} that changes under the same name gives this change.
 \item[connection-changed] The connection of a port has other text.
 \item[delay-changed] The delay of a gate primitive has other text, for example
   \code{\#2} against \code{\#5}. Adding or removing a delay is such a change too.

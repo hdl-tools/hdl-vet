@@ -144,7 +144,8 @@ Items that say so were not checked by a test.
 
   The start value of a declaration is not compared:
   \code{logic x = 4'd1} and \code{wire x = \{4\{a\}\}}. The body of a class is not
-  compared.
+  compared. The type of a declaration is compared at every level. A class, an event or an
+  associative array inside it is compared by its kind only.
 
   An implicit net that a run adds or removes is not compared. The connection or the
   assignment that makes it is judged instead. \apiname{Instance.replace_module} takes a port

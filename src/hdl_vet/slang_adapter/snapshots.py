@@ -105,6 +105,7 @@ def _resolved(t: Any) -> str:
 
 
 _UNKNOWN = itertools.count()
+_UNKNOWN_N = re.compile(r" \d+(?=>)")  # the counter of an unreadable level differs per run
 
 
 def _deep(t: Any) -> str:
@@ -231,6 +232,7 @@ class _SnapshotOps(_DesignHost):
         ports: dict[str, tuple[str, int]] = {}
         port_types: dict[str, str] = {}
         port_resolved: dict[str, str] = {}
+        port_deep: dict[str, str] = {}
         conns: dict[str, str] = {}
         modports: dict[str, str] = {}
         for port in body.portList:
@@ -241,6 +243,10 @@ class _SnapshotOps(_DesignHost):
                 lead = f"{{{', '.join(kinds)}}} " if port.kind == sk.MultiPort else f"{kinds[0]} " if kinds[0] else ""
                 port_types[port.name] = f"{lead}{port.type}"
                 port_resolved[port.name] = _resolved(port.type)
+                # a multiport is keyed by each member, as the joined type loses the sign and the state of a member
+                members = [q.internalSymbol.type for q in port.ports] if port.kind == sk.MultiPort else [port.type]
+                keys = [_UNKNOWN_N.sub("", _deep(t)) for t in members]
+                port_deep[port.name] = keys[0] if len(keys) == 1 and port.kind != sk.MultiPort else repr(tuple(keys))
             else:
                 ports[port.name] = ("interface", 0)
                 modports[port.name] = ""
@@ -259,6 +265,7 @@ class _SnapshotOps(_DesignHost):
                 if conn.port.name in modports and conn.ifaceConn is not None and conn.ifaceConn[1] is not None:
                     modports[conn.port.name] = conn.ifaceConn[1].name
         decls: dict[str, str] = {}
+        deep: dict[str, str] = {}
         attrs: dict[str, str] = {}
         self._add_attrs(attrs, "instance:", sym.syntax, sym)
         self._add_attrs(attrs, "module:", body.definition.syntax, body.definition)
@@ -291,7 +298,7 @@ class _SnapshotOps(_DesignHost):
                 if not holders:
                     holders = [port.syntax]
                 self._add_attrs(attrs, f"port.{port.name}:", holders, port)
-        self._declarations(body, "", own, decls, attrs)
+        self._declarations(body, "", own, decls, attrs, deep)
         return InstanceSnap(
             body.definition.name,
             params,
@@ -302,6 +309,8 @@ class _SnapshotOps(_DesignHost):
             modports=modports,
             attrs=attrs,
             decls=decls,
+            decl_deep=deep,
+            port_deep=port_deep,
         )
 
     def _add_attrs(self, out: dict[str, str], key: str, syntax: Any, sym: Any) -> None:
@@ -336,7 +345,7 @@ class _SnapshotOps(_DesignHost):
             out[key + name] = ", ".join(texts)
 
     def _declarations(
-        self, scope: Any, prefix: str, ports: set[str], out: dict[str, str], attrs: dict[str, str]
+        self, scope: Any, prefix: str, ports: set[str], out: dict[str, str], attrs: dict[str, str], deep: dict[str, str]
     ) -> None:
         """Add the nets and variables of `scope` to `out`, those of built generate blocks under their names.
 
@@ -357,17 +366,18 @@ class _SnapshotOps(_DesignHost):
                         else f"{'implicit ' if implicit else ''}net {_net_name(m.netType)}"
                     )
                     out[prefix + m.name] = f"{kind} {_resolved(m.type)}"
+                    deep[prefix + m.name] = _UNKNOWN_N.sub("", _deep(m.type))  # an unreadable level: a stable text
                     if not implicit:
                         self._add_attrs(attrs, f"decl.{prefix}{m.name}:", m.syntax, m)
             elif k == sk.NetType:
                 out[prefix + m.name] = _nettype_text(m)
             elif k == sk.GenerateBlock:
                 if not m.isUninstantiated:
-                    self._declarations(m, f"{prefix}{m.name}.", ports, out, attrs)
+                    self._declarations(m, f"{prefix}{m.name}.", ports, out, attrs, deep)
             elif k == sk.GenerateBlockArray:
                 for e in m.entries:
                     if not e.isUninstantiated:
-                        self._declarations(e, f"{prefix}{m.name}[{e.constructIndex}].", ports, out, attrs)
+                        self._declarations(e, f"{prefix}{m.name}[{e.constructIndex}].", ports, out, attrs, deep)
 
     def parameters_of(self, names: frozenset[str]) -> dict[str, dict[str, str]]:
         """The parameter values of each instance of a module in `names`, by hierarchical path.
