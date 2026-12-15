@@ -212,6 +212,8 @@ class InstanceSnap:
         default_factory=dict
     )  # "instance:N", "module:N", "port.P:N", "decl.D:N" -> value text
     decls: dict[str, str] = field(default_factory=dict)  # net and variable of the body -> "variable T" | "net N T"
+    port_deep: dict[str, str] = field(default_factory=dict)  # port -> the type at every level (`_deep`)
+    decl_deep: dict[str, str] = field(default_factory=dict)  # the same names -> the type at every level (`_deep`)
 
 
 @dataclass(frozen=True)

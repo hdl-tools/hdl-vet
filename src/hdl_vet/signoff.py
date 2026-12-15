@@ -160,7 +160,9 @@ def diff_snapshots(before: Mapping[str, InstanceSnap], after: Mapping[str, Insta
             for n in set(a.decls) | set(b.decls):
                 dx, dy = a.decls.get(n), b.decls.get(n)
                 if dx != dy and not (None in (dx, dy) and (dx or dy or "").startswith("implicit ")):
-                    out.append(Change("declaration-changed", path, n, a.decls.get(n), b.decls.get(n)))
+                    out.append(Change("declaration-changed", path, n, dx, dy))
+                elif dx is not None and dy is not None and a.decl_deep.get(n) != b.decl_deep.get(n):
+                    out.append(Change("declaration-changed", path, n, dx, f"{dy} (the type differs inside)"))
         for n in set(a.attrs) | set(b.attrs):
             if a.attrs.get(n) != b.attrs.get(n) and _attr_compared(n, a, b, same):
                 out.append(Change("attribute-changed", path, n, a.attrs.get(n), b.attrs.get(n)))
@@ -177,6 +179,8 @@ def diff_snapshots(before: Mapping[str, InstanceSnap], after: Mapping[str, Insta
                 ta, tb = a.port_types.get(n), b.port_types.get(n)
                 if ta is not None and tb is not None and ta != tb:
                     out.append(Change("port-type-changed", path, n, ta, tb))
+                elif ta is not None and a.port_deep.get(n) != b.port_deep.get(n):  # the same spelling, another type
+                    out.append(Change("port-type-changed", path, n, ta, f"{tb} (the type behind the name differs)"))
         for n in set(a.modports) & set(b.modports):
             if a.modports[n] != b.modports[n]:
                 out.append(Change("modport-changed", path, n, a.modports[n], b.modports[n]))
