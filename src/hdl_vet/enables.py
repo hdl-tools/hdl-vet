@@ -11,14 +11,18 @@ in the edited design and at the pin of the enable. The rules are the docstring o
 - "not off" otherwise. The way ends there, and the sign-off fails unless every operation that uses the enable
   has a waiver (then the record is "waived").
 
-This is the connection as the adapter reads it from the edited design (`hdl_vet.slang_adapter`), by the
-connection only: a gate, a register or a wire on the way makes a pin "not off". No Yosys is needed.
+This is the connection as the adapter reads it from the edited design (`hdl_vet.slang_adapter`). A pin that the
+connection does not settle is given to the proof of `hdl_vet.equiv_pin` (rule E2), which `follow` gets as a
+function: "off" when the pin is 0 whatever the free values are, "carried" when it is 0 once the new ports of the
+parent in its cone are 0 (each is then followed up), else "not off". Without Yosys, or when the proof does not
+run, a gate, a register or a wire on the way makes a pin "not off". A pin off or carried by the connection alone
+needs no Yosys.
 """
 
 from __future__ import annotations
 
 from collections import deque
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol
 
@@ -89,14 +93,21 @@ class Ways:
 
     records: list[Enable] = field(default_factory=list)
     carried: dict[str, list[str]] = field(default_factory=dict)
+    # (parent, child) pairs whose pin is off or carried only by the proof of E2: the child is not inert there
+    proved: set[tuple[str, str]] = field(default_factory=set)
 
 
-def follow(session: Session, design: Design, ops: Sequence[_Op]) -> Ways:
+# (parent module, instance, pin, new input ports of the parent) -> the ports to hold at 0, or None when not proved
+Proof = Callable[[str, str, str, list[str]], "list[str] | None"]
+
+
+def follow(session: Session, design: Design, ops: Sequence[_Op], proof: Proof | None = None) -> Ways:
     """The way of each enable of `ops` up to the top, over every elaborated instance of the edited `design`.
 
     The adapter resolves each connection: a name is the port of the parent only when the compiler resolves it
     to that port (a local signal of a generate block with the same name is not). Each elaboration of the parent
-    counts, so one instance of the module can give several records.
+    counts, so one instance of the module can give several records. A pin that the connection does not settle
+    is given to `proof` (rule E2 of `tests/ops/test_enable_proof.py`) when there is one.
     """
     old_ports: dict[str, set[str]] = {}
 
@@ -113,19 +124,29 @@ def follow(session: Session, design: Design, ops: Sequence[_Op]) -> Ways:
     work: deque[tuple[str, str, list[str]]] = deque((op.module, op.enable, [op.label]) for op in ops)
     found: dict[tuple[str, str, str, str], tuple[str, list[str]]] = {}  # (parent, instance, pin, text) -> status, ops
     carried: dict[str, list[str]] = {}
+    proved: set[tuple[str, str]] = set()
     seen: set[tuple[str, str, str, str]] = set()
+    ports: dict[tuple[str, str, str, str], list[str]] = {}  # the ports that a carried pin hands up
     while work:
         child, pin, labels = work.popleft()
         for conn in design.pin_connections(child, pin):
             key = (conn.parent, conn.instance, pin, conn.text)
             if key not in found:
                 old = baseline_ports(conn.parent)
+                ports[key] = [conn.port]
                 if conn.kind == "zero":
                     status = "off"
                 elif conn.kind == "port" and old is not None and conn.port not in old:
                     status = "carried"
                 else:
                     status = "not off"
+                    got = None
+                    if proof is not None and conn.text and old is not None:
+                        new = sorted(p.name for p in design.module(conn.parent).ports if p.direction == "input")
+                        got = proof(conn.parent, conn.instance, pin, [n for n in new if n not in old])
+                    if got is not None:
+                        status, ports[key] = ("carried" if got else "off"), got
+                        proved.add((conn.parent, child))
                 found[key] = (status, [])
             status, operations = found[key]
             new = [name for name in labels if name not in operations]
@@ -134,13 +155,14 @@ def follow(session: Session, design: Design, ops: Sequence[_Op]) -> Ways:
             seen.add(key)
             operations.extend(new)
             if status == "carried":
-                if conn.port not in carried.setdefault(conn.parent, []):
-                    carried[conn.parent].append(conn.port)
-                work.append((conn.parent, conn.port, new))
+                for name in ports[key]:
+                    if name not in carried.setdefault(conn.parent, []):
+                        carried[conn.parent].append(name)
+                    work.append((conn.parent, name, new))
     records: list[Enable] = []
     for (parent, instance, pin, text), (status, operations) in found.items():
         operations.sort(key=order.__getitem__)
         if status == "not off" and all(waivers[name] is not None for name in operations):
             status = "waived"
         records.append(Enable(parent, instance, pin, text, status, operations))
-    return Ways(records, carried)
+    return Ways(records, carried, proved)

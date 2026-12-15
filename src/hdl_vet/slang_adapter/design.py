@@ -15,13 +15,14 @@ from hdl_vet.slang_adapter.model import _ModelOps
 from hdl_vet.slang_adapter.pins import _PinOps
 from hdl_vet.slang_adapter.records import AdapterError, Diag, InstanceSnap, ModuleInfo
 from hdl_vet.slang_adapter.snapshots import _SnapshotOps
+from hdl_vet.slang_adapter.synthesis import _SynthesisOps
 from hdl_vet.slang_adapter.text import _BOM, _key
 
 if TYPE_CHECKING:
     from hdl_vet.slang_adapter.loading import _Loader, _Shared
 
 
-class Design(_DiagnosticsOps, _SnapshotOps, _HierRefOps, _FieldOps, _ModelOps, _PinOps):
+class Design(_DiagnosticsOps, _SnapshotOps, _HierRefOps, _FieldOps, _ModelOps, _PinOps, _SynthesisOps):
     def __init__(
         self,
         fl: Filelist,

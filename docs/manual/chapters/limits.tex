@@ -396,13 +396,55 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   module and looks at the connections (section~\ref{sec:enable}). That is not a proof.
   % pinned: tests/ops/test_override.py::test_the_proof_is_of_the_edited_module_only,
   %   tests/ops/test_override_levels.py::test_not_off_without_a_waiver_fails_the_sign_off
-\item \textbf{The way of an enable goes by the connection.} A pin is off only when it
-  connects a constant 0 or a new input port of the parent. An enable that goes through a
-  gate, a register or a wire is \emph{not off}, although it can be 0 in fact. Give the
-  operation a waiver. The sign-off then passes, and it shows the waiver.
+\item \textbf{The proof of an enable pin is of logic only.} Yosys proves a pin through
+  logic in the parent, and every flop, latch, memory and child output can take any value
+  there. A flop that is reset to 0 and never set holds a pin at 0, yet the pin is
+  \emph{not off}. Without Yosys, an enable that goes through a gate or a wire is
+  \emph{not off} too. Give the operation a waiver, and the sign-off passes and shows it.
   % pinned: tests/ops/test_override_levels.py::test_another_connection_at_the_top_is_not_off,
   %   tests/ops/test_override_levels.py::test_not_off_without_a_waiver_fails_the_sign_off,
-  %   tests/ops/test_override_levels_review.py::test_what_off_is
+  %   tests/ops/test_override_levels_review.py::test_what_off_is,
+  %   tests/ops/test_enable_proof.py::test_a_flop_held_at_0_is_not_off
+\item \textbf{The proof of an enable pin takes the inputs as defined.} An input port of the
+  parent is 0 or 1 in the proof, as in the comparison. A pin such as
+  \code{en\_i[0] === 1'bz} is \emph{off}, also when the design above drives that bit with a
+  z. In a simulation the pin is then 1.
+  % pinned: tests/ops/test_enable_proof_review.py::test_an_input_is_taken_as_defined
+\item \textbf{Some parents get no proof of an enable pin.} The proof needs each bit of the
+  parent to have one driver, and the tool does not count the drivers in every parent. It
+  gives no proof for a parent with an interface, an instance array, a drive strength, or a
+  child that lists a port twice. It gives none either for a named output port of net type, or
+  for a concatenation that is driven. A module that drives its own input port of net
+  type stops every proof in the design. Such a pin is \emph{not off}, unless its connection is
+  a 0 or a new port.
+  % pinned: tests/ops/test_enable_proof_review.py::test_a_parent_with_an_interface_instance_is_not_proved,
+  %   tests/ops/test_enable_proof_review.py::test_one_assign_that_writes_a_bit_twice_is_two_drivers,
+  %   tests/ops/test_enable_proof_review.py::test_an_output_net_that_the_parent_reads_is_not_proved,
+  %   tests/ops/test_enable_proof_review.py::test_a_child_that_drives_its_input_net_is_a_driver,
+  %   tests/ops/test_enable_proof_review.py::test_a_child_that_lists_a_port_twice_joins_two_nets,
+  %   tests/ops/test_enable_proof_review.py::test_a_drive_strength_is_not_proved
+\item \textbf{The proof of a pin reads the parent as synthesis does.} A design with a
+  conditional on \code{SYNTHESIS}, \code{YOSYS} or \code{\_\_slang\_\_}, or with a
+  \code{translate\_off} comment, gets no proof of any pin. So does a design that uses
+  \code{\_\_FILE\_\_}, or a macro that pastes a name. A simulation takes a \code{case} item with
+  an x or z bit when the value holds x, and Yosys never does. A design with such an item
+  gets no proof either.
+  % pinned: tests/ops/test_enable_proof_review.py::test_text_that_only_synthesis_reads_gives_no_proof,
+  %   tests/ops/test_enable_proof_review.py::test_a_macro_under_a_synthesis_conditional_outside_the_module_gives_no_proof,
+  %   tests/ops/test_enable_proof_review.py::test_text_that_differs_in_a_simulation_gives_no_proof,
+  %   tests/ops/test_enable_proof_review.py::test_a_case_item_with_x_or_z_gives_no_proof
+\item \textbf{The proof of a pin reads procedural code as hardware.} So does the comparison. A
+  simulation keeps an old value in three cases, and the proof does not see it. They are an
+  incomplete sensitivity list, a read before the write in \code{always\_comb}, and a
+  \code{static} variable of a function. The proof reads an x as a 0 or a 1. In a
+  simulation a flop without a reset holds x, and \code{if (q == q)} takes its else branch.
+  % pinned: tests/ops/test_enable_proof_review.py::test_an_incomplete_sensitivity_list_is_read_as_hardware,
+  %   tests/ops/test_enable_proof_review.py::test_an_x_condition_is_read_as_a_0_or_a_1
+\item \textbf{A \code{define} stays in its file.} hdl-vet reads each file as its own
+  compilation unit, as slang does. Most simulators carry a \code{define} into the files read
+  after it. A design that depends on that is read alike by hdl-vet and by its proofs, but
+  not as such a simulator reads it.
+  % pinned: tests/ops/test_enable_proof_review.py::test_a_define_stays_in_its_file
 \item \textbf{A module that only carries an enable.} Such a module has no comparison. The
   sign-off trusts its connections as section~\ref{sec:enable} reads them.
   % pinned: tests/ops/test_stated_limits_stage11_ops.py::test_a_module_that_only_carries_an_enable_has_no_comparison,
@@ -584,9 +626,10 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   instance of a black box is on one side only. It gives \code{error} when the instance has
   other parameter values in the edited design than in the input design. It gives
   \code{error} when a pin of an enable is not the constant 0 after the ties. It gives
-  \code{error} when the pin is on a net with more than one driver. It does not follow a pin
-  through a gate, so a pin that is 0 only by logic gives \code{error}.
-  % pinned: tests/equiv/test_equiv_inert.py::test_a_black_box_with_other_values_is_an_error
+  \code{error} when the pin is on a net with more than one driver. A pin that is 0 only by
+  logic gives \code{error}, so the sign-off compares that parent with the child inside.
+  % pinned: tests/equiv/test_equiv_inert.py::test_a_black_box_with_other_values_is_an_error,
+  %   tests/ops/test_enable_proof.py::test_the_parent_is_compared_with_the_child_inside
 \item \textbf{A black box that the check cannot take.} The check cannot take the interface
   of a black box in two cases. A pin has a name that it cannot handle, as in an instance
   array or a generate loop. Or the child has a new port other than the enable pins. hdl-vet then
@@ -714,8 +757,10 @@ undefined values. A waiver is the way to go on when the check cannot judge.
 \item \textbf{Values and names.}
   A define with a value that has a dollar sign, a backslash or a line break gives
   \code{error}. A file name or an include folder with a quote, a backslash, a dollar sign
-  or a line break gives \code{error}.
+  or a line break gives \code{error}. So does an include folder with a comma, \code{*},
+  \code{?} or \code{[}, because Yosys splits it or reads it as a pattern.
   % pinned: tests/equiv/test_equiv_review.py::test_a_define_value_that_cannot_be_passed_on_is_an_error_answer,
+  %   tests/ops/test_enable_proof_review.py::test_an_include_folder_that_yosys_splits_is_refused,
   %   tests/ops/test_stated_limits_stage10.py::test_a_file_name_with_a_dollar_sign_is_an_error,
   %   tests/ops/test_stated_limits_stage10.py::test_an_include_folder_with_a_dollar_sign_is_an_error
 \item \textbf{Changes that the proof does not see.} Some changes of a port are

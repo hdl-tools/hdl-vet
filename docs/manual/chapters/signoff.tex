@@ -531,7 +531,9 @@ The transcript in section~\ref{sec:logic} shows the lines of the check.
 The proof ties the enable of an override to 0. The edited design must then have the enable
 at 0 in fact. For each module that has a logic operation, hdl-vet looks at each instance of
 the module in every elaboration of the edited design. It reads the connection of the pin of
-the enable from the design, as the compiler resolves it. It needs no Yosys.
+the enable from the design, as the compiler resolves it. A connection that is a 0 or a new
+port needs no Yosys. Any other connection is proved with Yosys in the parent, as the states
+below say.
 
 A module with two elaborations gives a record for each connection. The instance in a record is the path of
 the instance inside the parent, with the names of the generate blocks. A pin has one of
@@ -540,19 +542,29 @@ these states:
 \begin{description}
 \item[off] The pin connects a literal with the value 0, with no x or z digit. The base and
   the size are free. Examples are \code{1'b0}, \code{'0}, \code{'b0}, \code{8'h00},
-  \code{1'o0} and \code{0}. A literal with a sign marker, such as \code{1'sb0}, is not off.
-  A literal in brackets, a parameter and a macro are not off.
+  \code{1'o0} and \code{0}. A literal with a sign marker, a literal in brackets, a parameter
+  and a macro are not off by the connection. They go to the proof below.
 \item[carried] The pin connects an expression that is only the name of an input port of
   the parent. The compiler must resolve the name to that port. A local signal of a generate
   block with the same name is another signal. The parent of the input design does not have the
   port. The port is an enable of the parent now. hdl-vet applies the same rules to the
   instances of the parent.
-\item[not off] The pin connects anything else. Examples are a constant 1, a signal or a
-  port that the input design has, an expression, and no connection. A pin that is left out
-  counts as no connection. A \code{.*} connection counts as the signal of the same name.
+\item[not off] The proof does not hold, or it cannot run, for example without Yosys.
+  Examples are a constant 1, a signal or a port that the input design has, and no
+  connection. A pin that is left out counts as no connection. A \code{.*} connection counts as the signal of the same name.
 \item[waived] The state was \emph{not off}, and every operation that uses the enable has a
   waiver.
 \end{description}
+
+The proof takes a pin that the connection does not make off or carried. Yosys proves it in
+the parent, at each set of the parent's parameter values. The outputs of flops, latches,
+memories and child instances can take any value in the proof. An x or a z is not 0.
+
+When the pin is 0 for every value, the pin is \emph{off}. When the pin is 0 once the new input
+ports of the parent that it reads are 0, the pin is \emph{carried}. Each of these ports is
+then an enable of the parent. An example is \code{test\_en\_i \& en\_i[0]} with the new port
+\code{test\_en\_i}. The child is then not a black box in the comparison of that parent.
+Otherwise the pin is \emph{not off}.
 
 The way ends at a new input port of the top module. A record that is \emph{not off} fails
 the sign-off. The report shows it in one of these forms. The name is the module, the

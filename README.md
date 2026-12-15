@@ -26,7 +26,7 @@ The sign-off fails in these cases:
 - A later edit undid the result of an operation.
 - The equivalence check does not prove that an override has no effect when it is switched off.
 - The equivalence check does not prove that a module with a raw splice or a logic call is equal, and the call has no waiver.
-- The enable of an override is not off in the design, and the override has no waiver. A pin is off when it connects a constant 0 or a new input port of the parent.
+- The enable of an override is not off in the design, and the override has no waiver. A pin is off when it connects a constant 0 or a new input port of the parent. Yosys can also prove it 0 through logic in the parent.
 
 ## Status
 

@@ -17,7 +17,7 @@ The package has these parts:
 | `cli.py`, `project.py` | the command line and the project file |
 | `filelist.py`, `splice.py`, `listedit.py`, `paths.py` | the file list, the edits of text, small helpers |
 | `session.py`, `signoff.py`, `output.py`, `archive.py` | the session, the sign-off, the output tree, saved sessions |
-| `equiv.py`, `equiv_inert.py`, `equiv_first.py`, `prove.py`, `enables.py` | the equivalence check with Yosys, its checks of a child that stays a black box, the constraints of the first state of the flops, the proof of the logic operations at the sign-off, and the way of each enable up to the top |
+| `equiv.py`, `equiv_inert.py`, `equiv_first.py`, `equiv_pin.py`, `prove.py`, `enables.py` | the equivalence check with Yosys, its checks of a child that stays a black box, the constraints of the first state of the flops, the proof that an enable pin is 0 through logic in the parent, the proof of the logic operations at the sign-off, and the way of each enable up to the top |
 | `ops/` | the scripting interface |
 | `slang_adapter/` | all that reads the design with pyslang |
 
@@ -56,6 +56,7 @@ The package `slang_adapter` is the only place that imports `pyslang`:
 | `hierrefs.py` | hierarchical references, the drivers and the constants of a signal |
 | `facts.py` | for each instance, the signals that have no driver |
 | `pins.py` | the connection of a pin on every elaborated instance of a module |
+| `synthesis.py` | whether a source reads differently for a synthesis tool (`SYNTHESIS`, `translate_off`) |
 | `fields.py` | the fields of a struct that an expression reaches, as the compiler binds it |
 | `records.py`, `text.py` | the data classes, helpers for tokens and identifiers |
 | `host.py` | types only, for the type checker |
