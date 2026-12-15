@@ -530,15 +530,35 @@ class _SnapshotOps(_DesignHost):
         """
         if self._snap is not None:
             return self._snap.get(path)
-        try:
-            sym = self._comp.getRoot().lookupName(path)
-        except RuntimeError:  # slang cannot look up a name such as `top.module`
-            sym = None
+        sym = self._lookup_instance(path)
         if sym is None:
             return self.snapshot().get(path)
         if sym.kind != pyslang.ast.SymbolKind.Instance:
             return None
         return self._snap_of(sym, "." not in path)
+
+    def _lookup_instance(self, path: str) -> Any:
+        try:
+            return self._comp.getRoot().lookupName(path)
+        except RuntimeError:  # slang cannot look up a name such as `top.module`
+            return None
+
+    def port_deep(self, path: str, port: str) -> str | None:
+        """The type of a port of the instance at `path` with every level expanded (`_deep`), for a comparison.
+
+        Computed on demand: only a swap compares it. None when the instance or the port is not found.
+        """
+        sym = self._lookup_instance(path)
+        if sym is None:  # a path that lookup does not find (under an unnamed generate block): the walk reaches it
+            found: list[Any] = []
+            self._visit_instances(lambda s: found.append(s) if s.hierarchicalPath == path else None)
+            sym = found[0] if found else None
+        if sym is None or sym.kind != pyslang.ast.SymbolKind.Instance:
+            return None
+        for p in sym.body.portList:
+            if p.kind in (pyslang.ast.SymbolKind.Port, pyslang.ast.SymbolKind.MultiPort) and p.name == port:
+                return _deep(p.type)
+        return None
 
     def _through_port(self, port: Any, holder: Any, scope: Any) -> str | None:
         """The written connection of `port` when it names an interface port of `scope` (`.p(x)`, `.p(x[0])`).
