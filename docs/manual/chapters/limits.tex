@@ -84,10 +84,14 @@ Items that say so were not checked by a test.
     harmless edit beside one is \code{proved}. A property with an assertion and a
     \code{fork} give \code{error}, because Yosys does not read them.
     % pinned: tests/docs/test_limits_pinned.py::test_a_harmless_edit_beside_a_construct
-  \item A module with a type parameter at another type than its default is \code{error}.
-    On a large generated design, three of five leaf modules that were tried had one. A
-    harmless raw splice there needs a waiver.
-    % pinned: tests/ops/test_stated_limits_stage6.py::test_a_harmless_splice_beside_a_type_parameter_at_another_type_is_an_error
+  \item A module with a type parameter at another type than its default is compared at
+    that type. The type must mean the same inside the module, so a typedef of the parent
+    gives \code{error}. A type parameter in the body of the module, or with its default in
+    a macro or with no default, gives \code{error} too. Two types are the same when they match
+    at every level. The default value of a member of an unpacked struct does not count. The comparison does not model initial values, so no answer changes by it.
+    % pinned: tests/ops/test_type_params.py::test_a_type_local_to_the_parent_is_never_taken_wrongly,
+    %   tests/ops/test_type_params.py::test_a_default_that_cannot_be_rewritten_is_an_error,
+    %   tests/ops/test_type_params.py::test_a_type_is_the_same_only_at_every_level
   \item A comment can be a directive for another tool, such as \code{// synopsys
     translate_off} or \code{// synopsys full_case}. hdl-vet reads it as a comment. A splice
     that adds or removes one needs nothing, and no comparison sees it.
@@ -140,7 +144,8 @@ Items that say so were not checked by a test.
 
   The start value of a declaration is not compared:
   \code{logic x = 4'd1} and \code{wire x = \{4\{a\}\}}. The body of a class is not
-  compared.
+  compared. The type of a declaration is compared at every level. A class, an event or an
+  associative array inside it is compared by its kind only.
 
   An implicit net that a run adds or removes is not compared. The connection or the
   assignment that makes it is judged instead. \apiname{Instance.replace_module} takes a port
@@ -719,13 +724,14 @@ undefined values. A waiver is the way to go on when the check cannot judge.
 \item \textbf{Delays.} A driver with a delay, such as \code{assign #1 n = x;}, gives
   \code{error}.
   % pinned: tests/docs/test_limits_pinned.py::test_a_changed_delay_is_an_error
-\item \textbf{Parameters.} A parameter with a string value gives \code{error}. The check
-  does not cover a type parameter that an instance sets to another type than its default.
-  The record of that module is \code{error}, and the detail names the parameter. The module
-  is never a black box. A type parameter at its default is compared as before.
+\item \textbf{Parameters.} A parameter with a string value gives \code{error}. A type
+  parameter that an instance sets to another type is compared at that type. The copies that
+  Yosys reads have the default of the parameter replaced by the type. A type that the edit
+  changed gives \code{error}, as a changed value does.
   % pinned: tests/equiv/test_equiv_limits.py::test_a_parameter_with_a_string_value_is_an_error_at_the_sign_off,
   %   tests/ops/test_override_levels_review.py::test_a_type_parameter_at_another_type_is_never_proved,
-  %   tests/ops/test_override_levels_review.py::test_a_type_parameter_at_its_default_is_compared
+  %   tests/ops/test_override_levels_review.py::test_a_type_parameter_at_its_default_is_compared,
+  %   tests/ops/test_type_params.py::test_a_type_that_the_edit_changed_is_an_error
 \item \textbf{Values and names.}
   A define with a value that has a dollar sign, a backslash or a line break gives
   \code{error}. A file name or an include folder with a quote, a backslash, a dollar sign

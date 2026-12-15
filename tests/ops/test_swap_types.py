@@ -24,6 +24,8 @@ Rules
     Y4  The sign-off is not touched. `InstanceSnap` gains `port_resolved` beside
         `port_types`, and the sign-off keeps reading `port_types`, so a port whose typedef
         is replaced by another typedef of the same bits is still `port-type-changed`.
+        Since #217 (D5 in `tests/core/test_declarations_deep.py`) the sign-off also reads the
+        type behind the spelling, so a typedef that changes under the same name is a change.
     Y5  An unpacked dimension is part of the resolved type too, so it is still seen.
     Y6  An override of a type parameter is kept when the new module has a type parameter
         of that name.
@@ -163,7 +165,7 @@ def test_the_sign_off_reads_the_spelling_and_not_the_resolved_type():
     the snapshot itself made resolved, a port whose typedef changed would pass unreported.
     """
 
-    def snap(spelled: str, resolved: str) -> InstanceSnap:
+    def snap(spelled: str, resolved: str, deep: str = "") -> InstanceSnap:
         return InstanceSnap(
             module="m",
             params={},
@@ -171,6 +173,7 @@ def test_the_sign_off_reads_the_spelling_and_not_the_resolved_type():
             connections={},
             port_types={"a": spelled},
             port_resolved={"a": resolved},
+            port_deep={"a": deep or resolved},
         )
 
     changed = diff_snapshots(
@@ -179,12 +182,14 @@ def test_the_sign_off_reads_the_spelling_and_not_the_resolved_type():
     )
     assert [(c.kind, c.name) for c in changed] == [("port-type-changed", "a")]
 
-    # The other way round: the sign-off does not read the resolved type at all.
-    same = diff_snapshots(
-        {"t": snap("byte_t", "logic[7:0]")},
-        {"t": snap("byte_t", "bit[7:0]")},
+    # The other way round. Until #217 the sign-off did not read the type behind the spelling,
+    # and this case was asserted to give no change. That was the hole of #217 (D5): a typedef
+    # that becomes two-state under the same name passed the sign-off. Updated by the planner.
+    behind = diff_snapshots(
+        {"t": snap("byte_t", "logic[7:0]", "8:logic")},
+        {"t": snap("byte_t", "bit[7:0] (two-state)", "8:bit (two-state)")},
     )
-    assert same == []
+    assert [(c.kind, c.name) for c in behind] == [("port-type-changed", "a")]
 
 
 def test_an_unpacked_dimension_is_part_of_the_resolved_type_too(tmp_path: Path):

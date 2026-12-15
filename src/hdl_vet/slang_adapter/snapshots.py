@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import re
 import sys
 from typing import Any
@@ -103,6 +104,50 @@ def _resolved(t: Any) -> str:
     return sys.intern(text if c.isFourState else f"{text} (two-state)")
 
 
+_UNKNOWN = itertools.count()
+_UNKNOWN_N = re.compile(r" \d+(?=>)")  # the counter of an unreadable level differs per run
+
+
+def _deep(t: Any) -> str:
+    """The type as a key with every level behind its aliases: a member of a struct or union, an element of an array
+    and the base of an enum are expanded too, which `_resolved` does not do (it names a typedef inside a type).
+
+    A level that is not expanded here (a class, an associative array, an error) gives a key with a number that no
+    other key has, so that two such types are never taken for one.
+    """
+    c = t.canonicalType
+    try:
+        shape = _shape(c)
+    except (RuntimeError, AttributeError, TypeError):  # a type that is not understood is never equal to another
+        shape = f"<unknown {next(_UNKNOWN)}>"
+    return shape if shape.startswith("<unknown") else f"{c.bitWidth}:{shape}"  # a width guards every level
+
+
+def _shape(c: Any) -> str:
+    sk = pyslang.ast.SymbolKind
+    k = c.kind
+    if k in (sk.PackedStructType, sk.UnpackedStructType, sk.PackedUnionType, sk.UnpackedUnionType):
+        signed = " signed" if k in (sk.PackedStructType, sk.PackedUnionType) and c.isSigned else ""
+        signed += " tagged" if k in (sk.PackedUnionType, sk.UnpackedUnionType) and c.isTagged else ""
+        fields = []
+        for m in c:
+            if m.kind == sk.TransparentMember:  # a label of an enum declared in place: its enum is a field
+                continue
+            if m.kind != sk.Field:
+                return f"<unknown {m.kind.name} {next(_UNKNOWN)}>"
+            fields.append(f"{m.name!r}:{_deep(m.type)}")
+        return f"{k.name}{signed}{{{';'.join(fields)}}}"
+    if k == sk.EnumType:
+        return f"enum<{_deep(c.baseType)}>{{{','.join(f'{v.name!r}={str(v.value)!r}' for v in c)}}}"
+    if k in (sk.PackedArrayType, sk.FixedSizeUnpackedArrayType):
+        return f"{k.name}[{c.fixedRange.left}:{c.fixedRange.right}]({_deep(c.elementType)})"
+    if k in (sk.DynamicArrayType, sk.QueueType):
+        return f"{k.name}[{_UNNAMED.sub('', str(c))!r}]({_deep(c.elementType)})"
+    if k in (sk.ScalarType, sk.PredefinedIntegerType, sk.FloatingType, sk.StringType, sk.VoidType):
+        return f"{k.name} {str(c)!r}{'' if c.isFourState else ' (two-state)'}"
+    return f"<unknown {k.name} {next(_UNKNOWN)}>"
+
+
 _DIRECTIONS = {
     "In": "input",
     "Out": "output",
@@ -187,6 +232,7 @@ class _SnapshotOps(_DesignHost):
         ports: dict[str, tuple[str, int]] = {}
         port_types: dict[str, str] = {}
         port_resolved: dict[str, str] = {}
+        port_deep: dict[str, str] = {}
         conns: dict[str, str] = {}
         modports: dict[str, str] = {}
         for port in body.portList:
@@ -197,6 +243,10 @@ class _SnapshotOps(_DesignHost):
                 lead = f"{{{', '.join(kinds)}}} " if port.kind == sk.MultiPort else f"{kinds[0]} " if kinds[0] else ""
                 port_types[port.name] = f"{lead}{port.type}"
                 port_resolved[port.name] = _resolved(port.type)
+                # a multiport is keyed by each member, as the joined type loses the sign and the state of a member
+                members = [q.internalSymbol.type for q in port.ports] if port.kind == sk.MultiPort else [port.type]
+                keys = [_UNKNOWN_N.sub("", _deep(t)) for t in members]
+                port_deep[port.name] = keys[0] if len(keys) == 1 and port.kind != sk.MultiPort else repr(tuple(keys))
             else:
                 ports[port.name] = ("interface", 0)
                 modports[port.name] = ""
@@ -215,6 +265,7 @@ class _SnapshotOps(_DesignHost):
                 if conn.port.name in modports and conn.ifaceConn is not None and conn.ifaceConn[1] is not None:
                     modports[conn.port.name] = conn.ifaceConn[1].name
         decls: dict[str, str] = {}
+        deep: dict[str, str] = {}
         attrs: dict[str, str] = {}
         self._add_attrs(attrs, "instance:", sym.syntax, sym)
         self._add_attrs(attrs, "module:", body.definition.syntax, body.definition)
@@ -247,7 +298,7 @@ class _SnapshotOps(_DesignHost):
                 if not holders:
                     holders = [port.syntax]
                 self._add_attrs(attrs, f"port.{port.name}:", holders, port)
-        self._declarations(body, "", own, decls, attrs)
+        self._declarations(body, "", own, decls, attrs, deep)
         return InstanceSnap(
             body.definition.name,
             params,
@@ -258,6 +309,8 @@ class _SnapshotOps(_DesignHost):
             modports=modports,
             attrs=attrs,
             decls=decls,
+            decl_deep=deep,
+            port_deep=port_deep,
         )
 
     def _add_attrs(self, out: dict[str, str], key: str, syntax: Any, sym: Any) -> None:
@@ -292,7 +345,7 @@ class _SnapshotOps(_DesignHost):
             out[key + name] = ", ".join(texts)
 
     def _declarations(
-        self, scope: Any, prefix: str, ports: set[str], out: dict[str, str], attrs: dict[str, str]
+        self, scope: Any, prefix: str, ports: set[str], out: dict[str, str], attrs: dict[str, str], deep: dict[str, str]
     ) -> None:
         """Add the nets and variables of `scope` to `out`, those of built generate blocks under their names.
 
@@ -313,17 +366,18 @@ class _SnapshotOps(_DesignHost):
                         else f"{'implicit ' if implicit else ''}net {_net_name(m.netType)}"
                     )
                     out[prefix + m.name] = f"{kind} {_resolved(m.type)}"
+                    deep[prefix + m.name] = _UNKNOWN_N.sub("", _deep(m.type))  # an unreadable level: a stable text
                     if not implicit:
                         self._add_attrs(attrs, f"decl.{prefix}{m.name}:", m.syntax, m)
             elif k == sk.NetType:
                 out[prefix + m.name] = _nettype_text(m)
             elif k == sk.GenerateBlock:
                 if not m.isUninstantiated:
-                    self._declarations(m, f"{prefix}{m.name}.", ports, out, attrs)
+                    self._declarations(m, f"{prefix}{m.name}.", ports, out, attrs, deep)
             elif k == sk.GenerateBlockArray:
                 for e in m.entries:
                     if not e.isUninstantiated:
-                        self._declarations(e, f"{prefix}{m.name}[{e.constructIndex}].", ports, out, attrs)
+                        self._declarations(e, f"{prefix}{m.name}[{e.constructIndex}].", ports, out, attrs, deep)
 
     def parameters_of(self, names: frozenset[str]) -> dict[str, dict[str, str]]:
         """The parameter values of each instance of a module in `names`, by hierarchical path.
@@ -354,6 +408,24 @@ class _SnapshotOps(_DesignHost):
                     if p.kind == sk.TypeParameter and p.isOverridden:
                         found[(str(p.name), str(p.targetType.type))] = None
         return list(found)
+
+    def type_parameters(self, module: str) -> dict[str, dict[str, tuple[str, str, bool]]]:
+        """For each instance of `module`, by path: its type parameters as name -> (the type as slang prints it,
+        the type with every level behind its aliases as `_deep` gives it, whether an instance sets it).
+        """
+        sk = pyslang.ast.SymbolKind
+        out: dict[str, dict[str, tuple[str, str, bool]]] = {}
+        for sym in self._instances():
+            body = sym.body
+            if body.definition.name == module:
+                found: dict[str, tuple[str, str, bool]] = {}
+                for p in body.parameters:
+                    if p.kind == sk.TypeParameter:
+                        t = p.targetType.type
+                        key = _deep(t)
+                        found[str(p.name)] = (str(t), key, bool(p.isOverridden))
+                out[str(sym.hierarchicalPath)] = found
+        return out
 
     def packed_ranges(self, module: str, name: str) -> list[tuple[str, tuple[tuple[int, int], ...]]]:
         """For each instance of `module`: (path, the packed dimensions of the port, net or variable `name`).
@@ -468,15 +540,35 @@ class _SnapshotOps(_DesignHost):
         """
         if self._snap is not None:
             return self._snap.get(path)
-        try:
-            sym = self._comp.getRoot().lookupName(path)
-        except RuntimeError:  # slang cannot look up a name such as `top.module`
-            sym = None
+        sym = self._lookup_instance(path)
         if sym is None:
             return self.snapshot().get(path)
         if sym.kind != pyslang.ast.SymbolKind.Instance:
             return None
         return self._snap_of(sym, "." not in path)
+
+    def _lookup_instance(self, path: str) -> Any:
+        try:
+            return self._comp.getRoot().lookupName(path)
+        except RuntimeError:  # slang cannot look up a name such as `top.module`
+            return None
+
+    def port_deep(self, path: str, port: str) -> str | None:
+        """The type of a port of the instance at `path` with every level expanded (`_deep`), for a comparison.
+
+        Computed on demand: only a swap compares it. None when the instance or the port is not found.
+        """
+        sym = self._lookup_instance(path)
+        if sym is None:  # a path that lookup does not find (under an unnamed generate block): the walk reaches it
+            found: list[Any] = []
+            self._visit_instances(lambda s: found.append(s) if s.hierarchicalPath == path else None)
+            sym = found[0] if found else None
+        if sym is None or sym.kind != pyslang.ast.SymbolKind.Instance:
+            return None
+        for p in sym.body.portList:
+            if p.kind in (pyslang.ast.SymbolKind.Port, pyslang.ast.SymbolKind.MultiPort) and p.name == port:
+                return _deep(p.type)
+        return None
 
     def _through_port(self, port: Any, holder: Any, scope: Any) -> str | None:
         """The written connection of `port` when it names an interface port of `scope` (`.p(x)`, `.p(x[0])`).

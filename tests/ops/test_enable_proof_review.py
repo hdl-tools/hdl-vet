@@ -43,6 +43,10 @@ E14 A child that lists one port twice (`module jn (a, a);`) joins the two nets o
     strength other than strong or supply (`assign (highz0, strong1) w = 1'b0;`) puts a z on the net, and Yosys
     drops the strength. A parent with a child of such ports, or with such a strength, gets no proof.
 
+E15 A parent whose instance sets a type parameter to another type than its default gets no proof. The proof
+    reads the parent with its values only, so at the default type (kept when `main` gained the comparison at
+    other types, #50: the planner's merge).
+
 STATED LIMIT
 
 - The input ports of the parent are taken as defined (0 or 1), as in the comparison of `hdl_vet.equiv`. A
@@ -399,3 +403,25 @@ def test_a_drive_strength_is_not_proved(tmp_path, lines):
     result, pins = run(tmp_path, "w", lines)
     assert pins[("core", "u_timer")] == "not off", result.report()
     assert not result.ok
+
+
+TYPED_CORE_HEAD = "module core #(parameter type PT = logic) ("
+TYPED_TOP_INSTANCE = "  core #(.PT(logic [1:0])) u_core ("
+
+
+@needs_yosys
+@pytest.mark.parametrize("typed", [False, True], ids=["default-type", "other-type"])
+def test_a_parent_at_another_type_gets_no_proof(tmp_path, typed):
+    """E15: the same pin is "off" when the parent is at its default type, and "not off" at another type."""
+    core = CORE.replace("module core (", TYPED_CORE_HEAD)
+    top = TOP.replace("  core u_core (", TYPED_TOP_INSTANCE) if typed else TOP
+    assert core != CORE and (top != TOP) == typed
+    design = Design(tmp_path / "d", {**FILES, "core": core, "top": top})
+    vet = design.vet()
+    vet.punch_port("test_en_i", "input", to="top.u_core")
+    vet.module("timer").add_port("test_en_i", "input")
+    vet.module("timer").override_net("irq_o", "1'b0", enable="test_en_i")
+    vet.module("core").instance("u_timer").connect("test_en_i", "en_i[0] !== en_i[0]")
+    result = vet.finish()
+    pins = {(e.module, e.instance): e.status for e in result.enables}
+    assert pins[("core", "u_timer")] == ("not off" if typed else "off"), result.report()

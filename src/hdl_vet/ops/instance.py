@@ -34,6 +34,11 @@ if TYPE_CHECKING:
 # --- Instance handle ---------------------------------------------------------------
 
 
+def _deep_equal(a: str | None, b: str | None) -> bool:
+    """The deep keys agree. A key that could not be read is no agreement."""
+    return a is not None and b is not None and _type_key(a) == _type_key(b)
+
+
 class Instance:
     def __init__(self, vet: Vet, module: str, name: str, instances: int | None = None) -> None:
         self.vet = vet
@@ -764,6 +769,14 @@ class Instance:
                 if x is None or y is None:
                     continue
                 tx, ty = old_snap.port_resolved.get(old), new_snap.port_resolved.get(new)
+                same = (
+                    tx is None
+                    or ty is None
+                    or (
+                        _type_key(tx) == _type_key(ty)
+                        and _deep_equal(before.port_deep(p, old), after.port_deep(p, new))
+                    )
+                )
                 if x[0] != y[0]:
                     wrong.append(
                         f"port {short(old)} of {short(cur)} is an {x[0]} but port {short(new)} of "
@@ -776,17 +789,18 @@ class Instance:
                         f"is {y[1]} bits wide"
                     )
                 elif tx is not None and ty is not None and new in accept_types:
-                    if _type_key(tx) == _type_key(ty):
+                    if same:
                         continue
                     compared.setdefault(
                         new,
                         f"replace_module {target}: accept_types accepts the type of port {short(new)}: "
                         f"{tx} in {short(cur)}, {ty} in {short(module)}",
                     )
-                elif tx is not None and ty is not None and _type_key(tx) != _type_key(ty):
+                elif not same:
+                    inside = "; the types differ inside" if tx == ty else ""
                     wrong.append(
                         f"port {short(old)} of {short(cur)} has type {tx} but port {short(new)} of "
-                        f"{short(module)} has type {ty}"
+                        f"{short(module)} has type {ty}{inside}"
                     )
             if len(wrong) > found:
                 continue
