@@ -46,9 +46,38 @@ E14 A child that lists one port twice (`module jn (a, a);`) joins the two nets o
 E15 A parent whose instance sets a type parameter to another type than its default gets no proof. The proof
     reads the parent with its values only, so at the default type (kept when `main` gained the comparison at
     other types, #50: the planner's merge).
+E16 Yosys reads the sources as a synthesis tool does: `SYNTHESIS` is defined, and the text between
+    `translate_off` and `translate_on` is left out. hdl-vet and a simulator read the other text, so a pin
+    that is 1 in a simulation was "off" (ninth review). A design whose sources hold a conditional on
+    `SYNTHESIS` or `YOSYS`, or a `translate_off` or `synthesis_off` comment, gets no proof of any pin.
+    The check is design-wide: a macro defined under such a conditional reaches every module.
+    A comment inside the directive (`ifdef /* x */ SYNTHESIS`) hid the name (tenth review). The proof now
+    also reads the sources without the synthesis define and without the default translate_off formats, as
+    hdl-vet does.
+E17 A design that uses `__FILE__` gets no proof: the proof reads copies in a temporary folder, so the path
+    is another text than a simulation reads (tenth review). So does a design with a conditional on
+    `__slang__`, which slang defines and a simulator does not. Every name that starts with `__slang` counts,
+    and `__FILE__` counts wherever it is: in a macro argument, or in the value of a define of the file list
+    (second narrow review). A macro that pastes a name or uses an argument as a macro name (`` `a ``, ``` `` ```)
+    can build `__FILE__` from parts, so such a macro counts too (third narrow review).
+E19 A simulator matches a `case` item with an x or z bit bit for bit, so a flop that holds x takes it; Yosys
+    never takes it (third narrow review). A design with such an item gets no proof of any pin.
+E18 read_slang splits an include folder at a comma and reads it as a pattern. A folder with a comma or a
+    pattern character (`*`, `?`, `[`) is refused for Yosys: the answer is an error, not another header.
 
 STATED LIMIT
 
+- Yosys runs procedural code as hardware, as the comparison does. An `always` block with an incomplete
+  sensitivity list, a variable read in `always_comb` before it is written, and a `static` variable of a
+  function keep an old value in a simulation, and the proof does not see it (ninth review). Owner decision
+  2026-12-15: stated, as for the comparison.
+- The proof reads an x as a 0 or a 1, as the comparison does (fourth narrow review). In a simulation a flop
+  without a reset, or a variable that nothing drives, holds x; `q == q` is then x, an `if` takes its else
+  branch and no `case` item matches. Such a pin can be 1 in a simulation and is "off". Owner decision
+  2026-12-15: stated.
+- hdl-vet reads the sources as slang does, and so does the proof: each file is its own compilation unit, so
+  a `define` of one file does not reach the next one, as it does in most simulators (tenth review). A
+  design that depends on that is read alike by hdl-vet and the proof.
 - The input ports of the parent are taken as defined (0 or 1), as in the comparison of `hdl_vet.equiv`. A
   pin such as `en_i[0] === 1'bz`, with `top` driving that bit with `1'bz`, is "off".
 """
@@ -425,3 +454,182 @@ def test_a_parent_at_another_type_gets_no_proof(tmp_path, typed):
     result = vet.finish()
     pins = {(e.module, e.instance): e.status for e in result.enables}
     assert pins[("core", "u_timer")] == ("not off" if typed else "off"), result.report()
+
+
+SYNTH = {
+    "ifdef-synthesis": "  wire md;\n`ifdef SYNTHESIS\n  assign md = 1'b0;\n`else\n  assign md = en_i[1];\n`endif\n",
+    "ifndef-synthesis": "  wire md;\n`ifndef SYNTHESIS\n  assign md = en_i[1];\n`else\n  assign md = 1'b0;\n`endif\n",
+    "ifdef-yosys": "  wire md;\n`ifdef YOSYS\n  assign md = 1'b0;\n`else\n  assign md = en_i[1];\n`endif\n",
+    "synopsys-translate-off": "  logic md;\n  always_comb begin\n    md = 1'b0;\n    // synopsys translate_off\n"
+    "    md = en_i[1];\n    // synopsys translate_on\n  end\n",
+    "pragma-translate-off": "  logic md;\n  always_comb begin\n    md = 1'b0;\n    // pragma translate_off\n"
+    "    md = en_i[1];\n    // pragma translate_on\n  end\n",
+    "comment-in-ifdef": "  wire md;\n`ifdef /* x */ SYNTHESIS\n  assign md = 1'b0;\n"
+    "`else\n  assign md = en_i[1];\n`endif\n",
+    "comment-in-elsif": "  wire md;\n`ifdef NOT_SET\n  assign md = 1'b1;\n`elsif /**/ SYNTHESIS\n  assign md = 1'b0;\n"
+    "`else\n  assign md = en_i[1];\n`endif\n",
+    "comment-in-ifndef": "  wire md;\n`ifndef /**/ SYNTHESIS\n  assign md = en_i[1];\n"
+    "`else\n  assign md = 1'b0;\n`endif\n",
+    "block-comment-translate-off": "  logic md;\n  always_comb begin\n    md = 1'b0;\n"
+    "    /* synthesis translate_off */\n"
+    "    md = en_i[1];\n    /* synthesis translate_on */\n  end\n",
+}
+
+
+@needs_yosys
+@pytest.mark.parametrize("case", list(SYNTH))
+def test_text_that_only_synthesis_reads_gives_no_proof(tmp_path, case):
+    """E16: in a simulation `md` is `en_i[1]`, so the pin can be 1."""
+    result, pins = run(tmp_path, "md", SYNTH[case])
+    assert pins[("core", "u_timer")] == "not off", result.report()
+    assert not result.ok
+
+
+@needs_yosys
+def test_a_macro_under_a_synthesis_conditional_outside_the_module_gives_no_proof(tmp_path):
+    """E16: the conditional is at file level, before `module core`; `core` uses the macro. Yosys reads `MD` as 0."""
+    head = "`ifdef SYNTHESIS\n`define MD 1'b0\n`else\n`define MD en_i[1]\n`endif\n"
+    design = Design(
+        tmp_path / "d",
+        {**FILES, "core": head + CORE.replace(AFTER, AFTER + "  wire md;\n  assign md = `MD;\n"), "top": TOP},
+    )
+    vet = design.vet()
+    vet.punch_port("test_en_i", "input", to="top.u_core")
+    vet.module("timer").add_port("test_en_i", "input")
+    vet.module("timer").override_net("irq_o", "1'b0", enable="test_en_i")
+    vet.module("core").instance("u_timer").connect("test_en_i", "md")
+    result = vet.finish()
+    pins = {(e.module, e.instance): e.status for e in result.enables}
+    assert pins[("core", "u_timer")] == "not off", result.report()
+
+
+@needs_yosys
+def test_another_macro_name_still_gets_a_proof(tmp_path):
+    """E16, the other side: the same text on another macro is read alike by both, and the pin can be 1."""
+    lines = SYNTH["ifdef-synthesis"].replace("SYNTHESIS", "SOMETHING_ELSE")
+    result, pins = run(tmp_path, "md", lines)
+    assert pins[("core", "u_timer")] == "not off", result.report()
+    zero = "  wire md;\n`ifdef SOMETHING_ELSE\n  assign md = en_i[1];\n`else\n  assign md = 1'b0;\n`endif\n"
+    result, pins = run(tmp_path / "zero", "md", zero)
+    assert pins[("core", "u_timer")] == "off", result.report()
+
+
+IN_PROOF = (
+    "  function automatic bit in_proof(string s);\n"
+    '    for (int i = 0; i + 5 <= s.len(); i++) if (s.substr(i, i + 4) == "proof") return 1\'b1;\n'
+    "    return 1'b0;\n"
+    "  endfunction\n"
+)
+G_PIN = "  wire md;\n  assign md = G ? 1'b0 : en_i[1];\n"
+
+E17_CASES = {
+    "file-macro": "  localparam string F = `__FILE__;\n  wire md;\n  assign md = (F.len() < 65) ? en_i[1] : 1'b0;\n",
+    "slang-major": "  wire md;\n`ifdef __slang_major__\n  assign md = 1'b0;\n`else\n  assign md = en_i[1];\n`endif\n",
+    "file-argument": "`define ID(x) x\n  localparam F = `ID(`__FILE__);\n  wire md;\n"
+    "  assign md = ($bits(F) <= 8*40) ? en_i[1] : 1'b0;\n",
+    "paste-name": "`define P(a) `a\n" + IN_PROOF + "  localparam bit G = in_proof(`P(__FILE__));\n" + G_PIN,
+    "paste-parts": "`define P(a,b) `a``b\n" + IN_PROOF + "  localparam bit G = in_proof(`P(__FI,LE__));\n" + G_PIN,
+    "paste-prefix": "`define P(a) `__``a\n" + IN_PROOF + "  localparam bit G = in_proof(`P(FILE__));\n" + G_PIN,
+    "slang-macro": "  wire md;\n`ifdef __slang__\n  assign md = 1'b0;\n`else\n  assign md = en_i[1];\n`endif\n",
+}
+
+
+@needs_yosys
+@pytest.mark.parametrize("case", list(E17_CASES))
+def test_text_that_differs_in_a_simulation_gives_no_proof(tmp_path, case):
+    """E17: in a simulation the path is short, and `__slang__` is not defined, so the pin can be 1."""
+    result, pins = run(tmp_path, "md", E17_CASES[case])
+    assert pins[("core", "u_timer")] == "not off", result.report()
+
+
+def test_a_define_stays_in_its_file(tmp_path):
+    """Stated limit: each file is its own compilation unit, so a `define` of one file is unknown in another."""
+    from hdl_vet.session import SessionError
+
+    files = list(FILES)
+    first = files[0]
+    assert first != "core", files
+    used = "  wire md;\n  assign md = `FROM_FIRST;\n"
+    design = Design(
+        tmp_path / "d",
+        {**FILES, first: "`define FROM_FIRST 1'b0\n" + FILES[first], "core": CORE.replace(AFTER, AFTER + used)},
+    )
+    with pytest.raises(SessionError, match="FROM_FIRST"):
+        design.vet()
+
+
+@needs_yosys
+def test_a_file_list_define_with_the_file_macro_gives_no_proof(tmp_path):
+    """E17: `+define+FN=`__FILE__` in the file list; a simulator reads a short path, so the pin can be 1."""
+    used = "  localparam F = `FN;\n  wire md;\n  assign md = ($bits(F) <= 8*40) ? en_i[1] : 1'b0;\n"
+    design = Design(tmp_path / "d", {**FILES, "core": CORE.replace(AFTER, AFTER + used), "top": TOP})
+    design.filelist.write_bytes(b"+define+FN=`__FILE__\n" + design.filelist.read_bytes())
+    vet = design.vet()
+    vet.punch_port("test_en_i", "input", to="top.u_core")
+    vet.module("timer").add_port("test_en_i", "input")
+    vet.module("timer").override_net("irq_o", "1'b0", enable="test_en_i")
+    vet.module("core").instance("u_timer").connect("test_en_i", "md")
+    result = vet.finish()
+    pins = {(e.module, e.instance): e.status for e in result.enables}
+    assert pins[("core", "u_timer")] == "not off", result.report()
+
+
+@pytest.mark.parametrize("folder", ["a,b", "a*", "a?", "a[1]"])
+def test_an_include_folder_that_yosys_splits_is_refused(tmp_path, folder):
+    """E18: Yosys would read `a,b` as the folders `a` and `b`, and `a*` as a pattern."""
+    from hdl_vet import equiv
+
+    with pytest.raises(equiv._Refused, match="include folder"):
+        equiv._write_list(tmp_path / "x.f", equiv.Source(files=(), incdirs=(tmp_path / folder,)), lambda p: str(p))
+
+
+HELD = (
+    "  localparam logic XP = 1'bx;\n  logic q;\n  always_ff @(posedge clk_i) q <= q;\n"
+    "  logic [1:0] q2;\n  always_ff @(posedge clk_i) q2 <= q2;\n"
+)
+
+
+def case_item(head: str, item: str) -> str:
+    body = f"    md = 1'b0;\n    {head}\n      {item}: md = 1'b1;\n    endcase\n"
+    return HELD + "  logic md;\n  always_comb begin\n" + body + "  end\n"
+
+
+@needs_yosys
+@pytest.mark.parametrize(
+    ("head", "item"),
+    [
+        ("case (q)", "1'bx"),
+        ("case (q)", "1'bz"),
+        ("case (q2)", "2'b0x"),
+        ("casez (q2)", "2'bx0"),
+        ("`define XV 1'bx\n    case (q)", "`XV"),
+        ("case (q)", "XP"),
+        ("case (q)", "q ^ 1'bx"),
+    ],
+)
+def test_a_case_item_with_x_or_z_gives_no_proof(tmp_path, head, item):
+    """E19: q is x for the whole of a simulation, so the item matches and md is 1; Yosys never matches it."""
+    result, pins = run(tmp_path, "md", case_item(head, item))
+    assert pins[("core", "u_timer")] == "not off", result.report()
+
+
+@needs_yosys
+def test_a_case_item_with_known_bits_still_gets_a_proof(tmp_path):
+    """E19 control: a case whose items have known bits only (here one that never matches) is still proved off."""
+    result, pins = run(tmp_path, "md", case_item("case (1'b0)", "1'b1"))
+    assert pins[("core", "u_timer")] == "off", result.report()
+
+
+@needs_yosys
+def test_an_incomplete_sensitivity_list_is_read_as_hardware(tmp_path):
+    """Stated limit: r follows en_i[1] in hardware, so the pin is proved off; a simulation keeps an old r."""
+    result, pins = run(tmp_path, "r & ~en_i[1]", "  logic r;\n  always @(en_i[0]) r = en_i[1];\n")
+    assert pins[("core", "u_timer")] == "off", result.report()
+
+
+@needs_yosys
+def test_an_x_condition_is_read_as_a_0_or_a_1(tmp_path):
+    """Stated limit: q holds x in a simulation, so `q == q` is x and md is 1; the proof reads q as 0 or 1."""
+    body = "  logic md;\n  always_comb begin\n    if (q == q) md = 1'b0;\n    else md = 1'b1;\n  end\n"
+    result, pins = run(tmp_path, "md", "  logic q;\n  always_ff @(posedge clk_i) q <= q;\n" + body)
+    assert pins[("core", "u_timer")] == "off", result.report()

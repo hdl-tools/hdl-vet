@@ -423,6 +423,28 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   %   tests/ops/test_enable_proof_review.py::test_a_child_that_drives_its_input_net_is_a_driver,
   %   tests/ops/test_enable_proof_review.py::test_a_child_that_lists_a_port_twice_joins_two_nets,
   %   tests/ops/test_enable_proof_review.py::test_a_drive_strength_is_not_proved
+\item \textbf{The proof of a pin reads the parent as synthesis does.} A design with a
+  conditional on \code{SYNTHESIS}, \code{YOSYS} or \code{\_\_slang\_\_}, or with a
+  \code{translate\_off} comment, gets no proof of any pin. So does a design that uses
+  \code{\_\_FILE\_\_}, or a macro that pastes a name. A simulation takes a \code{case} item with
+  an x or z bit when the value holds x, and Yosys never does. A design with such an item
+  gets no proof either.
+  % pinned: tests/ops/test_enable_proof_review.py::test_text_that_only_synthesis_reads_gives_no_proof,
+  %   tests/ops/test_enable_proof_review.py::test_a_macro_under_a_synthesis_conditional_outside_the_module_gives_no_proof,
+  %   tests/ops/test_enable_proof_review.py::test_text_that_differs_in_a_simulation_gives_no_proof,
+  %   tests/ops/test_enable_proof_review.py::test_a_case_item_with_x_or_z_gives_no_proof
+\item \textbf{The proof of a pin reads procedural code as hardware.} So does the comparison. A
+  simulation keeps an old value in three cases, and the proof does not see it. They are an
+  incomplete sensitivity list, a read before the write in \code{always\_comb}, and a
+  \code{static} variable of a function. The proof reads an x as a 0 or a 1. In a
+  simulation a flop without a reset holds x, and \code{if (q == q)} takes its else branch.
+  % pinned: tests/ops/test_enable_proof_review.py::test_an_incomplete_sensitivity_list_is_read_as_hardware,
+  %   tests/ops/test_enable_proof_review.py::test_an_x_condition_is_read_as_a_0_or_a_1
+\item \textbf{A \code{define} stays in its file.} hdl-vet reads each file as its own
+  compilation unit, as slang does. Most simulators carry a \code{define} into the files read
+  after it. A design that depends on that is read alike by hdl-vet and by its proofs, but
+  not as such a simulator reads it.
+  % pinned: tests/ops/test_enable_proof_review.py::test_a_define_stays_in_its_file
 \item \textbf{A module that only carries an enable.} Such a module has no comparison. The
   sign-off trusts its connections as section~\ref{sec:enable} reads them.
   % pinned: tests/ops/test_stated_limits_stage11_ops.py::test_a_module_that_only_carries_an_enable_has_no_comparison,
@@ -735,8 +757,10 @@ undefined values. A waiver is the way to go on when the check cannot judge.
 \item \textbf{Values and names.}
   A define with a value that has a dollar sign, a backslash or a line break gives
   \code{error}. A file name or an include folder with a quote, a backslash, a dollar sign
-  or a line break gives \code{error}.
+  or a line break gives \code{error}. So does an include folder with a comma, \code{*},
+  \code{?} or \code{[}, because Yosys splits it or reads it as a pattern.
   % pinned: tests/equiv/test_equiv_review.py::test_a_define_value_that_cannot_be_passed_on_is_an_error_answer,
+  %   tests/ops/test_enable_proof_review.py::test_an_include_folder_that_yosys_splits_is_refused,
   %   tests/ops/test_stated_limits_stage10.py::test_a_file_name_with_a_dollar_sign_is_an_error,
   %   tests/ops/test_stated_limits_stage10.py::test_an_include_folder_with_a_dollar_sign_is_an_error
 \item \textbf{Changes that the proof does not see.} Some changes of a port are

@@ -525,6 +525,8 @@ def _write_list(path: Path, side: Source, seen: Callable[[Path | str], str]) -> 
     """A file list for read_slang's `-f`: quoted absolute paths with forward slashes (blanks survive)."""
     lines: list[str] = []
     for folder in side.incdirs:
+        if any(c in str(folder) for c in ",*?["):  # read_slang splits at a comma and reads a pattern
+            raise _Refused(f"the include folder {str(folder)!r} has a comma or a pattern character that Yosys reads")
         lines.append(f'-I "{seen(folder)}"')
     for name, value in side.defines.items():
         # ADR-0004 D1

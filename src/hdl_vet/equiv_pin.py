@@ -82,7 +82,8 @@ def check(
 def read_script(module: str, params: Mapping[str, str]) -> str:
     flags = " ".join(f"-G {name}={value}" for name, value in params.items())
     lines = [
-        f"read_slang -j 1 --keep-hierarchy{' ' + flags if flags else ''} -f gate.f --top {module}",
+        "read_slang -j 1 --keep-hierarchy --no-synthesis-define --no-default-translate-off-format"
+        f"{' ' + flags if flags else ''} -f gate.f --top {module}",
         f"hierarchy -top {module}",
         "proc",
         *equiv._MEMORY_PASSES,

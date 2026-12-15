@@ -247,6 +247,9 @@ def _pin_proof(
         try:
             if not equiv.available() or _read_from_outside(session, design, [parent]):
                 return None
+            # E16, E17: Yosys reads other text than a simulator does; a define value with a macro use may be `__FILE__`
+            if design.synthesis_dependent() or any("`" in (v or "") for v in session.filelist.defines.values()):
+                return None
             sets = _param_sets(design, parent, trees)
             if sets is None or any(types for _, types in sets):  # the proof reads the parent at its default types
                 return None
