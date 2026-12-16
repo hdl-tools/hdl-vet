@@ -141,3 +141,20 @@ def test_a_change_of_a_port_that_the_proof_does_not_see_is_proved(tmp_path, chan
     gold, gate = CHANGES[change]
     result = run(tmp_path, (gold + BODY,), (gate + BODY,), "m")
     assert result.status == "proved", (result.status, result.detail)
+
+
+@pytest.mark.parametrize("kind", ["$mem_v2", "$mem", "$memrd_v2", "$memwr_v2"])
+def test_a_memory_that_is_not_mapped_to_flops_is_an_error(kind):
+    """A memory that the read step leaves as a memory cell is refused, so the answer is an error.
+
+    No design was found that `memory_map` leaves unmapped (an asynchronous read and a write in `always_comb`
+    are mapped and proved; other forms stop on a latch, an initial value or a second clock), so the guard
+    is tested on its own.
+    """
+    loaded = {
+        "ports": {"clk": {"direction": "input", "bits": [2]}},
+        "cells": {"m": {"type": kind, "parameters": {}, "connections": {"CLK": [2]}}},
+    }
+    reason = equiv._clocks(loaded)
+    assert isinstance(reason, str), reason
+    assert "only flops are supported" in reason, reason
