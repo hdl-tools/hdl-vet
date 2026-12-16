@@ -488,7 +488,7 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   \item an interface port
     % pinned: tests/equiv/test_stated_limits_stage9.py::test_an_interface_port_is_an_error
   \item a memory that the tool cannot map to flops
-    % pinned: open
+    % pinned: tests/equiv/test_equiv_limits.py::test_a_memory_that_is_not_mapped_to_flops_is_an_error
   \end{itemize}
 \item \textbf{Resets and the clock.} A step of the proof is half a clock period or a
   reset pulse. In a step that is no clock edge the flops hold, and an asynchronous reset,
