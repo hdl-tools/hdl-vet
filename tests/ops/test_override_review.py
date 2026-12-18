@@ -66,8 +66,8 @@ LIMITS, STATED (in the manual too)
 - A loop through other nets: a value that reads a net which the overridden net
   drives is not refused, and the comparison (enable at 0) does not see it.
 - The comparison of a child named in `same` can answer "not the same" for two
-  identical children that have symmetric logic without names in another order:
-  an "error", never a wrong "proved".
+  identical children that have two long equal chains of logic without names in
+  another order: an "error", never a wrong "proved".
 
 - Overrides at two levels. A module that has an override and a child that has
   one too is compared with that child flattened. If the two then have flops on

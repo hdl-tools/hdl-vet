@@ -23,6 +23,12 @@ V6  A module with a parameter that has a string value gives "error" at the sign-
     the parameter is at its default.
 V7  A change of the order of the ports, and a change of the signedness of a port, are "proved":
     the module computes the same.
+
+From the item "A rare answer of not the same":
+
+V8  A child in `same` with two equal chains of unnamed operators, of which the two lines change
+    places, is the same child. With short chains the answer is "proved". With long chains it is
+    "error": the middle of a chain is too far from a name for the two chains to be told apart.
 """
 
 from __future__ import annotations
@@ -158,3 +164,37 @@ def test_a_memory_that_is_not_mapped_to_flops_is_an_error(kind):
     reason = equiv._clocks(loaded)
     assert isinstance(reason, str), reason
     assert "only flops are supported" in reason, reason
+
+
+def chains(pairs: int, *, swapped: bool) -> str:
+    """A child with the same chain of `2 * pairs` operators from `a` to `y` and from `b` to `z`."""
+    lines = []
+    for output, value in (("y", "a"), ("z", "b")):
+        for _ in range(pairs):
+            value = f"(~({value} + 8'd1))"
+        lines.append(f"  assign {output} = {value};\n")
+    if swapped:
+        lines.reverse()
+    return f"module ch ({CHAIN_PORTS});\n{''.join(lines)}endmodule\n"
+
+
+CHAIN_PORTS = "input logic [7:0] a, input logic [7:0] b, output logic [7:0] y, output logic [7:0] z"
+CHAIN_TOP = f"module top ({CHAIN_PORTS});\n  ch u_ch (.a(a), .b(b), .y(y), .z(z));\nendmodule\n"
+
+
+def swap_chains(tmp_path, pairs: int):
+    gold, gate = chains(pairs, swapped=False), chains(pairs, swapped=True)
+    return run(tmp_path, (gold, CHAIN_TOP), (gate, CHAIN_TOP), "top", same=["ch"])
+
+
+@needs_yosys
+def test_a_child_with_two_short_equal_chains_in_another_order_is_proved(tmp_path):
+    result = swap_chains(tmp_path, 2)
+    assert result.status == "proved", (result.status, result.detail)
+
+
+@needs_yosys
+def test_a_child_with_two_long_equal_chains_in_another_order_is_an_error(tmp_path):
+    result = swap_chains(tmp_path, 8)
+    assert result.status == "error", (result.status, result.detail)
+    assert "u_ch is named in same but is not the same on the two sides" in result.detail, result.detail

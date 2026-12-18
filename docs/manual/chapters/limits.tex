@@ -707,9 +707,12 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   %   tests/ops/test_override_value_scope.py::test_a_system_call_is_not_refused_for_its_parentheses,
   %   tests/ops/test_override_value_scope.py::test_a_package_constant_is_refused_as_a_limit
 \item \textbf{A rare answer of not the same.} The check compares the children that it does
-  not look into. Two identical children with symmetric logic that has no names can come in
-  another order. The answer is then an \code{error}, never a wrong \code{proved}.
-  % pinned: open
+  not look into. A child can have two equal chains of logic without names. When the
+  chains are long and their two lines change places, the check can take the cells in another
+  order. The answer is then an \code{error}, although the child is the same. With short
+  chains the answer is \code{proved}.
+  % pinned: tests/equiv/test_equiv_limits.py::test_a_child_with_two_long_equal_chains_in_another_order_is_an_error,
+  %   tests/equiv/test_equiv_limits.py::test_a_child_with_two_short_equal_chains_in_another_order_is_proved
 \item \textbf{Wiring is not compared.} \apiname{Instance.connect} and
   \apiname{Module.add_assign} with a name, a select with a constant index, a concatenation,
   a replication or a constant need nothing. \code{connect("en_i", "en_i[1]")} and a tie to
