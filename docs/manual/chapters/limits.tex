@@ -48,9 +48,9 @@ Items that say so were not checked by a test.
     example because of an unknown macro, is never judged as blanks and comments.
     % pinned: tests/ops/test_raw_splice.py::test_blanks_and_comments_need_nothing,
     %   tests/ops/test_stated_limits_stage6.py::test_a_comment_in_a_file_with_a_macro_of_a_header_marks_the_module
-  \item The limits of the engine hold (section~\ref{sec:equiv}). For example, a module
-    with registers on more than one clock gives \code{error}.
-    % pinned: tests/equiv/test_stated_limits_stage9.py::test_a_splice_that_adds_a_second_clock_is_an_error
+  \item The limits of the engine hold (section~\ref{sec:equiv}). For example, a splice
+    that adds a flop on another clock is \code{refuted}.
+    % pinned: tests/equiv/test_stated_limits_stage9.py::test_a_splice_that_adds_a_clock_is_refuted
   \item A module that is read from outside, by a hierarchical name, is \code{error}
     (section~\ref{sec:equiv}). A waiver is the way on. Finding the names costs one walk
     over the design for the check, on each side.
@@ -476,13 +476,25 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   \apiname{Vet.punch_port}. For an input port that the input design has, hdl-vet refuses
   the call.
   % pinned: tests/ops/test_override_review.py::test_an_enable_that_the_input_design_has_is_refused
-\item \textbf{Clocks.} Every flop of the two modules must have the clock of one input
-  port, with one edge, the same on both sides. A module with flops on more than one clock
-  of its own is an \code{error}. This holds for a bridge between clock domains. When the
-  check looks into the children of the module, their flops count too.
+\item \textbf{Clocks.} The clock of every flop must be an input port. A module can have
+  several clocks, and flops on both edges of one clock. The flops of a child that the check
+  looks into count too. When both sides have flops and their clocks or edges are not the
+  same, the answer is \code{refuted} without a proof. So an edit that removes the last flop
+  of a clock that something reads needs a waiver.
   % pinned: tests/equiv/test_equiv_review.py::test_a_module_the_engine_cannot_judge_costs_no_proof,
   %   tests/equiv/test_equiv.py::test_a_changed_clock_is_never_proved,
-  %   tests/equiv/test_equiv_inert.py::test_without_inert_the_two_clocks_are_an_error
+  %   tests/equiv/test_equiv_clocks.py::test_a_harmless_edit_is_proved,
+  %   tests/equiv/test_equiv_clocks.py::test_another_set_of_clocks_is_refuted_with_no_proof,
+  %   tests/equiv/test_equiv_clocks.py::test_a_flop_on_a_new_clock_that_nothing_reads_is_refuted,
+  %   tests/equiv/test_equiv_clocks.py::test_a_flop_that_nothing_reads_has_no_clock_for_the_set,
+  %   tests/equiv/test_equiv_clocks.py::test_a_flattened_child_can_bring_a_clock
+\item \textbf{An inverter on a vector of clocks.} The check gives \code{error}. An inverter on a
+  clock of one bit is the other edge.
+  % pinned: tests/equiv/test_equiv_clocks.py::test_an_inverter_on_a_vector_of_clocks_is_an_error
+\item \textbf{A crossing between clocks.} The check compares the settled values of the flops,
+  for every order of the clock edges. It does not judge whether a crossing is safe. Logic that can
+  glitch in front of a synchroniser is \code{proved} when it computes the same value.
+  % pinned: tests/equiv/test_equiv_clocks.py::test_logic_in_front_of_a_synchroniser_is_proved
 \item \textbf{What the check cannot model.} These cases give \code{error}:
   % pinned: none (it leads into the list below)
   \begin{itemize}
@@ -494,8 +506,6 @@ undefined values. A waiver is the way to go on when the check cannot judge.
     % pinned: tests/equiv/test_equiv_limits.py::test_a_module_that_the_check_cannot_model_is_an_error
   \item a clock that reaches a flop through a multiplexer that is not tied, or through a
     divider
-    % pinned: tests/equiv/test_equiv_limits.py::test_a_module_that_the_check_cannot_model_is_an_error
-  \item flops on both edges of one clock
     % pinned: tests/equiv/test_equiv_limits.py::test_a_module_that_the_check_cannot_model_is_an_error
   \item an asynchronous set together with an asynchronous reset on one flop
     % pinned: tests/equiv/test_equiv_limits.py::test_a_module_that_the_check_cannot_model_is_an_error
@@ -529,10 +539,22 @@ undefined values. A waiver is the way to go on when the check cannot judge.
 \item \textbf{A clock that is read as data.} The proof takes the data of a flop from the
   step before the clock edge, where the clock still has its old value. So the check gives
   \code{error} when the clock input reaches a data, enable or synchronous reset pin of a
-  flop, on either side. The detail asks for a waiver. Such a module gives \code{error} for
-  every edit.
+  flop, on either side. The detail asks for a waiver. Such a module gives
+  \code{error} for every edit that keeps the set of clocks.
   % pinned: tests/equiv/test_equiv_reset.py::test_a_flop_that_reads_its_clock_as_data_is_an_error,
   %   tests/equiv/test_equiv_reset.py::test_a_module_with_such_a_flop_is_an_error_for_every_edit
+\item \textbf{A clock that resets its own flop.} The proof keeps a reset active in the step
+  in which it ends. So the check gives \code{error} when the clock of a flop also reaches
+  the asynchronous reset, set or load of that flop. The clock of another flop can be a
+  reset.
+  % pinned: tests/equiv/test_equiv_clocks.py::test_a_flop_whose_clock_reaches_its_own_reset_is_an_error,
+  %   tests/equiv/test_equiv_clocks.py::test_the_clock_of_another_flop_as_a_reset_is_compared
+\item \textbf{A pulse on a reset.} The proof compares settled values. One clock edge can load
+  a flop and also make another flop reset it. The flop then makes a short pulse. The proof
+  does not see the pulse. If the flop drives the asynchronous reset of a third flop, an edit
+  can be \code{proved} although it differs.
+  % pinned: tests/equiv/test_equiv_clocks.py::test_a_pulse_of_a_flop_that_the_same_edge_loads_and_resets_is_not_seen,
+  %   tests/equiv/test_equiv_clocks.py::test_an_ordinary_chain_of_resets_is_compared
 \item \textbf{Memories with a reset.} A memory with an asynchronous reset makes the proof
   slower. A memory of 16 words of 8 bits takes about 10 seconds, and one of 64 words about
   two minutes. A larger one can reach the time limit, and the answer is then \code{error}.
@@ -640,8 +662,8 @@ undefined values. A waiver is the way to go on when the check cannot judge.
 \item \textbf{A child that is not proved.} A module can have an override, and a child can
   have one too. If every comparison of the child is \code{proved}, the child is a black box
   in the comparison of the module. If the child is waived, refuted or not checked, hdl-vet
-  compares the module with that child flattened. If the two then have flops on more than one
-  clock, the answer is \code{error}, and the override of the upper module needs a waiver.
+  compares the module with that child flattened. A fault in the child then makes the module
+  \code{refuted} too, also when the child has a waiver.
   % pinned: tests/ops/test_override_levels.py::test_a_waived_child_is_not_inert,
   %   tests/ops/test_override_levels.py::test_a_child_that_is_not_proved_is_not_inert
 \item \textbf{A black box with other values.} The check gives \code{error} when an

@@ -69,11 +69,6 @@ LIMITS, STATED (in the manual too)
   identical children that have two long equal chains of logic without names in
   another order: an "error", never a wrong "proved".
 
-- Overrides at two levels. A module that has an override and a child that has
-  one too is compared with that child flattened. If the two then have flops on
-  more than one clock, the engine answers "error" and the upper override needs a
-  waiver. (On demo_ss: the bypass of the reset synchronisers in the top together
-  with an override in `aon_wrapper`.)
 - A waiver covers the comparison of the module: with a waiver on every logic
   operation of a module, a raw edit of logic in the same module is not judged.
 - A large module needs memory: the comparison of the top of demo_ss took about

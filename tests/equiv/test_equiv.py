@@ -83,7 +83,6 @@ SET-UP THIS PART ADDS
 
 LEFT OPEN
 
-- Modules with more than one clock are not tested.
 - A module too large to flatten (a spike run with 275 000 cells crashed).
 - A trace of input values for a refuted check.
 """

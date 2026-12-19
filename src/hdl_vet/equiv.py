@@ -21,8 +21,10 @@ What the engine does so that "proved" is true
 - Clocks: `clk2fflogic` makes every flop logic around a state cell that steps with a global clock, and
   the clock of the design is an input like the others. A step is half a clock period or a pulse: in a
   step that is no clock edge the flops hold and an asynchronous reset, set or load still acts, so a
-  reset pulse between two edges is compared. Every flop of both sides must be clocked by one input
-  port, with one edge, the same on both sides, after the ties are applied. Else the answer is "refuted" or "error".
+  reset pulse between two edges is compared. Every flop of both sides must be clocked by a bit of an input
+  port, through buffers and inverters only. Several clocks, and both edges of one clock, are compared. When the
+  set of clocks (a bit with its edge) differs between the sides and both sides have flops, the answer is
+  "refuted" and no proof is run.
 - Initial values (`logic r = 1'b1;`, an `initial` block) on either side: "error", also when both
   sides are identical. The proof is by induction and has no start state.
 - Children named in `same`: the engine compares the module of each such instance, with
@@ -39,12 +41,17 @@ What the engine does so that "proved" is true
   `hdl_vet.slang_adapter`, because Yosys drops an unknown name without a word).
 
 Stated limits (each gives "error" or "refuted", except those that say "proved" or "wrong proved")
-- Flops on more than one clock, when the module is compared with its children flattened:
-  "error". Name the children of each clock domain in `same`.
-- A clock that reaches a flop through a mux that is not tied or a divider, flops on both edges
-  of one clock, latches, an asynchronous set together with a reset on one flop, interface ports,
-  and memories that cannot be mapped to flops: "error". A clock through an inverter is the other
-  edge of the input and is compared. Flops with different asynchronous resets are compared.
+- The set of clocks is strict. It counts only the flops that the clean-up leaves: those that something
+  reads, or that have `keep`. An edit that removes the last such flop of a clock, or adds one on a new
+  clock, is "refuted" although the outputs are the same. An edit that starts to read a flop that nothing
+  read before can be "refuted" for the same reason.
+- The proof does not model metastability. A synchroniser is logic as any other: taking a stage out is
+  "refuted" because the output comes earlier, not because the crossing is unsafe. An edit that makes a
+  crossing unsafe but keeps the function of every cycle is "proved".
+- A clock that reaches a flop through a mux that is not tied or a divider, latches, an asynchronous set
+  together with a reset on one flop, interface ports, and memories that cannot be mapped to flops: "error".
+  A clock through an inverter is the other edge of the input and is compared. An inverter on a vector of
+  clocks is an "error". Flops with different asynchronous resets are compared.
 - A step of the proof is half a clock period or a pulse, and the proof looks a fixed number of
   steps back (`_SEQ`). A chain of two or more registers that are renamed between the two sides is
   "refuted", also when the logic is the same: the clock is free, so the proof cannot take the
@@ -53,7 +60,15 @@ Stated limits (each gives "error" or "refuted", except those that say "proved" o
   "refuted".
 - A flop that reads its clock as data (the clock input reaches a data, enable or synchronous reset pin
   through any logic, on either side): "error" that asks for a waiver. The proof takes the data from the
-  step before the edge, where the clock still has its old value. Such a module gives "error" for every edit.
+  step before the edge, where the clock still has its old value. Such a module gives "error" for every edit
+  that leaves the set of clocks the same; when the sets differ, the set check answers first with "refuted".
+- A flop whose own clock reaches its asynchronous reset, set or load pin through any logic, for either edge
+  (K8), on either side: "error" that asks for a waiver. The model keeps a reset active in the step in which
+  it ends. When the edge of the clock itself ends the reset, the flop never loads its data in the model, so
+  a change of the data was a wrong "proved". The clock of another flop on an asynchronous pin is compared.
+- The proof compares settled values. When one edge loads a flop and also makes another flop reset it, the
+  flop makes a short pulse that the proof does not see. If it drives an asynchronous pin of a third flop, an
+  edit can be a wrong "proved" (pinned in tests/equiv/test_equiv_clocks.py).
 - A memory with an asynchronous reset makes the proof slower: 16 words of 8 bits take about 10 seconds,
   64 words about two minutes, and more can reach the time limit ("error").
 - The first state of a flop is compared in one step, after a proof that is "proved" (`first_script`,
@@ -104,8 +119,7 @@ Stated limits (each gives "error" or "refuted", except those that say "proved" o
   computes the same, but a parent that connects by position sees a change. The structure
   comparison of the sign-off reports it. A change of the order of the fields of a struct port is
   "refuted": the bits of the port move (measured 2026-12-07, test_stated_limits_stage9.py).
-- A module with flops on two clocks of its own (a clock-domain bridge) is always an "error", and
-  it is answered before any proof is run.
+- A module with a clock-domain bridge costs a proof now: about a minute for `bag_ahb2apb`.
 - A memory of 1000 words of 32 bits reaches the timeout. A parameter value cannot be a string.
 - Where the gold has an x that reaches an output, the proof may still be "proved" (the gate may
   choose). The detail then says "the gold has undefined values on " and names those outputs. They
@@ -871,36 +885,42 @@ def _clocks(loaded: Mapping[str, Any]) -> frozenset[str] | str:
 
 
 def _clock_verdict(gold: Mapping[str, Any], gate: Mapping[str, Any]) -> tuple[str, str] | None:
-    """None when the clocks are the same single clock (or there is no flop); else the answer."""
+    """None when both sides have the same set of clocks (or one has no flop); else the answer.
+
+    A set of several clocks, or of both edges of one clock, is judged. Different sets are "refuted" without a
+    proof (#50). A clock that is not a bit of an input port, and a latch, are an "error".
+    """
     sides = (_clocks(gold), _clocks(gate))
     for name, found in zip(("gold", "gate"), sides, strict=True):
         if isinstance(found, str):
             return "error", f"{name}: {found}"
     gold_clocks, gate_clocks = (s for s in sides if not isinstance(s, str))
-    for name, found in zip(("gold", "gate"), (gold_clocks, gate_clocks), strict=True):
-        if len(found) > 1:
-            return "error", f"the {name} has flops on more than one clock ({', '.join(sorted(found))}): not supported"
     if gold_clocks and gate_clocks and gold_clocks != gate_clocks:
-        was, now = next(iter(gold_clocks)), next(iter(gate_clocks))
-        return "refuted", f"the clock differs: {was} in the gold, {now} in the gate"
+        if len(gold_clocks) == 1 and len(gate_clocks) == 1:
+            was, now = next(iter(gold_clocks)), next(iter(gate_clocks))
+            return "refuted", f"the clock differs: {was} in the gold, {now} in the gate"
+        parts = [
+            f"{c} only in the {n}"
+            for n, mine, other in (("gold", gold_clocks, gate_clocks), ("gate", gate_clocks, gold_clocks))
+            for c in sorted(mine - other)
+        ]
+        return "refuted", "the clocks differ: " + ", ".join(parts)
     return None
 
 
 _ASYNC_PINS = ("ARST", "SET", "CLR", "ALOAD")
 
 
-def _clock_as_data(side: Mapping[str, Any]) -> str | None:
-    """The name of an input that is the clock of a flop and also reaches a data pin of a flop (Z7), else None.
+def _clock_walk(side: Mapping[str, Any]) -> tuple[list[tuple[int, set[int]]], set[int], Any]:
+    """The flops of a side, the data bits of all of them, and a function that walks from a bit of an input port.
 
-    The proof takes the data of a flop from the step before the edge, where the clock still has its old
-    value, so a flop that reads its clock is not judged. The clock is an input that reaches a CLK pin through
-    buffers alone (as in `_clocks`). Data pins are all pins of a flop but the clock, the output and the
-    asynchronous ones. The walk goes forward through combinational cells and follows the netlist and not the
-    logic. A child that is not a Yosys primitive is not entered.
+    Each flop is a pair: its clock bit and the set of its asynchronous pins' bits. The function takes an input
+    bit and gives the bits that it reaches through buffers alone and the bits that it reaches through any
+    combinational cell. A child that is not a Yosys primitive is not entered.
     """
     reads: dict[int, list[int]] = {}  # an input bit of a combinational cell -> its output bits
     buffered: dict[int, list[int]] = {}  # the same, for buffers only
-    clocks: set[int] = set()
+    flops: list[tuple[int, set[int]]] = []
     data: set[int] = set()
     for cell in side["cells"].values():
         kind = str(cell["type"])
@@ -908,7 +928,8 @@ def _clock_as_data(side: Mapping[str, Any]) -> str | None:
             continue
         pins = {pin: [b for b in bits if isinstance(b, int)] for pin, bits in cell["connections"].items()}
         if _FLOP.match(kind):
-            clocks.update(pins.get("CLK", []))
+            asynchronous = {b for pin in _ASYNC_PINS for b in pins.get(pin, [])}
+            flops.extend((clock, asynchronous) for clock in pins.get("CLK", []))
             data.update(b for pin, bits in pins.items() if pin not in ("CLK", "Q", *_ASYNC_PINS) for b in bits)
             continue
         directions = cell.get("port_directions", {})
@@ -930,11 +951,51 @@ def _clock_as_data(side: Mapping[str, Any]) -> str | None:
                 todo += graph.get(bit, [])
         return seen
 
+    def walk(bit: int) -> tuple[set[int], set[int]]:
+        return reach(bit, buffered), reach(bit, reads)
+
+    return flops, data, walk
+
+
+def _clock_as_data(side: Mapping[str, Any]) -> str | None:
+    """The name of an input that is the clock of a flop and also reaches a data pin of a flop (Z7), else None.
+
+    The proof takes the data of a flop from the step before the edge, where the clock still has its old
+    value, so a flop that reads its clock is not judged. The clock is an input that reaches a CLK pin through
+    buffers alone (as in `_clocks`). Data pins are all pins of a flop but the clock, the output and the
+    asynchronous ones. The walk goes forward through combinational cells and follows the netlist and not the
+    logic. A child that is not a Yosys primitive is not entered.
+    """
+    flops, data, walk = _clock_walk(side)
+    clocks = {clock for clock, _ in flops}
     for name, port in side["ports"].items():
         if port["direction"] != "input":
             continue
         for index, bit in enumerate(port["bits"]):
-            if isinstance(bit, int) and reach(bit, buffered) & clocks and reach(bit, reads) & data:
+            if isinstance(bit, int):
+                buffered, reads = walk(bit)
+                if buffered & clocks and reads & data:
+                    return name if len(port["bits"]) == 1 else f"{name}[{index}]"
+    return None
+
+
+def _clock_on_own_async(side: Mapping[str, Any]) -> str | None:
+    """The name of an input that clocks a flop and reaches an asynchronous pin of that same flop (K8), else None.
+
+    The model keeps a reset, set or load active in the step in which it ends. When the edge of the clock
+    itself ends it, the flop never loads its data in the model, so a change of the data would be a wrong
+    "proved". The walk is as in `_clock_as_data`, once per input bit and not once per flop. The clock of
+    another flop on an asynchronous pin is not refused.
+    """
+    flops, _, walk = _clock_walk(side)
+    for name, port in side["ports"].items():
+        if port["direction"] != "input":
+            continue
+        for index, bit in enumerate(port["bits"]):
+            if not isinstance(bit, int):
+                continue
+            buffered, reads = walk(bit)
+            if any(clock in buffered and not reads.isdisjoint(asynchronous) for clock, asynchronous in flops):
                 return name if len(port["bits"]) == 1 else f"{name}[{index}]"
     return None
 
@@ -1315,6 +1376,13 @@ def _decide(spec: Mapping[str, Any]) -> tuple[str, str]:
         read = _clock_as_data(side)
         if read is not None:
             return "error", f"the clock {read} is read as data by a flop: the check cannot judge it; give a waiver"
+        own_reset = _clock_on_own_async(side)
+        if own_reset is not None:
+            return (
+                "error",
+                f"the clock {own_reset} reaches an asynchronous pin of a flop that it clocks: "
+                "the check cannot judge it; give a waiver",
+            )
     for label, side in (("gold", gold_clean), ("gate", gate_clean)):
         net = _loop_net(side)
         if net is not None:

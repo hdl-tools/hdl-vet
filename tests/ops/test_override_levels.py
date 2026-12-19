@@ -208,18 +208,21 @@ def test_a_child_that_is_not_proved_is_not_inert(design):
 
 
 @needs_yosys
-def test_a_waived_child_is_not_inert(design):
+@pytest.mark.parametrize("status", ["proved", "refuted"])
+def test_a_waived_child_is_not_inert(design, status):
+    """The parent is judged with the waived child inside, so a waived fault of the child shows in the parent.
+
+    Until #50 both were an "error", because the two modules have a clock each.
+    """
     vet = design.vet()
     vet.punch_port("test_en_i", "input", to="top.u_mid.u_leaf")
     vet.module("leaf").override_net("q", "1'b0", enable="test_en_i", waiver="not checked here")
     vet.module("mid").override_net("y", "1'b1", enable="test_en_i")
+    if status == "refuted":
+        design.replace(vet, "leaf", b"test_en_i ? 1'b0 : q_pre", b"test_en_i ? q_pre : 1'b0", waiver="not checked here")
     result = vet.finish()
-    found = records(result)
-    assert found["leaf"] == "waived"
-    assert found["mid"] == "error", result.report()
-    (mid,) = [r for r in result.equivalence if r.module == "mid"]
-    assert "clock" in mid.detail
-    assert not result.ok
+    assert records(result) == {"leaf": "waived", "mid": status}, result.report()
+    assert result.ok == (status == "proved"), result.report()
 
 
 @needs_yosys

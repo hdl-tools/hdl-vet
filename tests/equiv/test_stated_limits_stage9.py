@@ -20,8 +20,8 @@ S7  A change of the order of the fields of a struct port is "refuted": the bits 
     The chapter said "proved" until this stage (item "Changes that the proof does not see").
 S8  A module with a raw splice is judged as a whole: a harmless splice beside a connection that
     changes the behaviour makes the module "refuted" (item "Logic of a raw edit").
-S9  The limits of the engine hold for a splice: a splice that adds a flop on a second clock gives
-    "error" (same item).
+S9  The limits of the engine hold for a splice: a splice that adds a flop on another clock is
+    "refuted" (same item). It was an "error" until #50.
 """
 
 from __future__ import annotations
@@ -196,7 +196,7 @@ def test_a_module_with_a_raw_splice_is_judged_as_a_whole(tmp_path):
 
 
 @needs_yosys
-def test_a_splice_that_adds_a_second_clock_is_an_error(tmp_path):
+def test_a_splice_that_adds_a_clock_is_refuted(tmp_path):
     design = Design(tmp_path / "design")
     vet = design.vet()
     second = (
@@ -205,5 +205,5 @@ def test_a_splice_that_adds_a_second_clock_is_an_error(tmp_path):
     )
     design.replace(vet, "core", SAME[0], second)
     result = vet.finish()
-    assert records(result) == [("core", "error")]
-    assert "clock" in result.equivalence[0].detail, result.report()
+    assert records(result) == [("core", "refuted")]
+    assert "the clocks differ" in result.equivalence[0].detail, result.report()
