@@ -83,7 +83,8 @@ Items that say so were not checked by a test.
     correctly. A \code{specify} block or a covergroup does not stop the comparison. A
     harmless edit beside one is \code{proved}. A property with an assertion and a
     \code{fork} give \code{error}, because Yosys does not read them.
-    % pinned: tests/docs/test_limits_pinned.py::test_a_harmless_edit_beside_a_construct
+    % pinned: tests/docs/test_limits_pinned.py::test_a_harmless_edit_beside_a_construct,
+    %   tests/ops/test_stated_limits_audit.py::test_a_fork_without_a_delay_is_an_error_too
   \item A module with a type parameter at another type than its default is compared at
     that type. The type must mean the same inside the module, so a typedef of the parent
     gives \code{error}. A type parameter in the body of the module, or with its default in
@@ -91,7 +92,9 @@ Items that say so were not checked by a test.
     at every level. The default value of a member of an unpacked struct does not count. The comparison does not model initial values, so no answer changes by it.
     % pinned: tests/ops/test_type_params.py::test_a_type_local_to_the_parent_is_never_taken_wrongly,
     %   tests/ops/test_type_params.py::test_a_default_that_cannot_be_rewritten_is_an_error,
-    %   tests/ops/test_type_params.py::test_a_type_is_the_same_only_at_every_level
+    %   tests/ops/test_type_params.py::test_a_type_is_the_same_only_at_every_level,
+    %   tests/ops/test_type_params.py::test_a_harmless_edit_is_proved_at_each_type,
+    %   tests/ops/test_type_params.py::test_an_edit_that_differs_only_at_the_other_type_is_refuted
   \item A comment can be a directive for another tool, such as \code{// synopsys
     translate_off} or \code{// synopsys full_case}. hdl-vet reads it as a comment. A splice
     that adds or removes one needs nothing, and no comparison sees it.
@@ -170,6 +173,7 @@ Items that say so were not checked by a test.
   operation replaces the check of the earlier one, so a pair that cancels leaves nothing
   behind in any order. These cases still fail the sign-off:
   % pinned: tests/ops/test_cancelled.py::test_an_addition_and_its_removal_are_cancelled,
+  %   tests/ops/test_cancelled.py::test_an_assignment_and_its_removal_are_cancelled_inside_a_pair_of_the_wire,
   %   tests/ops/test_cancelled.py::test_a_removal_and_the_addition_that_puts_the_thing_back_are_no_pair,
   %   tests/ops/test_cancelled.py::test_a_replacement_and_the_replacement_back_are_cancelled,
   %   tests/ops/test_punch_undo.py::test_a_punched_input_that_is_removed_bottom_up_signs_off,
@@ -232,6 +236,8 @@ Items that say so were not checked by a test.
   % pinned: tests/core/test_gate_timing.py::test_changing_only_the_delay_is_reported,
   %   tests/core/test_gate_timing.py::test_changing_only_the_strength_is_reported,
   %   tests/ops/test_manual_findings.py::test_a_user_defined_primitive_is_compared,
+  %   tests/ops/test_manual_findings.py::test_another_gate_type_is_a_changed_module,
+  %   tests/ops/test_stated_limits_audit.py::test_a_change_of_a_checker_instance_is_a_change_of_the_structure,
   %   tests/ops/test_stated_limits_splice.py::test_a_change_of_an_attribute_of_a_primitive_is_a_change_of_the_structure,
   %   tests/ops/test_stated_limits_splice.py::test_a_change_of_the_delay_or_the_strength_of_a_primitive_is_a_change_of_the_structure
 \item \textbf{A driver in a generate branch that is not taken.} The compiler counts an
@@ -263,12 +269,15 @@ Items that say so were not checked by a test.
   interface. The compiler then keeps no record of that driver, and the signal counts as
   without a driver. The sign-off reports a run that makes such an instance. It does not
   see a driver that such a signal loses later.
-  % pinned: tests/core/test_lost_driver_paths_review.py::test_a_driver_through_a_port_of_an_instance_without_a_body_of_its_own_is_not_seen
+  % pinned: tests/core/test_lost_driver_paths_review.py::test_a_driver_through_a_port_of_an_instance_without_a_body_of_its_own_is_not_seen,
+  %   tests/ops/test_stated_limits_audit.py::test_a_driver_that_such_a_signal_loses_later_is_not_seen
 \item \textbf{An inout port of a new instance.} The driver of an inout port can stand on
   the other side of the connection. The sign-off does not report an inout port of a new
   instance that has no driver. It reports an inout port that lost its driver inside an
   instance, also when the other side still drives it.
-  % pinned: tests/core/test_lost_driver_paths_review.py::test_an_inout_port_of_a_new_instance_is_not_reported
+  % pinned: tests/core/test_lost_driver_paths_review.py::test_an_inout_port_of_a_new_instance_is_not_reported,
+  %   tests/core/test_lost_driver_paths_review.py::test_an_inout_port_that_loses_its_driver_inside_one_instance_is_reported,
+  %   tests/ops/test_stated_limits_audit.py::test_an_inout_port_is_reported_also_when_the_other_side_still_drives_it
 \item \textbf{A module inside a module.} The sign-off cannot tell whether something reads
   a signal of a module that is declared inside another module. It reports such a signal
   that lost its driver, also when nothing reads it.
@@ -304,7 +313,9 @@ Items that say so were not checked by a test.
   %   tests/ops/test_conditional_names_review.py::test_a_name_declared_inside_a_directive_is_refused_whatever_it_declares,
   %   tests/ops/test_conditional_names_review.py::test_a_port_of_a_header_that_a_directive_chooses_is_refused,
   %   tests/ops/test_conditional_names_review.py::test_the_value_of_set_param_is_looked_at,
-  %   tests/ops/test_conditional_names_review.py::test_the_maps_of_replace_module_are_looked_at
+  %   tests/ops/test_conditional_names_review.py::test_the_maps_of_replace_module_are_looked_at,
+  %   tests/ops/test_stated_limits_audit.py::test_a_name_with_another_meaning_in_the_other_configuration_is_taken,
+  %   tests/ops/test_stated_limits_audit.py::test_an_expression_inside_the_same_directive_is_refused_too
 \item \textbf{A name of the compilation unit.} The same holds for a name outside every
   module, in the compilation unit of the file. It holds when the name is written with
   \code{\$unit::}, and when an import of the unit or an \code{export} of a package
@@ -320,7 +331,8 @@ Items that say so were not checked by a test.
   the module in another file, for the other configuration, is not seen.
   % pinned: tests/ops/test_conditional_other_module.py::test_connect_to_a_port_of_one_configuration_is_refused,
   %   tests/ops/test_conditional_other_module.py::test_replace_module_to_a_name_of_one_configuration_is_refused,
-  %   tests/ops/test_conditional_other_module_review.py::test_connect_is_refused_however_the_port_is_declared
+  %   tests/ops/test_conditional_other_module_review.py::test_connect_is_refused_however_the_port_is_declared,
+  %   tests/ops/test_stated_limits_audit.py::test_a_second_definition_of_the_module_in_another_file_is_not_seen
 \item \textbf{A field that the compiler cannot type.} An expression can reach a field of
   a struct through a call, a cast or a constant of a package. hdl-vet asks the compiler
   for the type, to see whether every configuration declares the field. It refuses the
@@ -422,7 +434,8 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   %   tests/ops/test_enable_proof_review.py::test_an_output_net_that_the_parent_reads_is_not_proved,
   %   tests/ops/test_enable_proof_review.py::test_a_child_that_drives_its_input_net_is_a_driver,
   %   tests/ops/test_enable_proof_review.py::test_a_child_that_lists_a_port_twice_joins_two_nets,
-  %   tests/ops/test_enable_proof_review.py::test_a_drive_strength_is_not_proved
+  %   tests/ops/test_enable_proof_review.py::test_a_drive_strength_is_not_proved,
+  %   tests/ops/test_stated_limits_audit.py::test_a_parent_that_gets_no_proof_of_a_pin
 \item \textbf{The proof of a pin reads the parent as synthesis does.} A design with a
   conditional on \code{SYNTHESIS}, \code{YOSYS} or \code{\_\_slang\_\_}, or with a
   \code{translate\_off} comment, gets no proof of any pin. So does a design that uses
@@ -439,7 +452,8 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   \code{static} variable of a function. The proof reads an x as a 0 or a 1. In a
   simulation a flop without a reset holds x, and \code{if (q == q)} takes its else branch.
   % pinned: tests/ops/test_enable_proof_review.py::test_an_incomplete_sensitivity_list_is_read_as_hardware,
-  %   tests/ops/test_enable_proof_review.py::test_an_x_condition_is_read_as_a_0_or_a_1
+  %   tests/ops/test_enable_proof_review.py::test_an_x_condition_is_read_as_a_0_or_a_1,
+  %   tests/ops/test_enable_proof_review.py::test_a_value_kept_by_a_simulation_alone_is_read_as_hardware
 \item \textbf{A \code{define} stays in its file.} hdl-vet reads each file as its own
   compilation unit, as slang does. Most simulators carry a \code{define} into the files read
   after it. A design that depends on that is read alike by hdl-vet and by its proofs, but
@@ -498,10 +512,12 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   % pinned: tests/equiv/test_equiv_reset.py::test_such_a_pair_is_refuted_and_not_refused,
   %   tests/equiv/test_equiv_reset.py::test_an_inverted_clock_is_the_other_edge,
   %   tests/equiv/test_equiv_reset.py::test_a_reset_is_compared_as_before
-\item \textbf{Time.} A time limit of 300 seconds holds for each check. A wide multiplier
-  that is written in another way, and a memory of 1000 words of 32 bits, reach it. The
-  answer is \code{error}.
-  % pinned: none (the limit is reached only by a design too large to run)
+\item \textbf{Time.} A time limit of 300 seconds holds for each comparison, and one of 120
+  seconds for the proof of an enable pin. A wide multiplier
+  that is written in another way, and a memory of 1000 words of 32 bits, reach it. A
+  comparison then gives \code{error}, and the pin is \emph{not off}.
+  % pinned: tests/equiv/test_equiv.py::test_a_timeout_is_an_error_and_stops_the_process,
+  %   tests/ops/test_stated_limits_audit.py::test_the_time_limits_are_those_of_the_manual
 \item \textbf{Renamed registers.} A chain of two or more registers that are renamed
   between the two sides is \code{refuted}, also when the logic is the same. The clock is
   free in the proof, so it cannot take the registers as unchanged. A single renamed register
@@ -523,21 +539,25 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   % pinned: none (it states run times of a memory too large to run)
 \item \textbf{The first state.} After a proof, the check compares one more step. In that
   step a flop that both sides have under the same name starts with one shared value. A flop
-  that only one side has starts with an undefined value. A gate that differs only before
+  that only the gold has starts undefined, and one that only the gate has starts with every
+  defined value. A gate that differs only before
   its first clock edge or its first reset is \code{refuted}. So is a gate that adds a flop
   of its own to an output.
   % pinned: tests/equiv/test_equiv_first.py::test_a_gate_that_differs_only_in_its_first_state_is_refuted,
-  %   tests/equiv/test_equiv_first_shared.py::test_a_flop_of_the_gate_added_to_an_output_is_refuted_at_every_depth
+  %   tests/equiv/test_equiv_first_shared.py::test_a_flop_of_the_gate_added_to_an_output_is_refuted_at_every_depth,
+  %   tests/equiv/test_equiv_first_defined.py::test_a_value_of_the_flop_that_cancels_is_proved,
+  %   tests/equiv/test_equiv_first_defined.py::test_a_flop_of_the_gold_alone_still_leaves_the_gate_free
 \item \textbf{Flops are matched by name.} The match is bit by bit, through every net name
   that both sides have. A register that is an array or a struct is matched in this way too.
   A flop that is renamed between the two sides is not shared in the first step, and the
   gold is undefined where it shows. An edit that renames a flop and also adds a flop of its
-  own to the same output is not seen by the first step. A flop with an asynchronous reset
+  own to the same output can be \code{proved} although it differs. A flop with an asynchronous reset
   is shared only when both sides reset it to the same value.
   % pinned: tests/equiv/test_equiv_first_shared.py::test_a_renamed_flop_is_proved,
   %   tests/equiv/test_equiv_first_groups.py::test_a_flop_of_the_gate_added_to_a_split_register_is_refuted,
   %   tests/equiv/test_equiv_first_cancel.py::test_a_flop_of_the_gold_that_the_gate_splits_into_two_is_still_proved,
-  %   tests/equiv/test_equiv_first_shared.py::test_a_shared_flop_with_another_reset_is_never_proved
+  %   tests/equiv/test_equiv_first_shared.py::test_a_shared_flop_with_another_reset_is_never_proved,
+  %   tests/ops/test_stated_limits_audit.py::test_a_renamed_flop_hides_a_flop_that_the_edit_adds_to_the_same_output
 \item \textbf{Names that disagree.} Two net names can give one bit of a flop two different
   partners. The first step then starts every flop with an undefined value, as in the next
   item.
@@ -560,7 +580,8 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   under that name. A flop has a name that is no plain word, such as an escaped identifier.
   A net of the design has a name that starts with \code{hv\_first\_}.
   % pinned: tests/equiv/test_stated_limits_stage9.py::test_a_reset_flop_of_the_gold_with_no_partner_makes_the_first_step_start_undefined,
-  %   tests/equiv/test_stated_limits_stage9.py::test_a_net_named_hv_first_makes_the_first_step_start_undefined
+  %   tests/equiv/test_stated_limits_stage9.py::test_a_net_named_hv_first_makes_the_first_step_start_undefined,
+  %   tests/ops/test_stated_limits_audit.py::test_a_flop_with_an_escaped_name_makes_the_first_step_start_undefined
 \item \textbf{An undefined value of the gold.} A flop that only the gate has starts with every
   defined value, but a flop that only the gold has starts undefined. Logic of the gold can
   cancel such a flop, as \code{a ^ a} does, and the gate would then be free there. So the
@@ -609,7 +630,8 @@ undefined values. A waiver is the way to go on when the check cannot judge.
 \item \textbf{A loop that is none.} Through an adder, a comparison or a shift the loop
   check takes every output bit as made from every input bit. A vector that feeds its own
   lower bits into such a cell gives \code{error} although it has no loop.
-  % pinned: tests/equiv/test_equiv_loop.py::test_a_vector_through_an_adder_is_an_error_although_it_is_no_loop
+  % pinned: tests/equiv/test_equiv_loop.py::test_a_vector_through_an_adder_is_an_error_although_it_is_no_loop,
+  %   tests/ops/test_stated_limits_audit.py::test_a_vector_through_a_shift_or_a_comparison_is_an_error_although_it_is_no_loop
 \item \textbf{A flop that loads its own output.} A flop with an asynchronous load passes
   its load value to its output while the load is active. If the load value depends on the
   output of the same flop, the loop check reports a loop. It does not ask whether the load
@@ -642,7 +664,8 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   proves the edited module equal to the input module with the enable at 0. A cell whose
   bypass is active at 1 is \code{refuted}. Wrap it in a module that inverts the pin, or
   give a waiver.
-  % pinned: tests/ops/test_insert_cell.py::test_a_cell_that_is_not_off_at_0_is_never_proved
+  % pinned: tests/ops/test_insert_cell.py::test_a_cell_that_is_not_off_at_0_is_never_proved,
+  %   tests/ops/test_stated_limits_audit.py::test_a_cell_whose_bypass_is_active_at_1_is_refuted
 \item \textbf{A cell that the check cannot judge.} A clock gate with a latch is an
   \code{error}, and the call needs a waiver.
   % pinned: tests/ops/test_stated_limits_stage10.py::test_a_clock_gate_with_a_latch_is_an_error,
@@ -765,14 +788,16 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   % pinned: tests/equiv/test_equiv_review.py::test_a_define_value_that_cannot_be_passed_on_is_an_error_answer,
   %   tests/ops/test_enable_proof_review.py::test_an_include_folder_that_yosys_splits_is_refused,
   %   tests/ops/test_stated_limits_stage10.py::test_a_file_name_with_a_dollar_sign_is_an_error,
-  %   tests/ops/test_stated_limits_stage10.py::test_an_include_folder_with_a_dollar_sign_is_an_error
+  %   tests/ops/test_stated_limits_stage10.py::test_an_include_folder_with_a_dollar_sign_is_an_error,
+  %   tests/ops/test_stated_limits_audit.py::test_a_path_with_a_sign_that_yosys_reads_is_refused
 \item \textbf{Changes that the proof does not see.} Some changes of a port are
   \code{proved}: its signedness and the order of the ports. The module computes the same.
-  A parent that connects by position sees the change. The comparison of the structure
-  reports it. A change of the order of the fields of a struct port is \code{refuted},
+  The comparison of the structure reports the signedness for every parent. It reports the
+  order for a parent that connects by position. A change of the order of the fields of a struct port is \code{refuted},
   because the bits of the port move.
   % pinned: tests/equiv/test_equiv_limits.py::test_a_change_of_a_port_that_the_proof_does_not_see_is_proved,
-  %   tests/equiv/test_stated_limits_stage9.py::test_a_change_of_the_order_of_the_fields_of_a_struct_port_is_refuted
+  %   tests/equiv/test_stated_limits_stage9.py::test_a_change_of_the_order_of_the_fields_of_a_struct_port_is_refuted,
+  %   tests/ops/test_stated_limits_audit.py::test_the_structure_reports_a_port_change_that_a_parent_sees
 \item \textbf{Undefined values.} The engine can say \code{proved} when the input module has an
   undefined value, because the edited module can choose a value. The answer is \code{error}
   when that value can reach an output port or an input pin of a black box child.
@@ -799,7 +824,8 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   a black box child it gives \code{error}.
   % pinned: tests/ops/test_logic_ops_review.py::test_a_divisor_that_only_the_logic_keeps_from_zero_is_not_proved,
   %   tests/ops/test_logic_ops_review.py::test_a_division_that_cannot_show_an_undefined_value_is_proved,
-  %   tests/ops/test_logic_ops_review.py::test_a_constant_undefined_bit_on_a_port_is_never_proved
+  %   tests/ops/test_logic_ops_review.py::test_a_constant_undefined_bit_on_a_port_is_never_proved,
+  %   tests/ops/test_stated_limits_audit.py::test_a_constant_zero_divisor_on_a_port_is_an_undefined_value_that_is_seen
 \item \textbf{A port tied to an undefined constant.} A module can have an output that is the
   constant \code{'z} or \code{'x}, or an output that nothing drives. Every logic edit of such
   a module gives \code{error}, also an edit that does not touch that output. Such an edit
@@ -811,7 +837,8 @@ undefined values. A waiver is the way to go on when the check cannot judge.
 \item \textbf{A report that cannot be made.} The report of undefined values has a budget of
   30 seconds. If it fails or passes the budget, the engine still says \code{proved}, and the
   answer of the sign-off is \code{error}.
-  % pinned: none (it needs a report that runs out of time)
+  % pinned: tests/ops/test_stated_limits_audit.py::test_a_report_that_passes_its_budget_could_not_tell,
+  %   tests/equiv/test_proof_reuse_review.py::test_a_proved_that_rests_on_an_undefined_value_is_asked_again
 \item \textbf{Struct members and enum indexes.} A struct member (\code{s.v}) is logic, as
   every name with a dot is. So is a select whose index is a package constant or an enum name.
   Such a call costs a proof or a waiver.
@@ -823,7 +850,8 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   top-level folder is readable in the sandbox, not only the folder of a source. A design
   under \file{/Volumes} on macOS makes every mounted disk readable there. The Yosys
   process has the rights that you have, so this grants it nothing that you cannot read.
-  % pinned: none (it is about the runtime of a platform)
+  % pinned: tests/equiv/test_mount.py::test_a_whole_top_level_directory_is_what_is_given,
+  %   tests/equiv/test_mount.py::test_a_path_is_given_under_its_first_part
 \item \textbf{Where the design can lie.} The check needs each path it reads to be inside
   a top-level folder that it can read and enter. A path that is not gives \code{error},
   and the detail names it. A design in the root folder itself is such a path.
@@ -924,7 +952,7 @@ or with a raw splice.
   the same files. A folder that hdl-vet cannot read leaves that part as the file list
   spelled it. The record can then name a path in another case than the tree holds. The
   tree itself is right.
-  % pinned: none (it needs a folder that the platform cannot read)
+  % pinned: tests/ops/test_stated_limits_audit.py::test_a_folder_that_cannot_be_read_leaves_the_spelling_of_the_file_list
 \item \textbf{Escaped names in hierarchical paths.} An instance handle works with an
   escaped identifier, such as \texttt{\textbackslash u/esc}. A hierarchical path
   that goes through such an instance works when you write it as the design prints it, for
@@ -943,7 +971,9 @@ or with a raw splice.
 \item \textbf{What a call does not parse.} Every operation refuses an argument of a wrong
   type with a \code{VetError} where you call it (chapter~\ref{ch:operations}). Six things
   stay open:
-  % pinned: none (it leads into the list below)
+  % pinned: tests/ops/test_argument_checks.py::test_a_type_that_is_no_text_is_refused,
+  %   tests/ops/test_argument_checks.py::test_the_kind_the_path_and_the_name_are_texts,
+  %   tests/ops/test_argument_checks.py::test_a_mapping_of_replace_module_is_a_dict_with_text_keys
   \begin{itemize}
   \item A width that is a text is not computed at the call. The sign-off asks the compiler
     for the range in every instance. It fails when the range runs upward, as \code{[-1:0]}
@@ -987,7 +1017,9 @@ or with a raw splice.
   text as an expression. A long text that is not deep is taken and is slow: a
   concatenation of 1000000 names took more than an hour.
   % pinned: tests/ops/test_expression_depth.py::test_a_text_of_200_levels_is_taken,
-  %   tests/ops/test_expression_depth_review.py::test_a_text_past_the_limit_of_the_parser_is_refused
+  %   tests/ops/test_expression_depth_review.py::test_a_text_past_the_limit_of_the_parser_is_refused,
+  %   tests/ops/test_expression_depth.py::test_a_text_deeper_than_the_bound_is_refused,
+  %   tests/ops/test_expression_depth_review.py::test_a_raw_text_past_the_limit_of_the_parser_gives_a_vet_error
 \item \textbf{Time.} An operation that reads a list that an earlier operation edited
   loads the whole design again. On a large design, a script with many such operations takes
   a long time. The load count rose after a \code{connect} that follows an

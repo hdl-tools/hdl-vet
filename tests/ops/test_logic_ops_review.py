@@ -545,10 +545,10 @@ def test_an_output_that_nothing_drives_and_the_edit_drives_is_never_proved(tmp_p
 
 
 @needs_yosys
-@pytest.mark.parametrize("tie", ["1'bz", "1'bx"])
+@pytest.mark.parametrize("tie", ["  assign y_o = 1'bz;\n", "  assign y_o = 1'bx;\n", ""], ids=["z", "x", "undriven"])
 def test_an_edit_beside_an_output_tied_to_an_undefined_constant_is_not_proved(tmp_path, tie):
     """The stated limit of M9: the edit leaves `y_o` alone, and the answer is still "error"."""
-    design = dbuild(tmp_path, XHEAD + f"  assign y_o = {tie};\nendmodule\n")
+    design = dbuild(tmp_path, XHEAD + tie + "endmodule\n")
     vet = design.vet()
     design.replace(vet, "mid", b"assign q_o = a_i;", b"assign q_o = a_i & 1'b1;")
     result = vet.finish()

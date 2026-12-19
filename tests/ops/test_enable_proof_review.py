@@ -628,6 +628,25 @@ def test_an_incomplete_sensitivity_list_is_read_as_hardware(tmp_path):
 
 
 @needs_yosys
+@pytest.mark.parametrize(
+    ("expr", "extra"),
+    [
+        ("md", "  logic md, r;\n  always_comb begin\n    md = r & ~en_i[1];\n    r = en_i[1];\n  end\n"),
+        (
+            "md",
+            "  function static logic f(input logic v);\n    logic held;\n    f = held & ~v;\n    held = v;\n"
+            "  endfunction\n  logic md;\n  always_comb md = f(en_i[1]);\n",
+        ),
+    ],
+    ids=["read-before-write", "static-variable"],
+)
+def test_a_value_kept_by_a_simulation_alone_is_read_as_hardware(tmp_path, expr, extra):
+    """Stated limit: a simulation keeps the value of the run before, so md is 1 when en_i[1] falls."""
+    result, pins = run(tmp_path, expr, extra)
+    assert pins[("core", "u_timer")] == "off", result.report()
+
+
+@needs_yosys
 def test_an_x_condition_is_read_as_a_0_or_a_1(tmp_path):
     """Stated limit: q holds x in a simulation, so `q == q` is x and md is 1; the proof reads q as 0 or 1."""
     body = "  logic md;\n  always_comb begin\n    if (q == q) md = 1'b0;\n    else md = 1'b1;\n  end\n"
