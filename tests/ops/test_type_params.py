@@ -129,11 +129,8 @@ def test_a_type_local_to_the_parent_is_never_taken_wrongly(tmp_path, edit):
     )
     _, _, result = run(tmp_path, edit, top=top)
     (record,) = [r for r in result.equivalence if r.module == "leaf"]
-    if edit is ONLY_WIDE:
-        assert record.status != "proved", result.report()
-    assert record.status in ("proved", "refuted", "error"), result.report()
-    if record.status == "error":
-        assert "T" in record.detail, record.detail
+    assert record.status == "error", result.report()
+    assert "T" in record.detail, record.detail
 
 
 @needs_yosys
@@ -157,8 +154,9 @@ def test_a_type_that_the_edit_changed_is_an_error(tmp_path):
             "module", "`define TYPE logic\nmodule", 1
         ),
         LEAF.replace("parameter type T = logic", "parameter type T"),
+        LEAF.replace(" #(parameter type T = logic)", "").replace("  T x;", "  parameter type T = logic;\n  T x;"),
     ],
-    ids=["a-macro", "no-default"],
+    ids=["a-macro", "no-default", "in-the-body"],
 )
 def test_a_default_that_cannot_be_rewritten_is_an_error(tmp_path, monkeypatch, leaf):
     """P6: the engine, if it is asked, would say "proved"."""
