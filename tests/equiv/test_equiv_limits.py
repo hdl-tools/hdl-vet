@@ -12,7 +12,7 @@ which is not the same when two ports change places, so "proved" shows that the p
 by name.
 
 V1  A latch gives "error".
-V2  Flops on both edges of one clock give "error".
+V2  (Gone: flops on both edges of one clock are compared since #50, tests/equiv/test_equiv_clocks.py.)
 V3  An asynchronous set together with an asynchronous reset on one flop gives "error".
 V4  A clock that reaches a flop through a multiplexer that is not tied gives "error".
 V5  A clock that reaches a flop through a divider gives "error".
@@ -51,9 +51,6 @@ PORTS = (
 
 CASES = {
     "latch": "  logic q;\n  always_latch if (en) q = a;\n  assign y = q;\n",
-    "both-edges": (
-        "  logic r, s;\n  always_ff @(posedge clk) r <= a;\n  always_ff @(negedge clk) s <= a;\n  assign y = r ^ s;\n"
-    ),
     "set-and-reset": (
         "  logic r;\n"
         "  always_ff @(posedge clk or negedge rst_n or negedge set_n)\n"
@@ -72,7 +69,6 @@ CASES = {
 # The answer must come from the construct, not from another way to an "error".
 DETAIL = {
     "latch": "only flops are supported",
-    "both-edges": "more than one clock",
     "set-and-reset": "multiple asynchronous loads unsupported",
     "clock-mux": "clocked by something other than an input port",
     "clock-divider": "clocked by something other than an input port",

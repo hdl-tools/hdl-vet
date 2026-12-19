@@ -30,6 +30,6 @@ Where: `src/hdl_vet/equiv.py`
 
 ### D4: Check the clocks before the proof
 
-The clock check runs before the proof. A module that cannot be judged then costs no proof. The clocks are read on the netlist after the ties and a clean-up, because a clock mux with a tied select reads as its input.
+The clock check runs before the proof. A module that cannot be judged then costs no proof. The clocks are read on the netlist after the ties and a clean-up, because a clock mux with a tied select reads as its input. Since #50 a set of several clocks, or of both edges of one clock, is judged. Two different sets are "refuted" there without a proof. A derived clock or a latch is still an "error" there.
 
 Where: `src/hdl_vet/equiv.py`

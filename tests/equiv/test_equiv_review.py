@@ -53,13 +53,11 @@ V10 Without the extra, `import hdl_vet.equiv` works, `available()` is False and
 LIMITS, STATED (each gives "error" or "refuted", never a wrong "proved", except
 the last one, which the caller must know)
 
-- A module compared with its children flattened and flops on more than one
-  clock: "error". Name the children of each clock domain in `same`.
-- A clock that reaches a flop through a mux that is not tied or a divider; flops
-  on both edges of one clock; latches; an asynchronous set together with a reset
-  on one flop; interface ports: "error". An inverter on the clock is the other
-  edge, and flops with different asynchronous resets are compared (rules Z5 and
-  Z6 of tests/equiv/test_equiv_reset.py, which corrected this item).
+- A clock that reaches a flop through a mux that is not tied or a divider;
+  latches; an asynchronous set together with a reset on one flop; interface
+  ports: "error". An inverter on the clock is the other edge, and flops with
+  different asynchronous resets are compared (rules Z5 and Z6 of
+  tests/equiv/test_equiv_reset.py, which corrected this item).
 - A renamed chain of two or more registers, and a rewrite that keeps the name of
   an internal signal but changes what it carries: "refuted". Before #137 the
   chain could have five registers; one renamed register is still "proved".
@@ -370,8 +368,7 @@ def test_the_smoke_check_covers_the_engine_without_the_extra():
 # V15 The clocks are checked before the proof is run, so that a module the engine cannot judge
 #     costs no proof.
 #
-# More limits, stated: a module with flops on two clocks of its own (a clock-domain bridge) is
-# always an "error"; a memory of 1000 words of 32 bits reaches the timeout; a parameter value
+# More limits, stated: a memory of 1000 words of 32 bits reaches the timeout; a parameter value
 # that is a string cannot be given; the lock holds for the threads of one process, not for two
 # processes.
 
@@ -538,17 +535,20 @@ def test_an_undefined_value_that_reaches_no_output_is_not_reported(tmp_path):
 
 @needs_yosys
 def test_a_module_the_engine_cannot_judge_costs_no_proof(tmp_path):
-    """V15: two clocks in one module is an error; the answer comes without the proof being run."""
-    bridge = (
+    """V15: a latch is an error; the answer comes without the proof being run.
+
+    The module had flops on two clocks until #50 made those a case for the proof.
+    """
+    latched = (
         "module m (input logic ca, input logic cb, input logic [15:0] d, output logic [15:0] q);\n"
         "  logic [15:0] r;\n"
         "  always_ff @(posedge ca) r <= d * d;\n"
-        "  always_ff @(posedge cb) q <= r * r;\n"
+        "  always_latch if (cb) q = r * r;\n"
         "endmodule\n"
     )
-    result = run(tmp_path, (bridge,), (bridge,), "m")
+    result = run(tmp_path, (latched,), (latched,), "m")
     assert result.status == "error"
-    assert "clock" in result.detail
+    assert "only flops are supported" in result.detail
     assert result.seconds < 10
 
 

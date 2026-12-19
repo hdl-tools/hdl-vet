@@ -79,7 +79,7 @@ STATED LIMITS
 - An intended change of function cannot be proved equal. It needs a waiver that
   names the check that covers it.
 - The limits of the engine hold (tests/equiv, issue #50): for example a module
-  with flops on more than one clock is "not checked".
+  with a latch is "not checked".
 """
 
 from __future__ import annotations

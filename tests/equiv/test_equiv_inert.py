@@ -6,7 +6,8 @@ A module with an override is compared with its children as black boxes when they
 did not change (`same`). A child that has an override of its own did change, so
 it was flattened into the comparison of the parent. On demo_ss the top then had
 flops on more than one clock and the answer was "error", although the child was
-proved on its own.
+proved on its own. (Since #50 several clocks are compared. The black box still saves
+the proof of the child inside the parent.)
 
 THE ARGUMENT
 
@@ -44,6 +45,8 @@ I8  Stated limit (item "A black box with other values" of the chapter on limits)
     an instance on one side only, other parameter values, a pin on a net with
     more than one driver and a pin that is 0 only by logic are each "error".
     The check does not follow a pin through a gate.
+I9  A name that is no child of the module makes no black box. Every child is then compared in full, so
+    the answer is as good as without `inert`.
 """
 
 from __future__ import annotations
@@ -136,11 +139,10 @@ def test_the_set_up_is_what_the_tests_need():
 
 
 @needs_yosys
-def test_without_inert_the_two_clocks_are_an_error(tmp_path):
-    """The case this part is for: the child is flattened and the parent has two clocks."""
+def test_without_inert_the_child_is_compared_inside_the_parent(tmp_path):
+    """The case this part was for: the child is flattened and the parent has two clocks. An "error" until #50."""
     result = mid(tmp_path, inert=None)
-    assert result.status == "error"
-    assert "clock" in result.detail
+    assert result.status == "proved", result
 
 
 @needs_yosys
@@ -224,8 +226,17 @@ def test_the_named_input_must_be_new_and_must_be_there(tmp_path):
     assert result.status == "error", result.detail
     result = mid(tmp_path / "b", inert={"leaf": ["other_i"]})
     assert result.status == "error", result.detail
-    result = mid(tmp_path / "c", inert={"nothing": ["en_i"]})
-    assert result.status != "proved", result.detail
+
+
+@needs_yosys
+def test_a_name_that_is_no_child_makes_no_black_box(tmp_path):
+    """I9. The old assertion was "not proved", which held only because two clocks were an "error" (#50)."""
+    unknown = {"nothing": ["en_i"]}
+    assert mid(tmp_path / "a", inert=unknown).status == "proved"
+    wrong = LEAF_EN.replace("en_i ? '0 : q_r", "en_i ? '0 : ~q_r")
+    assert wrong != LEAF_EN
+    assert mid(tmp_path / "b", gate_leaf=wrong, inert=unknown).status == "refuted"
+    assert mid(tmp_path / "c", gate_leaf=wrong).status == "proved"  # the named child is not looked into (I1)
 
 
 @needs_yosys

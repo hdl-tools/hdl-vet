@@ -48,7 +48,8 @@ Z7  A flop that reads its clock as data. The model takes the data of a flop from
     edge itself, so the value is not defined. When the clock input reaches a data pin of a flop
     (data, enable or synchronous reset, through any logic), on either side, the answer is
     "error", and the detail says that the clock is read as data. The clock in logic that only
-    reaches an output port, and the clock as the asynchronous reset of a flop, are compared.
+    reaches an output port, and the clock as the asynchronous reset of a flop of another clock,
+    are compared. (A flop that has its own clock as its reset: K8 of test_equiv_clocks.py.)
 
 STATED LIMITS
 

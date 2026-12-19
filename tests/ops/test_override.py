@@ -118,7 +118,7 @@ import pytest
 from hdl_vet import equiv
 from hdl_vet.cli import main
 from hdl_vet.ops import DriftError, Vet, VetError
-from override_design import CORE, FILES, TOP, Design, needs_yosys, records, statuses, with_enable
+from override_design import CORE, FILES, Design, needs_yosys, records, statuses, with_enable
 
 pytestmark = [pytest.mark.equiv]
 
@@ -442,22 +442,13 @@ def test_a_parent_and_a_child_that_both_have_an_override(vet, design):
 
 @needs_yosys
 def test_a_module_the_engine_cannot_judge_needs_a_waiver(tmp_path: Path):
-    """`core` gets a second clock of its own: the engine answers "error", and the sign-off fails."""
+    """`core` gets a latch: the engine answers "error", and the sign-off fails. (A second clock did, until #50.)"""
     files = dict(FILES)
-    two_clocks = CORE.replace(
-        "  input  logic       rst_ni,\n", "  input  logic       rst_ni,\n  input  logic       clk2_i,\n"
-    )
-    two_clocks = two_clocks.replace(
-        "  always_ff @(posedge clk_i or negedge rst_slow_n)", "  always_ff @(posedge clk2_i or negedge rst_slow_n)"
-    )
-    two_clocks = two_clocks.replace("  logic       floating;\n", "  logic       floating;\n  logic       rst_q;\n")
-    two_clocks = two_clocks.replace(
+    files["core"] = CORE.replace("  logic       floating;\n", "  logic       floating;\n  logic       held;\n").replace(
         "  assign rst_o    = rst_sync_n;\n",
-        "  always_ff @(posedge clk_i) rst_q <= rst_sync_n;\n  assign rst_o    = rst_q;\n",
+        "  always_latch if (en_i[0]) held = rst_sync_n;\n  assign rst_o    = held;\n",
     )
-    assert two_clocks.count("clk2_i") == 2 and "rst_q <= rst_sync_n" in two_clocks
-    files["core"] = two_clocks
-    files["top"] = TOP.replace("    .rst_ni  (rst_ni),\n", "    .rst_ni  (rst_ni),\n    .clk2_i  (clk_i),\n")
+    assert files["core"].count("held") == 3
     design = Design(tmp_path / "design", files)
 
     vet = design.vet()
@@ -467,12 +458,12 @@ def test_a_module_the_engine_cannot_judge_needs_a_waiver(tmp_path: Path):
     assert not result.ok
     (record,) = result.equivalence
     assert record.status == "error"
-    assert "clock" in record.detail
+    assert "only flops are supported" in record.detail
     assert "  equivalence not checked: core: " in result.report()
 
     again = design.vet()
     core = with_enable(again)
-    core.override_net("rst_sync_n", "rst_ni", enable="test_en_i", waiver="two clocks; covered by tb_cdc")
+    core.override_net("rst_sync_n", "rst_ni", enable="test_en_i", waiver="a latch; covered by tb_core")
     result = again.finish()
     assert result.ok, result.report()
     assert (result.equivalence[0].status, result.equivalence[0].check) == ("waived", "error")
