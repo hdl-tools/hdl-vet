@@ -29,6 +29,7 @@ def load(
     check_overrides: bool = True,
     cache: LoadCache | None = None,
     param_overrides: Mapping[str, str] | None = None,
+    synthesis: bool = False,
 ) -> Design:
     """Load a design.
 
@@ -37,9 +38,13 @@ def load(
     included file is an error. `cache` carries what stays valid from one load
     of a session to the next (see LoadCache): file-system answers and parse trees.
     `param_overrides` gives values to parameters of `top` (like the tool option `-G`); it needs no `cache`.
+    `synthesis` reads the design as Yosys does: `SYNTHESIS` defined and the text between translate_off and
+    translate_on comments (and the other forms Yosys knows) skipped; it needs no `cache` either.
     """
     if param_overrides and (cache is not None or top is None):
         raise ValueError("param_overrides needs a top module and no cache")
+    if synthesis and cache is not None:
+        raise ValueError("synthesis needs no cache")
     fl = filelist if isinstance(filelist, Filelist) else read_filelist(filelist, base=base)
     if cache is None:
         ov = {Path(k).resolve(): bytes(v) for k, v in (overrides or {}).items()}
@@ -57,7 +62,7 @@ def load(
     for _attempt in (0, 1):
         reused = shared is not None
         if shared is None:
-            shared = _Shared(fl, top, param_overrides)
+            shared = _Shared(fl, top, param_overrides, synthesis)
             if use.reuse:
                 use._shared = shared
         try:

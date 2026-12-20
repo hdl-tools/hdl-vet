@@ -65,6 +65,12 @@ def _x_case_item(item: Any) -> bool:
     return bool(found)
 
 
+def _inside(node: Any) -> bool:
+    found: list[bool] = []
+    node.visit(lambda n: found.append(True) if isinstance(n, pyslang.parsing.Token) and _hit(n) else None)
+    return bool(found)
+
+
 def _hit(token: Any) -> bool:
     if token.rawText == _FILE:
         return True
@@ -79,6 +85,8 @@ def _hit(token: Any) -> bool:
             if name == "DefineDirective" and _define(node):
                 return True
             if _file(node):  # also as the argument of a macro
+                return True
+            if _inside(node):  # a comment before the directive is the trivia of its own first token
                 return True
     return False
 
@@ -131,7 +139,8 @@ class _SynthesisOps(_DesignHost):
         That is a conditional directive (`ifdef`, `ifndef`, `elsif`) on `SYNTHESIS`, `YOSYS` or `__slang__`,
         a use of `__FILE__` or a macro that can build it, a case item with an x or z bit (E19; a constant of an
         elaborated body too), a macro whose text names one of them, or a comment that is a translate or
-        synthesis off or on pragma. Read from the trivia and the case items of every tree of the load, once.
+        synthesis off or on pragma (one before a directive too). Read from the trivia and the case items of every
+        tree of the load, once.
         """
         if (hit := self.__dict__.get("_synthesis_dependent")) is None:
             hit = self.__dict__["_synthesis_dependent"] = any(
