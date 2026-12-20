@@ -11,8 +11,9 @@ C1  The four overrides are applied, the sign-off is ok, and there is one record
 C2  A second run of the script on the result is skipped operation by operation.
 C3  With one of the four overrides wired the wrong way round, the sign-off fails
     and the record is "refuted".
-C4  The check of this module, with about twenty children, takes less than two
-    minutes.
+C4  The check of this module, with about twenty children, ends within the time
+    limit of the engine (300 s for one proof), else its record is "error". The
+    test has no limit of its own: the speed of the runners differs too much.
 C5  (From the review.) An override of an output that an instance drives in
     `bag_axi_dw`, which is elaborated with
     three sets of parameter values and has children that did not change, is
@@ -27,8 +28,6 @@ C6  (Part 3.) The bypass in the top together with an override in `aon_wrapper`,
 from __future__ import annotations
 
 import os
-import sys
-import time
 
 import pytest
 
@@ -72,10 +71,8 @@ def demo():
 
 def test_the_bypass_of_the_four_reset_synchronisers_is_proved(demo):
     vet = Vet(Session(demo.filelist, top=demo.top))
-    started = time.monotonic()
     dft_bypass(vet)
     result = vet.finish()
-    took = time.monotonic() - started
     assert result.ok, result.report()
     assert [(r.module, r.status) for r in result.equivalence] == [(TOP, "proved")]
     (record,) = result.equivalence
@@ -87,8 +84,6 @@ def test_the_bypass_of_the_four_reset_synchronisers_is_proved(demo):
             f"assign bag_rst_D_{domain}_n = dft_en_i ? rst_{domain.lower()}_n : bag_rst_D_{domain}_n_pre;"
             in result.diff
         )
-    # The bound is for Linux and Windows. The macOS runner took 173 s in the first nightly run.
-    assert took < (300 if sys.platform == "darwin" else 120)
 
 
 def test_a_second_run_is_skipped(demo):
