@@ -36,11 +36,12 @@ S10 S2 and S3 do not refuse more than they must:
       has the type by the same name: both are one declaration. So a type named as `pkg::name` counts as the default
       only if the default has that name too; a type of the same shape by another name is compared as a set of its own.
 
+S11 A value parameter without a type (`parameter P = 1`) needs no definition (#227). With an integral value it is a
+    vector `[size-1:0]` of the width and the sign of the value, whatever the range, the dimensions or the enum type of
+    the value. So the bits, the width and the sign that the engine passes are all of it. #225 called this a wrong
+    "proved"; slang, Yosys on the whole design and the Vivado simulator say that the answer is right.
+
 STATED LIMITS
-- A value parameter without a type takes the type of the value that an instance gives it. The engine passes the bits,
-  the width and the sign only. So a range such as [0:3], a second dimension and an enum type are lost, and an edit
-  that reads them is "proved" wrongly, also for a type parameter with the default `type(P)`, and in the proof of a
-  pin. A parameter with a type is compared rightly. (Also before #225.)
 - An alias of the parent for an enum of a package is a new enum in the copy. A module that assigns a value of the
   enum of the package to it gives "error", also for a harmless edit.
 """
@@ -385,11 +386,27 @@ def test_another_name_of_the_same_shape_is_not_exempt(tmp_path):
     assert [(dict(r.params), r.status) for r in got] == [({"T": "pkg::pair_t"}, "refuted")], result.report()
 
 
+VALUES = {
+    "range": "logic [0:3] V = 4'b0001;",
+    "two-dimensions": "logic [1:0][1:0] V = 4'b0001;",
+    "enum": "enum logic [3:0] {K = 4'd1, L = 4'd2} V = K;",
+    "struct": "struct packed {logic [2:0] hi; logic lo;} V = 4'b0001;",
+}
+
+
 @needs_yosys
-@pytest.mark.parametrize(("declared", "status"), [("", "proved"), ("logic [0:3] ", "refuted")], ids=["none", "typed"])
-def test_a_value_parameter_without_a_type_loses_the_range(tmp_path, declared, status):
-    """Stated limit: P[0] is 0 at the instance, so the edit inverts q. Without a type the answer is wrong."""
-    leaf = VALUE.replace("parameter int W", f"parameter {declared}P")
-    files = {"leaf": leaf, "top": top("localparam logic [0:3] V = 4'b0001;", ".P(V)")}
-    got, result = judge(tmp_path, files, ("leaf", b"assign q = ^a;", b"assign q = (P[0] == 1'b0) ? ~^a : ^a;"))
-    assert [r.status for r in got] == [status], result.report()
+@pytest.mark.parametrize(
+    ("declared", "value", "bit"),
+    [*(("", v, 1) for v in VALUES.values()), ("logic [0:3] ", VALUES["range"], 0)],
+    ids=[*VALUES, "a-typed-parameter"],
+)
+def test_a_value_parameter_without_a_type_is_a_plain_vector(tmp_path, declared, value, bit):
+    """S11: the bit that the instance reads is the bit that the comparison reads."""
+    leaf = VALUE.replace("parameter int W = 1", f"parameter {declared}P = 1, localparam logic B = P[0]")
+    files = {"leaf": leaf, "top": top(f"localparam {value}", ".P(V)")}
+    seen = Design(tmp_path / "seen", files).vet().design.snapshot()["top.u"].params
+    assert seen["B"] == f"1'b{bit}"
+    for other, status in ((1 - bit, "proved"), (bit, "refuted")):
+        edit = f"assign q = (P[0] == 1'b{other}) ? ~^a : ^a;".encode()
+        got, result = judge(tmp_path / status, files, ("leaf", b"assign q = ^a;", edit))
+        assert [r.status for r in got] == [status], result.report()
