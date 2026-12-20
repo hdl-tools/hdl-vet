@@ -16,6 +16,7 @@ P3  A change that differs only at the type of an instance is "refuted" for that 
 P4  A type that names something the module cannot see from its own scope (a typedef in the parent) is never
     taken wrongly: the rewritten module must give the same type as the instance, or the record is "error" and
     its detail names the parameter. A type of a package is seen.
+    Since #225 the copy gets the definition of such a type (`test_parent_types.py`, Q1 to Q10).
 P5  A type that the edit changed (the input design gives the same instance another type) makes the record of
     that set "error", as for a value parameter.
 P6  A default that cannot be rewritten through the syntax tree (a macro, no default) makes the record "error".
@@ -120,7 +121,8 @@ def test_a_type_of_a_package_is_seen(tmp_path, edit, status):
 @needs_yosys
 @pytest.mark.parametrize("edit", [HARMLESS, ONLY_WIDE], ids=["harmless", "wide"])
 def test_a_type_local_to_the_parent_is_never_taken_wrongly(tmp_path, edit):
-    """P4, P7: leaf cannot see `pair_t` of top."""
+    """P4, P7: leaf cannot see `pair_t` of top. Since #225 the copy gets the definition, so the answer is the real one
+    (it was "error"); `test_parent_types.py` has the rules."""
     top = (
         "module top (input logic [1:0] a, output logic y);\n"
         "  typedef struct packed {logic hi; logic lo;} pair_t;\n"
@@ -129,8 +131,7 @@ def test_a_type_local_to_the_parent_is_never_taken_wrongly(tmp_path, edit):
     )
     _, _, result = run(tmp_path, edit, top=top)
     (record,) = [r for r in result.equivalence if r.module == "leaf"]
-    assert record.status == "error", result.report()
-    assert "T" in record.detail, record.detail
+    assert record.status == ("proved" if edit is HARMLESS else "refuted"), result.report()
 
 
 @needs_yosys

@@ -117,6 +117,17 @@ class _Unsafe(Exception):
     what an earlier load registered may have leaked into this tree, so the history matters."""
 
 
+# the comments that Yosys skips between (`read_slang`, measured): prefix,off,on
+_OFF_FORMS = [
+    f"{prefix},{start},{end}"
+    for start, end, prefixes in (
+        ("translate_off", "translate_on", ("pragma", "synopsys", "synthesis", "xilinx")),
+        ("synthesis_off", "synthesis_on", ("pragma", "synopsys")),
+    )
+    for prefix in prefixes
+]
+
+
 class _Shared:
     """One slang driver and SourceManager, and what was registered on it.
 
@@ -129,12 +140,15 @@ class _Shared:
     the same, `entries` is read only while loading.
     """
 
-    def __init__(self, fl: Filelist, top: str | None, overrides: Mapping[str, str] | None = None) -> None:
+    def __init__(
+        self, fl: Filelist, top: str | None, overrides: Mapping[str, str] | None = None, synthesis: bool = False
+    ) -> None:
         # A driver is used only for its configured diagnostic engine, option defaults
         # and SourceManager; "-" is a placeholder input that is never read.
         driver = pyslang.driver.Driver()
         driver.addStandardArgs()
-        if not driver.parseCommandLine("slang -", pyslang.driver.CommandLineOptions()):
+        line = "slang -" + "".join(f" --translate-off-format {form}" for form in _OFF_FORMS if synthesis)
+        if not driver.parseCommandLine(line, pyslang.driver.CommandLineOptions()):
             raise AdapterError("slang rejected its default command line")
         if not driver.processOptions():
             raise AdapterError("slang rejected its default options")
@@ -161,6 +175,8 @@ class _Shared:
         bag = driver.createOptionBag()
         pre = bag.preprocessorOptions
         pre.predefines = [n if v is None else f"{n}={v}" for n, v in fl.defines.items()]
+        if synthesis and "SYNTHESIS" not in fl.defines:
+            pre.predefines = [*pre.predefines, "SYNTHESIS"]
         pre.additionalIncludePaths = [str(self.mirror(d)) for d in fl.incdirs]
         bag.preprocessorOptions = pre
         if top is not None:

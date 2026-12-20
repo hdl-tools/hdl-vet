@@ -123,6 +123,11 @@ def _deep(t: Any) -> str:
     return shape if shape.startswith("<unknown") else f"{c.bitWidth}:{shape}"  # a width guards every level
 
 
+def _literal(v: Any) -> str:
+    """The value of an enum label in full, in binary: `str` shortens one of more than 128 bits, and x and z stay."""
+    return str(v.value.value.toString(pyslang.LiteralBase.Binary, True, 1 << 24))
+
+
 def _shape(c: Any) -> str:
     sk = pyslang.ast.SymbolKind
     k = c.kind
@@ -138,9 +143,10 @@ def _shape(c: Any) -> str:
             fields.append(f"{m.name!r}:{_deep(m.type)}")
         return f"{k.name}{signed}{{{';'.join(fields)}}}"
     if k == sk.EnumType:
-        return f"enum<{_deep(c.baseType)}>{{{','.join(f'{v.name!r}={str(v.value)!r}' for v in c)}}}"
+        return f"enum<{_deep(c.baseType)}>{{{','.join(f'{v.name!r}={_literal(v)!r}' for v in c)}}}"
     if k in (sk.PackedArrayType, sk.FixedSizeUnpackedArrayType):
-        return f"{k.name}[{c.fixedRange.left}:{c.fixedRange.right}]({_deep(c.elementType)})"
+        signed = " signed" if k == sk.PackedArrayType and c.isSigned else ""  # at every level (#225, Q9)
+        return f"{k.name}{signed}[{c.fixedRange.left}:{c.fixedRange.right}]({_deep(c.elementType)})"
     if k in (sk.DynamicArrayType, sk.QueueType):
         return f"{k.name}[{_UNNAMED.sub('', str(c))!r}]({_deep(c.elementType)})"
     if k in (sk.ScalarType, sk.PredefinedIntegerType, sk.FloatingType, sk.StringType, sk.VoidType):
