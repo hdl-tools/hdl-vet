@@ -820,17 +820,11 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   Yosys reads have the default of the parameter replaced by the type. A type that the edit
   changed gives \code{error}, as a changed value does. One printed name can stand for several
   types, which the records name \code{name \#1} and \code{name \#2}.
-
-  A value parameter without a type, such as \code{parameter P = 1}, takes the type of the value
-  that an instance gives it. The comparison keeps the bits, the width and the sign of the value.
-  It loses a range such as \code{[0:3]}, a second dimension and an enum type. A change that
-  depends on one of these can be \code{proved} wrongly. Give the parameter a type to avoid this.
   % pinned: tests/equiv/test_equiv_limits.py::test_a_parameter_with_a_string_value_is_an_error_at_the_sign_off,
   %   tests/ops/test_override_levels_review.py::test_a_type_parameter_at_another_type_is_never_proved,
   %   tests/ops/test_override_levels_review.py::test_a_type_parameter_at_its_default_is_compared,
   %   tests/ops/test_type_params.py::test_a_type_that_the_edit_changed_is_an_error,
-  %   tests/ops/test_parent_types.py::test_one_name_for_two_types_is_two_sets,
-  %   tests/ops/test_parent_types_review.py::test_a_value_parameter_without_a_type_loses_the_range
+  %   tests/ops/test_parent_types.py::test_one_name_for_two_types_is_two_sets
 \item \textbf{Values and names.}
   A define with a value that has a dollar sign, a backslash or a line break gives
   \code{error}. A file name or an include folder with a quote, a backslash, a dollar sign
