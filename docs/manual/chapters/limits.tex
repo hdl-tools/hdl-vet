@@ -687,6 +687,11 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   \code{refuted} too, also when the child has a waiver.
   % pinned: tests/ops/test_override_levels.py::test_a_waived_child_is_not_inert,
   %   tests/ops/test_override_levels.py::test_a_child_that_is_not_proved_is_not_inert
+\item \textbf{A net with two drivers.} The record is \code{error} when a net of the module has
+  more than one driver. This holds with or without black boxes. Two tri-state drivers in one module
+  are not counted. Tri-state drivers in two different modules give \code{error}. A child that drives
+  a net that the module drives too gives \code{error}, also after the second comparison.
+  % pinned: tests/ops/test_two_drivers.py::test_a_changed_driver_is_never_proved
 \item \textbf{A black box with other values.} The check gives \code{error} when an
   instance of a black box is on one side only. It gives \code{error} when the instance has
   other parameter values in the edited design than in the input design. It gives
