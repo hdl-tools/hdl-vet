@@ -264,6 +264,18 @@ A module is compared at the values of its value parameters. If an instance sets 
 parameter to another type than its default, the record of that module is \code{error}. The
 detail names the parameter. The module is never a black box.
 
+Yosys cannot take a top module with an interface port. So the check compares such a module
+through a wrapper. The wrapper has one plain port for each member of the modport. It gives
+each interface the parameter values of the connected instance. The record names these values
+as \code{<port>.<parameter>}. The wrapper exists only in the temporary folder.
+
+An output member can have its only writer outside the module. The wrapper then makes it an
+input, so the check covers every value of it. If the module also writes the member, the record
+is \code{error}.
+
+A child can have an output modport member that it does not write. If the module or a child names
+that member, the check compares all children inside the module. This can take longer.
+
 The check reads files. So hdl-vet writes the input design and the edited design to a
 temporary folder. The folder has the layout of the real tree, so that an include
 resolves as before. hdl-vet removes the folder after the check. It does not write into the

@@ -14,7 +14,8 @@ to 0. The `same` list holds the children of the module whose own text, and the t
 is byte-identical in the two designs and that are not the subject of a logic operation. The `inert` map holds
 the modules that this run has proved on their own, with their enables: the comparisons go from the leaves
 upward, and a module whose records are all "proved" is a black box in the comparisons of the modules above it.
-The engine checks that each of its enable pins is the constant 0. See `tests/ops/test_override.py` and
+The engine checks that each of its enable pins is the constant 0. Both are empty when a kept hierarchy would
+make a modport member read as x (`Design.hides_a_member`). See `tests/ops/test_override.py` and
 `tests/ops/test_override_levels.py` for the rules. `hdl_vet.enables` follows each enable up to the top.
 
 Answers are reused (rules R1 to R4 of `tests/equiv/test_proof_reuse.py`): the Vet keeps the "proved" and "refuted"
@@ -29,7 +30,6 @@ This module does not import pyslang; it talks to `hdl_vet.slang_adapter`, `hdl_v
 
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 import tempfile
@@ -39,18 +39,13 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
-from hdl_vet import equiv, equiv_pin
+from hdl_vet import equiv, equiv_pin, equiv_wrap
 from hdl_vet.enables import Enable, follow
+from hdl_vet.equiv_trees import Trees
 from hdl_vet.slang_adapter import AdapterError, Design, ModuleInfo
 from hdl_vet.slang_adapter.typeparams import (
-    cannot_compare,
-    define_types,
     is_default,
     other_type,
-    read_as_yosys,
-    retype,
-    type_defaults,
-    unequal_types,
 )
 
 if TYPE_CHECKING:
@@ -199,13 +194,14 @@ def prove(
     done: dict[str, list[Record]] = {}
     inert: dict[str, list[str]] = {}
     with tempfile.TemporaryDirectory(prefix="hdl_vet_proof_", ignore_cleanup_errors=True) as folder:
-        trees = _Trees(session, Path(folder))
+        trees = Trees(session, Path(folder))
         kept = answers if answers is not None else {}
         for module, why in trees.cannot(design, list(by_module)).items():
             reads.setdefault(module, why)
         ways = follow(session, design, [op for op in ops if op.kind in _ENABLED], _pin_proof(session, design, trees))
         memo: dict[str, bool] = {}
         for module in order:
+            wrapped = equiv_wrap.has_interfaces(session, design, module)
             own = list(dict.fromkeys(op.enable for op in by_module[module] if op.kind in _ENABLED))
             ties = list(dict.fromkeys([*own, *ways.carried.get(module, [])]))
             # E5: a child whose pin needed the proof of a parent that is compared with it inside is not inert there
@@ -213,6 +209,7 @@ def prove(
                 name: pins
                 for name, pins in inert.items()
                 if name in below[module]
+                and not (wrapped and equiv_wrap.has_interfaces(session, design, name))
                 and not any(
                     child == name and (parent == module or parent in below[module]) for parent, child in ways.proved
                 )
@@ -221,6 +218,10 @@ def prove(
             sets = _param_sets(design, module, trees)
             if sets is None:  # the sets cannot be read and the module has a type parameter: never the defaults only
                 sets, moved = [({}, {})], {"*": f"the parameter sets of {module} could not be read"}
+            cases: list[equiv_wrap.Case | None] = [None] * len(sets)
+            if wrapped:
+                found = equiv_wrap.cases(session, design, module, trees, _instance_sets)
+                cases, sets = [*found], [(case.params, {}) for case in found]
             done[module] = [
                 _judge(
                     session,
@@ -237,16 +238,18 @@ def prove(
                     moved,
                     kept,
                     wanted,
+                    case,
                 )
-                for params, wanted in sets
+                for (params, wanted), case in zip(sets, cases, strict=True)
             ]
-            if ties and all(record.status == "proved" for record in done[module]):
+            # a wrapped module is never a black box above: its parent is compared with it inside, as before
+            if not wrapped and ties and all(record.status == "proved" for record in done[module]):
                 inert[module] = ties  # a module with no enable is not inert: its parent is compared with it inside
     return Proof([record for module in by_module for record in done[module]], ways.records, spared)
 
 
 def _pin_proof(
-    session: Session, design: Design, trees: _Trees
+    session: Session, design: Design, trees: Trees
 ) -> Callable[[str, str, str, list[str]], list[str] | None]:
     """The proof of an enable pin through logic (`hdl_vet.equiv_pin`) for each set of parameter values of the parent.
 
@@ -310,7 +313,7 @@ def _judge(
     module: str,
     params: dict[str, str],
     ops: Sequence[LogicOp],
-    trees: _Trees,
+    trees: Trees,
     logic: set[str],
     memo: dict[str, bool],
     enables: list[str],
@@ -319,6 +322,7 @@ def _judge(
     moved: dict[str, str],
     kept: dict[str, Answer],
     wanted: dict[str, str],
+    case: equiv_wrap.Case | None = None,  # a module with interface ports: the top is its wrapper
 ) -> Record:
     labels = list(dict.fromkeys(op.label for op in ops))  # a module with several raw splices has one label
     waivers = list(dict.fromkeys((op.label, op.waiver) for op in ops if op.waiver is not None))
@@ -326,10 +330,14 @@ def _judge(
     everything_waived = all(op.waiver is not None for op in ops)
     if everything_waived and not equiv.available():
         return Record(module, params, labels, "waived", "", waiver, None, enables, waivers)
-    wrong = reads.get(module) or moved.get(_key(params)) or moved.get("*")
+    wrong = reads.get(module) or moved.get(_key(case.values if case else params)) or moved.get("*")
     types = {name: _LABEL.sub("", text) for name, text in params.items() if name in wanted}  # a label is no type
     values = {name: text for name, text in params.items() if name not in wanted}
     sides: tuple[equiv.Source, equiv.Source] | None = None
+    top, text = module, ""
+    if case is not None:  # the values are written in the wrapper
+        values, sides, top, text = {}, case.sides, case.wrapper, case.text
+        wrong = wrong or case.wrong
     if wrong is None and types:
         try:
             sides = trees.typed(design, module, types, values, wanted)
@@ -344,7 +352,12 @@ def _judge(
     try:
         gold, gate = sides or trees.sources()
         same = _same_children(session, design, module, logic, memo)
+        if case is not None:
+            same = [child for child in same if not equiv_wrap.has_interfaces(session, design, child)]
         used = inert
+        readings = (session.baseline, design, *trees.synthesis(design))
+        if (same or used) and any(d.hides_a_member(module) for d in readings if module in d.modules()):
+            same, used = [], {}  # a kept hierarchy would let a member read as x, which can prove anything
         tie = dict.fromkeys(enables, 0)
 
         def ask(**more: Any) -> Answer:
@@ -352,6 +365,7 @@ def _judge(
                 [
                     trees.digest(),
                     module,
+                    text,
                     sorted(params.items()),
                     sorted(wanted.items()),  # the full types: one printed name can stand for several (Q3)
                     sorted(tie),
@@ -360,7 +374,7 @@ def _judge(
                 ]
             )
             if key not in kept:
-                got = equiv.check(gold, gate, module, params=values, tie=tie, same=same, **more)
+                got = equiv.check(gold, gate, top, params=values, tie=tie, same=same, **more)
                 if got.status == "refuted" or (got.status == "proved" and not got.undefined_seen):  # R3, R5
                     kept[key] = SimpleNamespace(
                         status=got.status,
@@ -379,6 +393,8 @@ def _judge(
     except Exception as exc:
         status, detail = "error", f"the check could not be run: {type(exc).__name__}: {exc}"
         used = {}
+    if case is not None:
+        detail = case.clean(detail)
     # ADR-0005 D1
     if status == "proved" and seen:
         status, detail = "error", f"not proved, because the input design is undefined at a port: {detail}"
@@ -454,7 +470,7 @@ def _key(params: dict[str, str]) -> str:
     return ",".join(f"{name}={value}" for name, value in sorted(params.items()))
 
 
-def _moved_params(session: Session, design: Design, module: str, trees: _Trees) -> dict[str, str]:
+def _moved_params(session: Session, design: Design, module: str, trees: Trees) -> dict[str, str]:
     """For each set of parameters of `module` in the edited design: the first parameter whose value (or type) at an
     instance differs from the one that the input design gives the same instance, as text; "*" when it cannot be told.
 
@@ -503,7 +519,7 @@ def _set_of(
     info: ModuleInfo,
     params: dict[str, str],
     types: dict[str, tuple[str, str, bool]],
-    trees: _Trees,
+    trees: Trees,
     module: str,
 ) -> dict[str, str]:
     """The parameters of one instance that name its set: each value, and each type that an instance sets and that
@@ -529,7 +545,7 @@ def _may_have_types(design: Design, module: str) -> bool:
         return True
 
 
-def _instance_sets(design: Design, module: str, trees: _Trees) -> dict[str, tuple[dict[str, str], dict[str, str]]]:
+def _instance_sets(design: Design, module: str, trees: Trees) -> dict[str, tuple[dict[str, str], dict[str, str]]]:
     """For each instance of `module`, by path: its set of parameters as text and the full type of each type in it.
 
     Where one printed name stands for several full types in the module, the text of each is `name #1`, `name #2`, in
@@ -562,7 +578,7 @@ def _instance_sets(design: Design, module: str, trees: _Trees) -> dict[str, tupl
     return sets
 
 
-def _param_sets(design: Design, module: str, trees: _Trees) -> list[tuple[dict[str, str], dict[str, str]]] | None:
+def _param_sets(design: Design, module: str, trees: Trees) -> list[tuple[dict[str, str], dict[str, str]]] | None:
     """The sets of parameters the module is elaborated with, as text, each with the type behind the aliases of its
     types (name -> the key of `_deep`).
 
@@ -675,224 +691,3 @@ def _identical(
     ok = all(_identical(session, design, inst.module, logic, memo, (*above, name)) for inst in new.instances)
     memo[name] = ok
     return ok
-
-
-# --- the two trees ---------------------------------------------------------------------------------
-
-
-def _one_line_header(text: bytes) -> bool:
-    """True when `text` is the header line of the sign-off: its mark, and no line break but the last one."""
-    from hdl_vet.session import HEADER_MARK
-
-    body = text[2:] if text.startswith(b"\r\n") else text[1:] if text.startswith(b"\n") else text
-    body = body.removesuffix(b"\n").removesuffix(b"\r")
-    return body.startswith(HEADER_MARK) and all(0x20 <= byte <= 0x7E for byte in body)
-
-
-class _Trees:
-    """The input design and the edited design as files, in the layout of the real tree."""
-
-    def __init__(self, session: Session, folder: Path) -> None:
-        self._session = session
-        self._folder = folder
-        self._pair: tuple[equiv.Source, equiv.Source] | None = None
-        self._digest: str | None = None
-        self._typed: dict[str, tuple[equiv.Source, equiv.Source]] = {}
-        self._copies = 0
-        self._named: str | None = None
-        self._synth: tuple[Design, ...] | None = None
-        self._defaults: dict[str, dict[str, tuple[str, str]]] = {}
-
-    def digest(self) -> str:
-        """A hash of both sides from the text the session holds (R6, R7), not from the written files."""
-        if self._digest is None:
-            session = self._session
-            root, listing = session.layout_root, session.filelist
-
-            def rel(path: Path) -> str:
-                return path.relative_to(root).as_posix()
-
-            def side(text: Any, extra: dict[str, bytes]) -> list[Any]:
-                files = [[rel(p), *text(p)] for p in session.files]
-                files += [[name, hashlib.sha256(data).hexdigest(), 0] for name, data in sorted(extra.items())]
-                return [
-                    files,
-                    [rel(p) for p in listing.files],
-                    [rel(p) for p in listing.incdirs],
-                    sorted((k, v) for k, v in listing.defines.items()),
-                ]
-
-            def gold(p: Path) -> tuple[str, int]:
-                return hashlib.sha256(session.original(p)).hexdigest(), 0
-
-            def gate(p: Path) -> tuple[str, int]:
-                data, at = session.text(p), 0
-                head = session.header_splice(p)
-                if head is not None and _one_line_header(head.text):
-                    n = len(head.text)
-                    if data[head.start : head.start + n] == head.text:  # leave the header out, keep its place
-                        data, at = data[: head.start] + data[head.start + n :], head.start
-                return hashlib.sha256(data).hexdigest(), at
-
-            parts = [side(gold, {}), side(gate, dict(session.added))]
-            self._digest = hashlib.sha256(json.dumps(parts).encode()).hexdigest()
-        return self._digest
-
-    def clean(self, text: str) -> str:
-        """`text` with the path of the temporary folder taken out: a file is named by its path in the design."""
-        found = text
-        for name in ("gold", "gate", *(f"t{n}/{side}" for n in range(self._copies) for side in ("gold", "gate"))):
-            for form in self._forms(self._folder / name):
-                found = re.sub(re.escape(form) + r"[/\\]?", "", found, flags=re.IGNORECASE)
-        for form in self._forms(self._folder):
-            found = re.sub(re.escape(form) + r"[/\\]?", "", found, flags=re.IGNORECASE)
-        # Any other spelling of the folder, such as the mount point of the Yosys runtime on POSIX.
-        other = r"[^\s'\"()]*" + re.escape(self._folder.name) + r"(?:[/\\]t\d+)?(?:[/\\](?:gold|gate))?[/\\]?"
-        return re.sub(other, "", found, flags=re.IGNORECASE)
-
-    @staticmethod
-    def _forms(path: Path) -> list[str]:
-        forms = {path.as_posix(), str(path), path.resolve().as_posix(), str(path.resolve())}
-        return sorted(forms, key=len, reverse=True)
-
-    def sources(self) -> tuple[equiv.Source, equiv.Source]:
-        if self._pair is None:
-            self._pair = (self._write("gold", False), self._write("gate", True))
-        return self._pair
-
-    def synthesis(self, design: Design) -> tuple[Design, ...]:
-        """Both sides read a second time as Yosys reads them, as (input design, edited design); () when neither of
-        the two designs depends on it (S2). Raises when a reading fails."""
-        if self._synth is None:
-            session = self._session
-            dependent = design.synthesis_dependent() or session.baseline.synthesis_dependent()
-            self._synth = read_as_yosys(self.sources(), session.top) if dependent else ()
-        return self._synth
-
-    def cannot(self, design: Design, modules: Sequence[str]) -> dict[str, str]:
-        """The modules of `modules` that are not compared, with why (S2, S3, S10)."""
-        try:
-            extra, failed = self.synthesis(design), ""
-        except Exception as exc:
-            extra, failed = (), f"the designs could not be read as Yosys reads them (SYNTHESIS defined): {exc}"
-        return cannot_compare(self._session.baseline, design, extra, failed, modules)
-
-    def defaults(self, module: str, values: dict[str, str]) -> dict[str, tuple[str, str]]:
-        """The resolved type of each type parameter of `module` at its default and at `values`, as the compiler
-        elaborates the module alone: (the key, the printed type), where both sides and, if the designs are read as
-        Yosys reads them (S2), both readings agree on both (S7, S10); {} when it cannot be told."""
-        key = json.dumps([module, sorted(values.items())])
-        if key not in self._defaults:
-            try:
-                reads = (False, True)[: 2 if self._synth else 1]
-                got = [
-                    type_defaults(x.files, x.incdirs, x.defines, module, values, r)
-                    for r in reads
-                    for x in self.sources()
-                ]
-                self._defaults[key] = {n: k for n, k in got[0].items() if all(g.get(n) == k for g in got)}
-            except Exception:
-                self._defaults[key] = {}
-        return self._defaults[key]
-
-    def typed(
-        self, design: Design, module: str, types: dict[str, str], values: dict[str, str], wanted: dict[str, str]
-    ) -> tuple[equiv.Source, equiv.Source]:
-        """Both sides with the default of each type parameter in `types` replaced in `module` (P2).
-
-        The name of the type is tried first. Where the module does not read it as the type of the instance, the
-        definition of the type is written in a package of a file of its own, the same on both sides (Q2). Each copy
-        is then read as the top module at `values`: the type parameter must have the type of `wanted`, else the copy
-        is not the instance and AdapterError says which one (P4, P7).
-        """
-        key = json.dumps([module, sorted(types.items()), sorted(values.items()), sorted(wanted.items())])
-        if key not in self._typed:
-            sides = self._retyped(design, module, types)
-            bad = self._unread(sides, module, values, wanted)
-            if bad is not None:
-                try:
-                    texts, text = define_types(
-                        [design, self._session.baseline, *self.synthesis(design)],
-                        module,
-                        wanted,
-                        self._prefix(),
-                        [*types],
-                    )
-                    sides = self._retyped(design, module, texts, text)
-                except AdapterError as exc:
-                    raise AdapterError(
-                        f"the type parameter {', '.join(types)} of {module} cannot be defined in a copy: {exc}"
-                    ) from exc
-                bad = self._unread(sides, module, values, wanted)
-            if bad is not None:
-                raise AdapterError(
-                    f"the type parameter {bad} of {module} is set to the type {types[bad]}, which the module "
-                    "does not read as that type: the check does not cover it"
-                )
-            self._typed[key] = sides
-        return self._typed[key]
-
-    def _retyped(
-        self, design: Design, module: str, texts: dict[str, str], definition: str = ""
-    ) -> tuple[equiv.Source, equiv.Source]:
-        session = self._session
-        sub = f"t{self._copies}"
-        self._copies += 1
-        sides = []
-        for name, edited, known in (("gold", False, session.baseline), ("gate", True, design)):
-            info = known.module(module)
-            data = session.text(info.path) if edited else session.original(info.path)
-            side = self._write(name, edited, sub, {info.path: retype(info, data, texts)})
-            if definition:  # first in the list, with the text of the one package file on both sides
-                dest = self._folder / sub / name / f"{self._prefix()}.sv"
-                dest.write_text(definition, encoding="utf-8")
-                side = equiv.Source([dest, *side.files], side.incdirs, side.defines)
-            sides.append(side)
-        return sides[0], sides[1]
-
-    def _unread(
-        self, sides: tuple[equiv.Source, equiv.Source], module: str, values: dict[str, str], wanted: dict[str, str]
-    ) -> str | None:
-        """The first type parameter that a copy does not read as its wanted type."""
-        reads = (False, True)[: 2 if self._synth else 1]  # and in the reading of Yosys (S7)
-        found = (unequal_types(x.files, x.incdirs, x.defines, module, values, wanted, r) for r in reads for x in sides)
-        return next((bad for bad in found if bad is not None), None)
-
-    def _prefix(self) -> str:
-        """The name of the file and the start of the names of the packages that the copies add: one that the design
-        does not use, in any text, path or define (Q10)."""
-        if self._named is None:
-            session, root = self._session, self._session.layout_root
-            listing = session.filelist
-            paths = [p.relative_to(root).as_posix() for p in (*session.files, *listing.files, *listing.incdirs)]
-            words = [*paths, *map(str, session.added), *listing.defines, *(v or "" for v in listing.defines.values())]
-            texts = [session.original(p) + b"\0" + session.text(p) for p in session.files]
-            words += [t.decode("utf-8", "replace") for t in (*texts, *session.added.values())]  # S6
-            blob = "\0".join(words).lower()
-            name, n = "hdl_vet_types", 0
-            while name in blob:
-                n += 1
-                name = f"hdl_vet_types{n}"
-            self._named = name
-        return self._named
-
-    def _write(self, name: str, edited: bool, sub: str = "", patch: dict[Path, bytes] | None = None) -> equiv.Source:
-        session = self._session
-        base = self._folder / sub / name
-        root = session.layout_root
-        listing = session.filelist
-        for path in session.files:
-            dest = base / path.relative_to(root)
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_bytes((patch or {}).get(path) or (session.text(path) if edited else session.original(path)))
-        files = [base / path.relative_to(root) for path in listing.files]
-        if edited:
-            for out, data in session.added.items():
-                dest = base / out
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                dest.write_bytes(data)
-                files.append(dest)
-        incdirs = [base / path.relative_to(root) for path in listing.incdirs]
-        for folder in incdirs:
-            folder.mkdir(parents=True, exist_ok=True)
-        return equiv.Source(files, incdirs, dict(listing.defines))

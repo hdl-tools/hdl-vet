@@ -530,7 +530,7 @@ undefined values. A waiver is the way to go on when the check cannot judge.
     % pinned: tests/equiv/test_equiv_limits.py::test_a_module_that_the_check_cannot_model_is_an_error
   \item an asynchronous set together with an asynchronous reset on one flop
     % pinned: tests/equiv/test_equiv_limits.py::test_a_module_that_the_check_cannot_model_is_an_error
-  \item an interface port
+  \item an interface port, when \code{hdl\_vet.equiv} is called directly
     % pinned: tests/equiv/test_stated_limits_stage9.py::test_an_interface_port_is_an_error
   \item a memory that the tool cannot map to flops
     % pinned: tests/equiv/test_equiv_limits.py::test_a_memory_that_is_not_mapped_to_flops_is_an_error
@@ -700,6 +700,44 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   logic gives \code{error}, so the sign-off compares that parent with the child inside.
   % pinned: tests/equiv/test_equiv_inert.py::test_a_black_box_with_other_values_is_an_error,
   %   tests/ops/test_enable_proof.py::test_the_parent_is_compared_with_the_child_inside
+\item \textbf{Modules with interface ports.} The sign-off compares such a module through a
+  wrapper. The record is \code{error} for a port with no modport, a generic port or an array of
+  interfaces. It is \code{error} for a modport member that is not a plain input or output with a
+  packed type. It is \code{error} for an interface with ports or with logic of its own.
+  % pinned: tests/ops/test_interface_wrap.py::test_a_port_with_no_modport_is_an_error,
+  %   tests/ops/test_interface_wrap.py::test_a_generic_interface_port_is_never_proved,
+  %   tests/ops/test_interface_wrap.py::test_an_array_of_interfaces_is_an_error,
+  %   tests/ops/test_interface_wrap.py::test_a_modport_that_is_not_plain_is_an_error,
+  %   tests/ops/test_interface_wrap.py::test_an_interface_with_logic_of_its_own_is_an_error
+\item \textbf{A net in a modport.} The record is \code{error} when a modport member is a net,
+  such as a \code{wire}. The wrapper cannot see a driver of the net outside the module.
+  % pinned: tests/ops/test_interface_wrap_review.py::test_a_net_member_is_an_error
+\item \textbf{A member with a writer outside the module.} The record is \code{error} when a
+  member that the module drives is also written outside its instance. The record can also be
+  \code{error} for an instance below a module that passes its interface port on.
+  % pinned: tests/ops/test_interface_wrap_review.py::test_a_member_written_outside_the_module_is_an_error
+\item \textbf{One interface instance on two ports.} The record is \code{error} when two ports of
+  one instance of the module are connected to the same interface instance.
+  % pinned: tests/ops/test_interface_wrap_review.py::test_two_ports_on_one_interface_instance_are_an_error
+\item \textbf{A name like a port of the wrapper.} The wrapper names the port for the member
+  \code{p.b} as \code{p\_\_b}. The record is \code{error} when the module holds such a name.
+  % pinned: tests/ops/test_interface_wrap.py::test_a_member_port_name_that_clashes_is_an_error,
+  %   tests/ops/test_interface_wrap_review.py::test_a_declared_name_like_a_member_port_is_an_error
+\item \textbf{An output member that nothing drives.} It has no value in the wrapper, so the
+  record is \code{error}.
+  % pinned: tests/ops/test_interface_wrap_review.py::test_an_output_member_that_the_module_does_not_drive_is_an_error
+\item \textbf{An enum parameter.} The record is \code{error} when a module with interface ports
+  has a value parameter of an enum type that an instance sets.
+  % pinned: tests/ops/test_interface_wrap_review.py::test_an_enum_parameter_set_by_the_instance_is_an_error
+\item \textbf{An output net with a second driver.} A module can have an output port of a net type
+  that the parent drives too. The check compares the module alone and does not see that driver.
+  If the module reads the net, an edit can be \code{proved} although the value changes.
+  % pinned: tests/ops/test_interface_wrap_limits.py::test_an_output_net_that_the_parent_drives_too_can_be_proved_wrongly
+\item \textbf{What the wrapper cannot write.} The record is also \code{error} when an instance
+  sets a type parameter of the module. A plain port that is an input of an enum type gives
+  \code{error}. So does a plain port that is \code{inout} or not packed.
+  % pinned: tests/ops/test_interface_wrap_limits.py::test_a_type_parameter_that_is_set_is_an_error,
+  %   tests/ops/test_interface_wrap_limits.py::test_a_plain_port_that_the_wrapper_cannot_write_is_an_error
 \item \textbf{A black box that the check cannot take.} The check cannot take the interface
   of a black box in two cases. A pin has a name that it cannot handle, as in an instance
   array or a generate loop. Or the child has a new port other than the enable pins. hdl-vet then
