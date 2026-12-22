@@ -11,6 +11,7 @@ from __future__ import annotations
 from hdl_vet.slang_adapter.api import (
     check_expression,
     instance_parameters,
+    interface_shapes,
     is_atom,
     is_wiring,
     load,
@@ -81,6 +82,7 @@ __all__ = [
     "driven_bases",
     "equivalent_bytes",
     "instance_parameters",
+    "interface_shapes",
     "is_atom",
     "is_simple_identifier",
     "is_wiring",

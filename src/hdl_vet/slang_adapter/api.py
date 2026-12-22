@@ -14,6 +14,7 @@ import pyslang
 
 from hdl_vet.filelist import Filelist, read_filelist
 from hdl_vet.slang_adapter.design import Design
+from hdl_vet.slang_adapter.ifaces import Shape
 from hdl_vet.slang_adapter.loading import LoadCache, _Loader, _Shared, _Unsafe
 from hdl_vet.slang_adapter.model import _param_kind
 from hdl_vet.slang_adapter.records import AdapterError
@@ -430,3 +431,18 @@ def instance_parameters(
     root = paths[0].parent if paths else Path.cwd()
     listing = Filelist(paths, [Path(d).resolve() for d in incdirs], dict(defines), root)
     return load(listing, module, param_overrides=params).parameters_of(names)
+
+
+def interface_shapes(
+    files: Sequence[Path | str],
+    incdirs: Sequence[Path | str],
+    defines: Mapping[str, str | None],
+    top: str,
+    module: str,
+    synthesis: bool = False,
+) -> list[Shape | str]:
+    """The `Design.iface_shapes` of each instance of `module` when `top` is the top."""
+    paths = [Path(f).resolve() for f in files]
+    root = paths[0].parent if paths else Path.cwd()
+    listing = Filelist(paths, [Path(d).resolve() for d in incdirs], dict(defines), root)
+    return list(load(listing, top, synthesis=synthesis).iface_shapes(module).values())
