@@ -256,6 +256,10 @@ child inside. This happens for a pin name that the check cannot handle, as in an
 array. It happens also for a new port of the child other than the enable pins. The record is what that
 comparison says. It never happens for a pin that is not 0.
 
+A net can have two drivers, one of them an output pin of a black box. The check then compares
+the module again with every child inside. A net that still has two drivers gives \code{error},
+and the detail names the net. Two tri-state drivers on one net are compared as they are.
+
 A module is compared at the values of its value parameters. If an instance sets a type
 parameter to another type than its default, the record of that module is \code{error}. The
 detail names the parameter. The module is never a black box.

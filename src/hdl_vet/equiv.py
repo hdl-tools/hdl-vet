@@ -41,6 +41,12 @@ What the engine does so that "proved" is true
   `hdl_vet.slang_adapter`, because Yosys drops an unknown name without a word).
 
 Stated limits (each gives "error" or "refuted", except those that say "proved" or "wrong proved")
+- A net with more than one driver is "error" (two tri-state drivers are compared as they are). With boxes,
+  such a net makes the comparison run again with every child inside: a pin of a box is a free input, which
+  would win over the other driver. That second run takes longer and can reach the timeout. It cannot help
+  when a child that is flattened drives a net that the parent drives too: that is "error". Tri-state drivers
+  in two different modules are "error" as well: slang puts a `$buf` on the port connection, so the drivers
+  are not all tri-state.
 - The set of clocks is strict. It counts only the flops that the clean-up leaves: those that something
   reads, or that have `keep`. An edit that removes the last such flop of a clock, or adds one on a new
   clock, is "refuted" although the outputs are the same. An edit that starts to read a flop that nothing
@@ -635,6 +641,7 @@ def _read_lines(
             f"expose -evert {module}",
             f"hierarchy -top {module}",
         ]
+    lines.append("check")  # `_two_drivers` reads its warnings, before a clean-up can drop a driver
     # An unpacked array is a memory for the reader. Mapped to flops it is compared like any logic.
     # A memory that this cannot map stays a `$mem` cell, which the clock check refuses.
     lines += [*_MEMORY_PASSES, "memory_map", "opt_clean"]
@@ -1322,6 +1329,26 @@ def _initial_value(side: Mapping[str, Any]) -> str | None:
     return None
 
 
+# A warning of `check`: its header, then one line for each driver, indented by four spaces.
+_DRIVERS = re.compile(r"multiple conflicting drivers for ([^\n]*):\n((?:    [^\n]*\n)+)")
+_WARNED = re.compile(r"multiple conflicting drivers for ([^\n]*)")
+_TRIBUF = re.compile(r"    port \S+ of cell \S+ \(\$tribuf\)")
+
+
+def _two_drivers(log: str) -> str | None:
+    """A net that Yosys `check` found with two drivers; None when there is none.
+
+    A net that a warning names and whose drivers cannot be read anywhere in the log is one (the summary of the
+    log repeats a header without its drivers). The drivers of a tri-state net are no conflict: they are compared
+    as they are.
+    """
+    blocks = _DRIVERS.findall(log)
+    read = {head for head, _ in blocks}
+    bad = [head for head, drivers in blocks if not all(map(_TRIBUF.fullmatch, drivers.splitlines()))]
+    bad += [head for head in (w.removesuffix(":") for w in _WARNED.findall(log)) if head not in read]
+    return bad[0].partition(".")[2].lstrip("\\").removesuffix(":") or bad[0] if bad else None
+
+
 def _decide(spec: Mapping[str, Any]) -> tuple[str, str]:
     module: str = spec["module"]
     params: dict[str, str] = spec["params"]
@@ -1330,6 +1357,13 @@ def _decide(spec: Mapping[str, Any]) -> tuple[str, str]:
     code, log = _run_yosys(ports_script(module, params, sorted({*same, *inert})), "ports")
     if code != 0:
         return "error", _problem(log)
+    net = _two_drivers(log)
+    if net is not None and (same or inert):
+        # The free pin of a box would win over the other driver. With the children inside there is no free pin.
+        Path("boxes.json").write_text("[]", encoding="utf-8")  # no box is left whose parameters must be compared
+        return _decide({**spec, "same": [], "inert": {}})
+    if net is not None:
+        return "error", f"the net {net} has more than one driver: the check cannot judge it; give a waiver"
     gold_side = _load("gold.json", module)
     gate_side = _load("gate.json", module)
     if gold_side is None or gate_side is None:
