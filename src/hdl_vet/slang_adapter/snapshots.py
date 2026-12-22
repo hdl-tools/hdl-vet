@@ -123,6 +123,30 @@ def _deep(t: Any) -> str:
     return shape if shape.startswith("<unknown") else f"{c.bitWidth}:{shape}"  # a width guards every level
 
 
+def _value(v: Any) -> str:
+    """A parameter value as text, in full, also inside an array.
+
+    `str` shortens an integer of more than 128 bits, and writes one of more than 64 bits with an x or z bit as `'dX`
+    or with mixed hex digits, which reads back as other bits. Such a value is written in full: in binary when it has
+    an unknown bit. A shortened value that cannot be written in full (a queue, an associative array) gets a text
+    that no other value has.
+    """
+    text = str(v)
+    try:
+        inner = v.value
+    except RuntimeError:  # pyslang cannot give a queue or an associative array
+        inner = None
+    if isinstance(inner, pyslang.SVInt):
+        if inner.hasUnknown:
+            return str(inner.toString(pyslang.LiteralBase.Binary, True, 1 << 24))
+        return str(inner.toString(pyslang.LiteralBase.Decimal, True, 1 << 24)) if "..." in text else text
+    if isinstance(inner, list):
+        return "[" + ",".join(_value(e) for e in inner) + "]"
+    if "..." not in text or isinstance(inner, str):
+        return text
+    return f"<unknown value {next(_UNKNOWN)}>"
+
+
 def _literal(v: Any) -> str:
     """The value of an enum label in full, in binary: `str` shortens one of more than 128 bits, and x and z stay."""
     return str(v.value.value.toString(pyslang.LiteralBase.Binary, True, 1 << 24))
@@ -234,7 +258,7 @@ class _SnapshotOps(_DesignHost):
         body = sym.body
         params: dict[str, str] = {}
         for p in body.parameters:
-            params[p.name] = str(p.value) if p.kind == sk.Parameter else str(p.targetType.type)
+            params[p.name] = _value(p.value) if p.kind == sk.Parameter else str(p.targetType.type)
         ports: dict[str, tuple[str, int]] = {}
         port_types: dict[str, str] = {}
         port_resolved: dict[str, str] = {}
@@ -396,7 +420,8 @@ class _SnapshotOps(_DesignHost):
             body = sym.body
             if body.definition.name in names:
                 out[str(sym.hierarchicalPath)] = {
-                    p.name: str(p.value) if p.kind == sk.Parameter else str(p.targetType.type) for p in body.parameters
+                    p.name: _value(p.value) if p.kind == sk.Parameter else str(p.targetType.type)
+                    for p in body.parameters
                 }
         return out
 
