@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 import pyslang
 
 from hdl_vet.filelist import Filelist
+from hdl_vet.slang_adapter.closure import _ClosureOps
 from hdl_vet.slang_adapter.diagnostics import _DiagnosticsOps
 from hdl_vet.slang_adapter.fields import _FieldOps
 from hdl_vet.slang_adapter.hierrefs import _HierRefOps
@@ -23,7 +24,9 @@ if TYPE_CHECKING:
     from hdl_vet.slang_adapter.loading import _Loader, _Shared
 
 
-class Design(_DiagnosticsOps, _SnapshotOps, _HierRefOps, _FieldOps, _ModelOps, _PinOps, _SynthesisOps, _IfaceOps):
+class Design(
+    _DiagnosticsOps, _SnapshotOps, _HierRefOps, _FieldOps, _ModelOps, _PinOps, _SynthesisOps, _IfaceOps, _ClosureOps
+):
     def __init__(
         self,
         fl: Filelist,
