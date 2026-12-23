@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from typing import Any, NamedTuple
 
 import pyslang
@@ -329,8 +329,79 @@ def _children(scope: Any) -> Iterator[Any]:
             yield from _children(m)
 
 
+def _plain_interface(inst: Any, members: Iterable[str]) -> bool:
+    """Whether `inst` is one interface instance that drives nothing, and each of `members` is a net or variable of it.
+
+    An interface with ports, or with anything but declarations and modports, is not: a loop could go through it.
+    """
+    sk = pyslang.ast.SymbolKind
+    if inst is None or inst.kind != sk.Instance or list(inst.body.portList):
+        return False
+    body = inst.body
+    if body.definition.definitionKind != pyslang.ast.DefinitionKind.Interface:
+        return False
+    declarations = (
+        sk.Variable,
+        sk.Net,
+        sk.Parameter,
+        sk.TypeParameter,
+        sk.Modport,
+        sk.TypeAlias,
+        sk.ForwardingTypedef,
+        sk.TransparentMember,
+        sk.EnumValue,
+        sk.ExplicitImport,
+        sk.WildcardImport,
+    )
+    if any(m.kind not in declarations or (m.kind == sk.Net and m.initializer is not None) for m in body):
+        return False
+    return all(getattr(body.find(m), "kind", None) in (sk.Variable, sk.Net) for m in members)
+
+
 class _ClosureOps(_DesignHost):
-    """`combinational_closure`."""
+    """`combinational_closure`, and which names of a value it can follow."""
+
+    def unfollowable_heads(
+        self, module: str, names: Iterable[str], paths: Mapping[str, frozenset[str] | None] | None = None
+    ) -> list[str]:
+        """The names of `names` that the loop walk cannot follow in `module`, sorted.
+
+        A name is followable when, in EVERY elaborated body of `module`, it resolves to a net,
+        a variable or a parameter: the walk reads those by name. It is also followable when `paths`
+        (of `value_member_paths`) shows only `<name>.<member>`, and in every body the name is an
+        interface port with a modport, or an interface instance, neither in an array, of an interface
+        for which `_plain_interface` holds. Anything else (a child instance, a generate block, a
+        subroutine, a package, or a name that does not resolve) leads to logic that the walk does not
+        enter, so a loop through it would go unseen.
+        """
+        sk = pyslang.ast.SymbolKind
+        kinds = {sk.Net, sk.Variable, sk.Parameter}
+        bodies = list(self._canonical_bodies(module).values())
+        instances: list[Any] = []
+        self._visit_instances(lambda s: instances.append(s) if s.body.definition.name == module else None)
+
+        def behind(inst: Any, name: str) -> Any:
+            """The interface instance on the modport port `name` of `inst`, else None."""
+            port = next((p for p in inst.body.portList if p.name == name), None)
+            if port is None or port.kind != sk.InterfacePort or port.isGeneric or not port.modport:
+                return None
+            if port.declaredRange:
+                return None
+            conn = next((c for c in inst.portConnections if c.port.name == name), None)
+            return None if conn is None or conn.ifaceConn is None else conn.ifaceConn[0]
+
+        def followable(name: str) -> bool:
+            found = [b.find(name) for b in bodies]
+            if all(getattr(s, "kind", None) in kinds for s in found):
+                return True
+            members = None if paths is None else paths.get(name)
+            if members is None:
+                return False
+            if all(getattr(s, "kind", None) == sk.InterfacePort for s in found):
+                return bool(instances) and all(_plain_interface(behind(i, name), members) for i in instances)
+            return all(_plain_interface(s, members) for s in found)
+
+        return sorted(n for n in set(names) if not followable(n))
 
     def combinational_closure(self, module: str, net: str) -> frozenset[str]:
         """Every module-level name that `net` drives through combinational logic in `module`.
@@ -732,7 +803,10 @@ class _ClosureOps(_DesignHost):
                             path = _instance_of(d.containingSymbol)
                             if path in inside:
                                 out |= driven(d)
-                            elif _below(path, inside | logic) and not by_modport(path, sym):
+                            elif _below(path, inside | logic):
+                                if not by_modport(path, sym):
+                                    return names
+                            elif not port:  # written from outside (IM7); a port's writers are walked in loops.py
                                 return names
                         if getattr(sym, "initializer", None) is not None:
                             out |= reads(sym.initializer)

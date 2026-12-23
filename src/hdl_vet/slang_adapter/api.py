@@ -380,6 +380,60 @@ def value_head_identifiers(text: str) -> frozenset[str]:
     return frozenset(found - {"_x", "_e", "_k"})
 
 
+def value_member_paths(text: str) -> dict[str, frozenset[str] | None]:
+    """For each head of `value_head_identifiers`: the members that `text` reads through it.
+
+    None for a head that is written any other way than `<head>.<member>`, with selects after the member: a bare
+    name, a select on the head, a second `.`, `::`.
+    """
+    tree = pyslang.syntax.SyntaxTree.fromText(f"module _p;\nassign _x = _e ? {text} : _k;\nendmodule\n")
+    kind = pyslang.syntax.SyntaxKind
+    names = (kind.IdentifierName, kind.IdentifierSelectName)
+    nodes: list[Any] = []
+    tree.root.visit(lambda n: nodes.append(n) if getattr(n, "kind", None) in (*names, kind.ScopedName) else None)
+    tails = {n.right.sourceRange.start.offset for n in nodes if n.kind == kind.ScopedName}
+    found: dict[str, set[str] | None] = {}
+    for node in nodes:
+        if node.kind not in names or node.sourceRange.start.offset in tails:
+            continue
+        head, path = str(node.identifier.valueText), node.parent
+        members = found.setdefault(head, set())
+        if (
+            members is not None
+            and node.kind == kind.IdentifierName
+            and path.kind == kind.ScopedName
+            and path.separator.kind == pyslang.parsing.TokenKind.Dot
+            and path.right.kind in names
+            and path.parent.kind not in (kind.ScopedName, kind.MemberAccessExpression)
+        ):
+            members.add(str(path.right.identifier.valueText))
+        else:
+            found[head] = None
+    return {h: None if m is None else frozenset(m) for h, m in found.items() if h not in ("_x", "_e", "_k")}
+
+
+def has_unrooted_path(text: str) -> bool:
+    """True when a path of the expression `text` does not start at a plain identifier: `$root.a`, `$unit::a`, `p::a`.
+
+    `value_head_identifiers` has no name of this scope for such a path, so the loop walk would not see what it reads.
+    """
+    tree = pyslang.syntax.SyntaxTree.fromText(f"module _p;\nassign _x = _e ? {text} : _k;\nendmodule\n")
+    kind = pyslang.syntax.SyntaxKind
+    starts = (kind.IdentifierName, kind.IdentifierSelectName, kind.ScopedName)
+    roots = (kind.RootScope, kind.UnitScope, kind.LocalScope, kind.ThisHandle, kind.SuperHandle, kind.ClassName)
+    found: list[bool] = []
+
+    def visit(n: Any) -> None:
+        what = getattr(n, "kind", None)
+        if what in roots or (
+            what == kind.ScopedName and (n.separator.kind != pyslang.parsing.TokenKind.Dot or n.left.kind not in starts)
+        ):
+            found.append(True)
+
+    tree.root.visit(visit)
+    return bool(found)
+
+
 def parameter_names(
     files: Sequence[Path | str],
     incdirs: Sequence[Path | str],

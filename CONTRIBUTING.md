@@ -53,10 +53,9 @@ The package `slang_adapter` is the only place that imports `pyslang`:
 | `snapshots.py` | the structure of the design, for the comparison of the sign-off |
 | `diagnostics.py` | diagnostics, drivers, signals that are undriven or unused |
 | `pkgchain.py` | how a package gives a name through its imports and exports |
-| `closure.py` | what a net drives through the combinational logic of a module |
+| `closure.py` | what a net drives through the combinational logic of a module, and which names of a value can be followed |
 | `loops.py` | what a net drives through the modules above its module, for the loop check |
 | `hierrefs.py` | hierarchical references, the drivers and the constants of a signal |
-| `ifaces.py` | the interface ports of the instances of a module, for the wrapper of the check |
 | `ifaces.py` | the interface ports of the instances of a module, for the wrapper of the check |
 | `facts.py` | for each instance, the signals that have no driver |
 | `pins.py` | the connection of a pin on every elaborated instance of a module, and output nets driven from outside |

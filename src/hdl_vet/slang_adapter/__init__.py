@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from hdl_vet.slang_adapter.api import (
     check_expression,
+    has_unrooted_path,
     instance_parameters,
     interface_shapes,
     is_atom,
@@ -19,6 +20,7 @@ from hdl_vet.slang_adapter.api import (
     unfit,
     value_head_identifiers,
     value_identifiers,
+    value_member_paths,
 )
 from hdl_vet.slang_adapter.design import Design
 from hdl_vet.slang_adapter.diagnostics import driven_bases
@@ -81,6 +83,7 @@ __all__ = [
     "confined",
     "driven_bases",
     "equivalent_bytes",
+    "has_unrooted_path",
     "instance_parameters",
     "interface_shapes",
     "is_atom",
@@ -97,4 +100,5 @@ __all__ = [
     "unfit",
     "value_head_identifiers",
     "value_identifiers",
+    "value_member_paths",
 ]

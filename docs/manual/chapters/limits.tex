@@ -802,7 +802,20 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   path in it starts with. That name must be a net, a variable or a parameter of the
   module. A name that is an instance, a generate block, a function or nothing in the
   module is refused. A struct member and a system call are not refused, because the name
-  they start with is a signal of the module.
+  they start with is a signal of the module. A path that starts with no name of the
+  module, such as \code{\$root.top.d} or \code{\$unit::d}, is refused as well.
+
+  A member of an interface is read through its path, such as \code{p.a} or
+  \code{i0.a[3:0]}. The first name must be an interface port with a modport, or an
+  interface instance that is not in an array. The interface must hold only declarations and
+  modports. The member must be a net or a variable of the interface. Any other path below
+  an interface is refused, for example a modport or a nested member.
+
+  A member that a
+  hierarchical name from outside the module writes counts as driven by every name, as a net
+  of the module does. So a value that reads it is refused, even when the write is a
+  constant. A port that is connected to an element of an array of interfaces is
+  refused as a loop, even when no loop closes. The walk takes the array as one name.
 
   A net that the output pin of a child module drives is followed too. The walk does not
   enter the child. It counts every name that the other pins of that instance read as
@@ -885,7 +898,13 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   %   tests/ops/test_override_loop_parent_review.py::test_a_sibling_input_driven_inside_carries_the_loop,
   %   tests/ops/test_override_loop_parent_review.py::test_an_asynchronous_path_carries_the_loop,
   %   tests/ops/test_override_loop_parent_review.py::test_a_register_with_a_constant_reset_still_ends_the_walk,
-  %   tests/ops/test_override_loop_parent_review.py::test_a_sibling_that_reads_its_output_carries_the_loop
+  %   tests/ops/test_override_loop_parent_review.py::test_a_sibling_that_reads_its_output_carries_the_loop,
+  %   tests/ops/test_interface_members.py::test_override_net_reads_a_port_member,
+  %   tests/ops/test_interface_members.py::test_a_member_of_an_interface_with_logic_cannot_be_followed,
+  %   tests/ops/test_interface_members.py::test_a_path_that_is_not_a_member_variable_cannot_be_followed,
+  %   tests/ops/test_interface_members_review.py::test_override_net_refuses_a_path_that_names_no_signal_of_the_module,
+  %   tests/ops/test_interface_members_review.py::test_a_member_written_from_outside_carries_the_loop,
+  %   tests/ops/test_interface_members.py::test_a_port_on_an_element_of_an_array_is_refused
 \item \textbf{A rare answer of not the same.} The check compares the children that it does
   not look into. A child can have two equal chains of logic without names. When the
   chains are long and their two lines change places, the check can take the cells in another

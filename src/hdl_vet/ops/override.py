@@ -32,10 +32,12 @@ from hdl_vet.slang_adapter import (
     PortInfo,
     check_expression,
     driven_bases,
+    has_unrooted_path,
     is_simple_identifier,
     tokens,
     value_head_identifiers,
     value_identifiers,
+    value_member_paths,
 )
 
 if TYPE_CHECKING:
@@ -92,7 +94,14 @@ def override_net(module: Module, net: str, value: object, enable: str, keep: str
 
 def refuse_loop(module: Module, op: str, net: str, text: str) -> None:
     """Refuse `text` when it reads what cannot be followed, or a net that `net` drives inside the module (a loop)."""
-    if bad := module.vet.session.loaded.unfollowable_heads(module.name, value_head_identifiers(text)):
+    if has_unrooted_path(text):
+        raise VetError(
+            f"{op} {module.name}: the value {short(text)} has a path that does not start at a name of the module, "
+            "which hdl-vet cannot follow: give a value over the nets and the parameters of the module"
+        )
+    if bad := module.vet.session.loaded.unfollowable_heads(
+        module.name, value_head_identifiers(text), value_member_paths(text)
+    ):
         raise VetError(
             f"{op} {module.name}: the value {short(text)} reads {short(bad[0])}, which hdl-vet cannot follow: "
             "give a value over the nets and the parameters of the module"
@@ -399,13 +408,15 @@ def _widths(module: Module, info: ModuleInfo, exprs: list[str], fail: _Fail, op:
     start = _line_start(data, info.body_end)
     at = start if not data[start : info.body_end].strip() else info.body_end
     names = [f"__vet_{i}" for i in range(len(exprs))]
-    probe = " ".join(f"localparam int {n} = $bits(( {e} ));" for n, e in zip(names, exprs, strict=True))
+    probe = " ".join(
+        f"localparam int {n} = $bits(( {e} )); int {n}_v = $bits(( {e} ));" for n, e in zip(names, exprs, strict=True)
+    )
     v._need_editable(f"{op} {mod}", info.path)
     state = v._begin(f"{op} {mod}")
     try:
         v._queue(info.path, [(at, at, probe.encode() + _eol(data))])
         v._refresh()
-        sizes = v.session.loaded.parameter_values(mod, names)
+        sizes = v.session.loaded.probed_widths(mod, names)
     except AdapterError as e:
         raise fail(f"the width of {short(exprs[0])} cannot be found: {e}") from e
     finally:
