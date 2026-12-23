@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-from typing import Any
+from collections.abc import Iterable, Iterator
+from typing import Any, NamedTuple
 
 import pyslang
 
@@ -23,12 +23,123 @@ def _instance_of(symbol: Any) -> str:
     return "" if symbol is None else str(symbol.hierarchicalPath)
 
 
-def _scan_definition(syntax: Any, signals: set[str], types: set[str]) -> tuple[bool, bool]:
+def _modport_of(conn: Any) -> list[Any] | None:
+    """The members of the modport of the interface pin `conn`; None when the pin cannot be split (PL9).
+
+    It cannot for a generic pin, a pin whose port names no modport, an element of an interface array, and a
+    modport that holds anything but plain names (an expression `.r(b)`, a subroutine, a clocking block).
+    """
+    port = conn.port
+    if port.isGeneric or not port.modport or port.declaredRange or conn.ifaceConn is None:
+        return None
+    iface, modport = conn.ifaceConn
+    if modport is None or str(iface.hierarchicalPath).endswith("]"):
+        return None
+    members = list(modport)
+    for m in members:
+        if m.kind != pyslang.ast.SymbolKind.ModportPort or m.syntax.kind != pyslang.syntax.SyntaxKind.ModportNamedPort:
+            return None
+    return members
+
+
+def _written(expr: Any) -> list[Any] | None:
+    """The signals that the left side `expr` of an output pin writes; None when they cannot be told."""
+    ek = pyslang.ast.ExpressionKind
+    if expr.kind == ek.Assignment:
+        return _written(expr.left)
+    if expr.kind in (ek.NamedValue, ek.HierarchicalValue):
+        return [expr.symbol]
+    if expr.kind in (ek.ElementSelect, ek.RangeSelect, ek.MemberAccess):
+        return _written(expr.value)
+    if expr.kind == ek.Concatenation:
+        parts = [_written(x) for x in expr.operands]
+        return None if None in parts else [s for part in parts if part is not None for s in part]
+    return None
+
+
+def _is_output(port: Any) -> bool:
+    """Whether a signal that only passes through `port` is seen by the parent."""
+    return bool(port.kind != pyslang.ast.SymbolKind.Port or port.direction != pyslang.ast.ArgumentDirection.In)
+
+
+def _black_box(scope: Any) -> bool:
+    """Whether `scope` holds an instance of a module that is not there."""
+    sk = pyslang.ast.SymbolKind
+    for m in scope:
+        if m.kind == sk.UninstantiatedDef:
+            return True
+        if m.kind in (sk.InstanceArray, sk.GenerateBlock, sk.GenerateBlockArray) and (
+            not getattr(m, "isUninstantiated", False) and _black_box(m)
+        ):
+            return True
+    return False
+
+
+def _passes_on(body: Any) -> bool:
+    """Whether an instance below `body` has an interface pin, or `body` holds a black box."""
+    sk = pyslang.ast.SymbolKind
+    for m in body:
+        if m.kind == sk.UninstantiatedDef:
+            return True
+        if m.kind in (sk.InstanceArray, sk.GenerateBlock, sk.GenerateBlockArray):
+            if not getattr(m, "isUninstantiated", False) and _passes_on(m):
+                return True
+        elif m.kind == sk.Instance and (
+            any(c.port.kind == sk.InterfacePort for c in m.portConnections) or _passes_on(m.body)
+        ):
+            return True
+    return False
+
+
+def _modport_pins(inst: Any) -> list[tuple[Any, bool, frozenset[str]]] | None:
+    """Each interface pin of `inst` with whether `inst` reads it and the members it drives; None: cannot split."""
+    ad = pyslang.ast.ArgumentDirection
+    pins: list[tuple[Any, bool, frozenset[str]]] = []
+    for conn in inst.portConnections:
+        if conn.port.kind != pyslang.ast.SymbolKind.InterfacePort:
+            continue
+        members = _modport_of(conn)
+        if members is None or conn.expression is None:
+            return None
+        reads = any(m.direction != ad.Out for m in members)
+        pins.append((conn, reads, frozenset(str(m.name) for m in members if m.direction != ad.In)))
+    return None if pins and _passes_on(inst.body) else pins
+
+
+def _member_names(inst: Any) -> dict[str, frozenset[str]]:
+    """Per interface pin of `inst` that can be split, the names that its modport lists."""
+    out: dict[str, frozenset[str]] = {}
+    for conn in inst.portConnections:
+        if conn.port.kind == pyslang.ast.SymbolKind.InterfacePort and (members := _modport_of(conn)) is not None:
+            out[str(conn.port.name)] = frozenset(str(m.name) for m in members)
+    return out
+
+
+def _member_of_pin(node: Any, pins: dict[str, frozenset[str]]) -> bool:
+    """Whether the scoped name `node` is `<pin>.<member>`, or goes on below such a member."""
+    kind = pyslang.syntax.SyntaxKind
+    while node.left.kind == kind.ScopedName:
+        if node.separator.kind != pyslang.parsing.TokenKind.Dot:
+            return False
+        node = node.left
+    names = (kind.IdentifierName, kind.IdentifierSelectName)
+    return (
+        node.separator.kind == pyslang.parsing.TokenKind.Dot
+        and node.left.kind == kind.IdentifierName
+        and node.right.kind in names
+        and str(node.right.identifier.valueText) in pins.get(str(node.left.identifier.valueText), ())
+    )
+
+
+def _scan_definition(
+    syntax: Any, signals: set[str], types: set[str], pins: dict[str, frozenset[str]]
+) -> tuple[bool, bool]:
     """Whether a definition cannot be followed as a child, and whether it cannot be followed at all.
 
     `signals` and `types` are the names that packages and `$unit` give (signals and subroutines; classes and types
     with a virtual interface): an import makes them reachable without a scope. The second answer is for what no
-    driver shows: an alias, a force, a procedural assign, a class handle, a virtual interface.
+    driver shows: an alias, a force, a procedural assign, a class handle, a virtual interface. A member of an
+    interface pin (`pins`, of `_member_names`) is written with a dot and is no hierarchical name.
     """
     kind = pyslang.syntax.SyntaxKind
     token = pyslang.parsing.TokenKind.Identifier
@@ -53,7 +164,9 @@ def _scan_definition(syntax: Any, signals: set[str], types: set[str]) -> tuple[b
                 opaque |= n.valueText in types
         elif n.kind in hidden:
             opaque = True
-        elif n.kind == kind.ScopedName or (n.kind == kind.InvocationExpression and n.left.kind != kind.SystemName):
+        elif (n.kind == kind.ScopedName and not _member_of_pin(n, pins)) or (
+            n.kind == kind.InvocationExpression and n.left.kind != kind.SystemName
+        ):
             unfollowed = True
 
     syntax.visit(look)
@@ -70,6 +183,150 @@ def _hides(t: Any) -> bool:
     sk = pyslang.ast.SymbolKind
     fields = t if t.kind in (sk.UnpackedStructType, sk.UnpackedUnionType) else ()
     return any(_hides(f.type) for f in fields if f.kind == sk.Field)
+
+
+class _Body(NamedTuple):
+    """One elaborated body of a module, as the walk reads it."""
+
+    body: Any
+    names: set[str]
+    fanout: dict[str, set[str]] | None  # None: every name drives every name
+    reads: Any  # the module-level names that an expression reads
+    blind: list[bool]  # `_cannot_follow` of the body, once it is asked
+    fed: Any  # whether a child reads the net on an output pin (PL12)
+
+    def closure(self, starts: Iterable[str]) -> set[str]:
+        """The names that the names `starts` drive."""
+        if self.fanout is None:
+            return set(self.names)
+        seen: set[str] = set()
+        stack = list(starts)
+        while stack:
+            if new := self.fanout.get(stack.pop(), set()) - seen:
+                seen |= new
+                stack.extend(new)
+        return seen
+
+
+def _leaf_ports(port: Any) -> list[Any]:
+    """The ports that connections name for `port`: a port expression `.a({p, q})` is connected as `p` and `q`."""
+    if port.kind != pyslang.ast.SymbolKind.MultiPort:
+        return [port]
+    return [leaf for part in port.ports for leaf in _leaf_ports(part)]
+
+
+def _port_names(port: Any) -> set[str] | None:
+    """The names in the body behind `port`; None when they cannot be told."""
+    sk = pyslang.ast.SymbolKind
+    if port.kind == sk.InterfacePort:
+        return {str(port.name)}
+    if port.kind == sk.MultiPort:
+        parts = [_port_names(p) for p in port.ports]
+        return None if None in parts else set().union(*(p for p in parts if p is not None))
+    inner = port.internalSymbol
+    return None if inner is None else {str(inner.name)}
+
+
+def _named(node: Any) -> list[Any]:
+    """Every symbol that the expression `node` reads or writes by name."""
+    found: list[Any] = []
+
+    def look(n: Any) -> None:
+        if getattr(n, "kind", None) == pyslang.ast.ExpressionKind.NamedValue:
+            found.append(n.symbol)
+
+    node.visit(look)
+    return found
+
+
+def _constant(node: Any, loops: set[str]) -> bool:
+    """Whether the expression `node` reads only parameters, enum values and the loop variables `loops`."""
+    sk, ek = pyslang.ast.SymbolKind, pyslang.ast.ExpressionKind
+    bad: list[Any] = []
+
+    def look(n: Any) -> None:
+        kind = getattr(n, "kind", None)
+        signal = kind == ek.NamedValue and n.symbol.kind not in (sk.Parameter, sk.EnumValue)
+        outer = kind in (ek.HierarchicalValue, ek.ArbitrarySymbol) or (kind == ek.Call and not n.isSystemCall)
+        if outer or (signal and n.symbol.name not in loops):
+            bad.append(n)
+
+    node.visit(look)
+    return not bad
+
+
+def _fixed_target(node: Any, loops: set[str]) -> bool:
+    """Whether the left side `node` writes a place that no signal chooses."""
+    ek = pyslang.ast.ExpressionKind
+    if node.kind == ek.NamedValue:
+        return True
+    if node.kind == ek.ElementSelect:
+        return _constant(node.selector, loops) and _fixed_target(node.value, loops)
+    if node.kind == ek.RangeSelect:
+        return all(_constant(x, loops) for x in (node.left, node.right)) and _fixed_target(node.value, loops)
+    if node.kind == ek.MemberAccess:
+        return _fixed_target(node.value, loops)
+    return node.kind == ek.Concatenation and all(_fixed_target(x, loops) for x in node.operands)
+
+
+def _constant_assigns(stmt: Any, loops: set[str]) -> bool:
+    """Whether `stmt` holds nothing but assignments of constants."""
+    kind = pyslang.ast.StatementKind
+    if stmt.kind == kind.Block:
+        return _constant_assigns(stmt.body, loops)
+    if stmt.kind == kind.List:
+        return all(_constant_assigns(x, loops) for x in stmt.list)
+    if stmt.kind == kind.ForLoop:
+        return _constant_assigns(stmt.body, loops | {str(v.name) for v in stmt.loopVars})
+    if stmt.kind in (kind.Empty, kind.VariableDeclaration):
+        return True
+    if stmt.kind != kind.ExpressionStatement or stmt.expr.kind != pyslang.ast.ExpressionKind.Assignment:
+        return False
+    return _constant(stmt.expr.right, loops) and _fixed_target(stmt.expr.left, loops)
+
+
+def _register_events(blk: Any) -> list[Any] | None:
+    """The expressions through which a procedural block is not a register: None for no register at all.
+
+    A block with one edge event is a register and ends the walk (no expression). A block with several is one only
+    when it starts `if (<event signals>) <constant assignments> else ...`; its event signals go on through it.
+    """
+    pk, kind = pyslang.ast.ProceduralBlockKind, pyslang.ast.StatementKind
+    if blk.procedureKind in (pk.AlwaysComb, pk.AlwaysLatch):
+        return None
+    events: list[Any] = []
+    blk.visit(lambda n: events.append(n) if str(getattr(n, "kind", "")).endswith("SignalEvent") else None)
+    if not events or any(str(getattr(e, "edge", "")) == "EdgeKind.None_" for e in events):
+        return None
+    if len(events) == 1:
+        return []
+    stmt = blk.body.stmt if blk.body.kind == kind.Timed else None
+    signals = {str(s.name) for e in events for s in _named(e.expr)}
+    resets = 0
+    while stmt is not None:
+        if stmt.kind == kind.Block or (stmt.kind == kind.List and len(stmt.list) == 1):
+            stmt = stmt.body if stmt.kind == kind.Block else stmt.list[0]
+            continue
+        if stmt.kind != kind.Conditional or len(stmt.conditions) != 1 or stmt.conditions[0].pattern is not None:
+            break
+        if not _constant(stmt.conditions[0].expr, signals):
+            break
+        if stmt.ifFalse is None or not _constant_assigns(stmt.ifTrue, set()):
+            return None
+        stmt, resets = stmt.ifFalse, resets + 1
+    return [e.expr for e in events] if resets else None
+
+
+def _children(scope: Any) -> Iterator[Any]:
+    """The instances that `scope` holds itself, also in generate blocks and arrays."""
+    sk = pyslang.ast.SymbolKind
+    for m in scope:
+        if m.kind == sk.Instance:
+            yield m
+        elif m.kind in (sk.InstanceArray, sk.GenerateBlock, sk.GenerateBlockArray) and not getattr(
+            m, "isUninstantiated", False
+        ):
+            yield from _children(m)
 
 
 class _ClosureOps(_DesignHost):
@@ -115,7 +372,21 @@ class _ClosureOps(_DesignHost):
         below it, holds what no driver shows (`alias`, `force`, `release`, procedural `assign` and
         `deassign`, a class handle, a virtual interface), every net drives every name.
         """
-        sk, ek, pk = pyslang.ast.SymbolKind, pyslang.ast.ExpressionKind, pyslang.ast.ProceduralBlockKind
+        result: set[str] = set()
+        for body in self._walk_bodies(module).values():
+            if body.body.find(net) is None:
+                raise AdapterError(f"module {module!r} has no member {net!r}")
+            result |= body.closure([net])
+        return frozenset(result)
+
+    def _walk_bodies(self, module: str) -> dict[str, _Body]:
+        """The walk data of every distinct body of `module`, by the path of that body."""
+        if module not in self._walks:
+            self._walks[module] = self._walk_data(module)
+        return self._walks[module]
+
+    def _walk_data(self, module: str) -> dict[str, _Body]:
+        sk, ek = pyslang.ast.SymbolKind, pyslang.ast.ExpressionKind
         ad = pyslang.ast.ArgumentDirection
         an = self._analyze()
         signals_kinds = (sk.Net, sk.Variable, sk.ClassProperty)
@@ -150,7 +421,7 @@ class _ClosureOps(_DesignHost):
                 loc = body.definition.location
                 at = (loc.buffer.id, loc.offset)
                 if at not in scans:
-                    scans[at] = _scan_definition(body.definition.syntax, given, types)
+                    scans[at] = _scan_definition(body.definition.syntax, given, types, _member_names(inst))
                 unfollowed, opaque = scans[at]
                 for child in children(inst.body):
                     below = (True, False) if child is None else subtree(child)
@@ -170,6 +441,93 @@ class _ClosureOps(_DesignHost):
                 ):
                     yield from children(m)
 
+        inner = self._inner  # per body, the ports that are driven inside
+
+        def coerced_ports(inst: Any) -> frozenset[str]:
+            """The input ports of `inst` that have a driver inside it, or for which that cannot be told (PL10)."""
+            body = inst.canonicalBody or inst.body
+            key = str(body.hierarchicalPath)
+            if key not in inner:
+                # a child of `inst` that drives its own input leaves no driver on the signal of `inst`
+                below: set[str] = set()
+                for child in _children(body):
+                    found = coerced_ports(child)
+                    for c in child.portConnections:
+                        if c.port.kind != sk.InterfacePort and c.expression is not None and c.port.name in found:
+                            below.update(str(x.name) for x in _named(c.expression))
+                blind = _black_box(body)
+
+                def driven(name: str, body: Any = body, below: set[str] = below) -> bool:
+                    sym = body.find(name)
+                    if sym is None or name in below:
+                        return True
+                    try:
+                        return any(not d.isInputPort for d in an.getDrivers(sym))
+                    except TypeError:
+                        return True
+
+                out: set[str] = set()
+                for port in (leaf for p in body.portList for leaf in _leaf_ports(p)):
+                    if port.kind != sk.InterfacePort and port.direction == ad.In:
+                        names_of = _port_names(port)
+                        if blind or names_of is None or any(driven(n) for n in names_of):
+                            out.add(str(port.name))
+                inner[key] = frozenset(out)
+            return inner[key]
+
+        def shared(child: Any, sym: Any) -> bool:
+            """Whether `sym`, which `child` drives, has or may have another driver."""
+            # an initialiser is no driver of the analysis
+            if sym is None or getattr(sym, "initializer", None) is not None:
+                return True
+            try:
+                drivers = an.getDrivers(sym)
+            except TypeError:
+                return True
+            path = str(child.hierarchicalPath)
+            mine: list[tuple[int, int]] = []
+            others: list[tuple[int, int]] = []
+            for d in drivers:
+                cs = d.containingSymbol
+                at = str(cs.hierarchicalPath) if cs.kind == sk.Instance else _instance_of(cs)
+                (mine if _below(at, {path}) else others).append(d.bounds)
+            return not mine or any(a <= d and c <= b for a, b in mine for c, d in others)
+
+        everywhere = {str(s.hierarchicalPath): s for s in self._instances()}
+        upward: dict[str, set[str]] = {}
+
+        def driven_above(path: str) -> set[str]:
+            """The signals behind the output ports of the instance `path` that are driven from above (PL12)."""
+            if path not in upward:
+                upward[path] = set()
+                inst, top = everywhere[path], _instance_of(everywhere[path])
+                if top in everywhere:  # a port of the top is not driven (PL4)
+                    body = everywhere[top].canonicalBody or everywhere[top].body
+                    key = str(body.hierarchicalPath)
+                    twin = next((c for c in _children(body) if str(c.hierarchicalPath) == key + path[len(top) :]), None)
+                    blind = twin is None or _black_box(body)
+                    hidden = {
+                        str(x.name)
+                        for c in _children(body)
+                        for conn in c.portConnections
+                        if conn.port.kind != sk.InterfacePort
+                        and conn.expression is not None
+                        and conn.port.name in coerced_ports(c)
+                        for x in _named(conn.expression)
+                    }
+                    higher = driven_above(top)
+                    for conn in (twin or inst).portConnections:
+                        if conn.port.kind == sk.InterfacePort or not _is_output(conn.port):
+                            continue
+                        written = None if conn.expression is None else _written(conn.expression)
+                        if (
+                            blind
+                            or (conn.expression is not None and written is None)
+                            or any(x.name in hidden or x.name in higher or shared(twin, x) for x in written or ())
+                        ):
+                            upward[path] |= _port_names(conn.port) or {str(x) for x in inst.body.portList}
+            return upward[path]
+
         def is_interface(sym: Any) -> bool:
             if sym.kind == sk.InstanceArray:
                 return any(is_interface(x) for x in sym)
@@ -177,18 +535,11 @@ class _ClosureOps(_DesignHost):
                 return False
             return bool(sym.body.definition.definitionKind == pyslang.ast.DefinitionKind.Interface)
 
-        def clocked(blk: Any) -> bool:
-            if blk.procedureKind in (pk.AlwaysComb, pk.AlwaysLatch):
-                return False
-            events: list[Any] = []
-            blk.visit(lambda n: events.append(n) if str(getattr(n, "kind", "")).endswith("SignalEvent") else None)
-            return bool(events) and all(str(getattr(e, "edge", "")) != "EdgeKind.None_" for e in events)
-
         instances: list[Any] = []
         self._visit_instances(lambda s: instances.append(s) if s.body.definition.name == module else None)
         opaque = any(subtree(s)[1] for s in instances)
 
-        result: set[str] = set()
+        walks: dict[str, _Body] = {}
         for key, body in self._canonical_bodies(module).items():
             same = [s for s in instances if str((s.canonicalBody or s.body).hierarchicalPath) == key]
             inside = {key, *(str(s.hierarchicalPath) for s in same)}
@@ -233,6 +584,53 @@ class _ClosureOps(_DesignHost):
                 node.visit(go)
                 return out
 
+            hidden: set[str] = set()
+
+            above = set().union(*(driven_above(str(s.hierarchicalPath)) for s in same))
+
+            def fed(
+                child: Any,
+                conn: Any,
+                above: set[str] = above,
+                hidden: set[str] = hidden,
+                black: bool = _black_box(body),
+            ) -> bool:
+                """Whether the net on the output pin `conn` of `child` has, or may have, another driver (PL12).
+
+                A read of the port inside the child changes nothing without one: the net is then the port.
+                """
+                written = None if conn.expression is None else _written(conn.expression)
+                if black or written is None:
+                    return True
+                return any(sym.name in above or sym.name in hidden or shared(child, sym) for sym in written)
+
+            def through(child: Any, names: set[str] = names, reads: Any = reads) -> set[str]:
+                """What the outputs of the child read: its non-output pins and, by modport, its input members."""
+                pins = _modport_pins(child)
+                if pins is None:
+                    return names
+                out: set[str] = set()
+                # Connections arrive flattened, so a multiport pin is covered.
+                for conn in child.portConnections:
+                    if conn.port.kind == sk.InterfacePort or conn.expression is None:
+                        continue
+                    if conn.port.direction != ad.Out or fed(child, conn):
+                        out |= reads(conn.expression)
+                for conn, wanted, drives in pins:
+                    iface = conn.ifaceConn[0].body
+                    if wanted or any(shared(child, iface.find(name)) for name in drives):
+                        out |= reads(conn.expression)
+                return out
+
+            def by_modport(path: str, sym: Any, key: str = key, inside: set[str] = inside, body: Any = body) -> bool:
+                """Whether the driver of `sym` in the instance `path` is an output member of a child."""
+                for child in _children(body):
+                    rel = str(child.hierarchicalPath)[len(key) :]
+                    if any(path == root + rel for root in inside):
+                        pins = _modport_pins(child)
+                        return pins is not None and not subtree(child)[0] and any(sym.name in p[2] for p in pins)
+                return False
+
             def driven(d: Any, names: set[str] = names, inside: set[str] = inside, reads: Any = reads) -> set[str]:
                 """What a driver reads; every name for one that lies in a child or in a subroutine."""
                 cs = d.containingSymbol
@@ -242,18 +640,27 @@ class _ClosureOps(_DesignHost):
                 if cs.kind == sk.Instance:
                     if subtree(cs)[0]:
                         return names
-                    # Connections arrive flattened, so a multiport pin is covered. An interface
-                    # connection has no expression to read: fail closed, it reads every name.
-                    if is_interface(cs) or any(c.port.kind == sk.InterfacePort for c in cs.portConnections):
-                        return names
-                    out: set[str] = set()
-                    for conn in cs.portConnections:
-                        if conn.port.direction != ad.Out and conn.expression is not None:
-                            out |= reads(conn.expression)
-                    return out
-                if cs.kind == sk.ProceduralBlock and clocked(cs):
-                    return set()
+                    return names if is_interface(cs) else through(cs)
+                if cs.kind == sk.ProceduralBlock and (events := _register_events(cs)) is not None:
+                    return set().union(*(reads(e) for e in events))
                 return set(reads(cs))
+
+            inward = [  # the pins of the input ports that are driven inside their child
+                (child, conn)
+                for child in _children(body)
+                for conn in child.portConnections
+                if conn.port.kind != sk.InterfacePort
+                and conn.expression is not None
+                and conn.port.name in coerced_ports(child)
+            ]
+            hidden.clear()  # the nets that such a pin drives, which no driver shows
+            for _, conn in inward:
+                hidden.update(reads(conn.expression))
+            coerced: dict[str, set[str]] = {}  # per name, what a child drives it from through an input pin
+            for child, conn in inward:
+                behind = names if is_interface(child) or subtree(child)[0] else through(child)
+                for pin_net in reads(conn.expression):
+                    coerced.setdefault(pin_net, set()).update(behind)
 
             def signals(scope: Any) -> Iterator[Any]:
                 """Every net and variable below `scope`; None for an interface that has ports."""
@@ -286,6 +693,9 @@ class _ClosureOps(_DesignHost):
             def node_sources(
                 head: str,
                 members: list[Any],
+                body: Any = body,
+                through: Any = through,
+                by_modport: Any = by_modport,
                 names: set[str] = names,
                 inside: set[str] = inside,
                 driven: Any = driven,
@@ -293,6 +703,20 @@ class _ClosureOps(_DesignHost):
             ) -> set[str]:
                 port = members[0].kind == sk.InterfacePort
                 out: set[str] = set()
+                # a child with a modport pin on this node drives it as the modport says (PL9)
+                for child in _children(body):
+                    if is_interface(child):
+                        continue
+                    for conn in child.portConnections:
+                        if conn.port.kind != sk.InterfacePort:
+                            continue
+                        if conn.expression is not None and head not in reads(conn.expression):
+                            continue
+                        pins = _modport_pins(child)
+                        if pins is None or subtree(child)[0]:
+                            return names
+                        if any(c.port.name == conn.port.name and drives for c, _, drives in pins):
+                            out |= through(child)
                 for scope in connected(head) if port else members:
                     if scope is None:
                         return names
@@ -308,7 +732,7 @@ class _ClosureOps(_DesignHost):
                             path = _instance_of(d.containingSymbol)
                             if path in inside:
                                 out |= driven(d)
-                            elif _below(path, inside | logic):
+                            elif _below(path, inside | logic) and not by_modport(path, sym):
                                 return names
                         if getattr(sym, "initializer", None) is not None:
                             out |= reads(sym.initializer)
@@ -322,9 +746,10 @@ class _ClosureOps(_DesignHost):
                 node_sources: Any = node_sources,
                 driven: Any = driven,
                 reads: Any = reads,
+                coerced: dict[str, set[str]] = coerced,
             ) -> set[str]:
                 if name in nodes:
-                    return {x for x in node_sources(name, nodes[name]) if x in names}
+                    return {x for x in node_sources(name, nodes[name]) | coerced.get(name, set()) if x in names}
                 sym = body.find(name)
                 if sym is None:
                     return set()
@@ -332,7 +757,7 @@ class _ClosureOps(_DesignHost):
                     drivers = an.getDrivers(sym)
                 except TypeError:
                     return set()
-                out: set[str] = set()
+                out: set[str] = set(coerced.get(name, ()))
                 for d in drivers:
                     if not d.isInputPort:
                         out |= driven(d)
@@ -340,21 +765,11 @@ class _ClosureOps(_DesignHost):
                     out |= reads(sym.initializer)
                 return {x for x in out if x in names}
 
-            if body.find(net) is None:
-                raise AdapterError(f"module {module!r} has no member {net!r}")
-            if opaque:
-                result |= names
-                continue
-            fanout: dict[str, set[str]] = {}
-            for name in names:
-                for src in sources(name):
-                    fanout.setdefault(src, set()).add(name)
-            seen: set[str] = set()
-            stack = [net]
-            while stack:
-                for nxt in fanout.get(stack.pop(), ()):
-                    if nxt not in seen:
-                        seen.add(nxt)
-                        stack.append(nxt)
-            result |= seen
-        return frozenset(result)
+            fanout: dict[str, set[str]] | None = None
+            if not opaque:
+                fanout = {}
+                for name in names:
+                    for src in sources(name):
+                        fanout.setdefault(src, set()).add(name)
+            walks[key] = _Body(body, names, fanout, reads, [], fed)
+        return walks

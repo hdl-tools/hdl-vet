@@ -806,17 +806,40 @@ undefined values. A waiver is the way to go on when the check cannot judge.
 
   A net that the output pin of a child module drives is followed too. The walk does not
   enter the child. It counts every name that the other pins of that instance read as
-  driving the net. So a loop that closes through a child is refused. A child with an
-  interface port counts as reading every name of the module, because the walk cannot see
-  which member the child reads. So every value that reads an output of such a child is
-  refused.
+  driving the net. So a loop that closes through a child is refused.
+
+  A child pin on a
+  modport is split by the modport. An input member is an input of the child, and an output
+  member is an output. Any other interface pin counts as reading every name of the module.
+  Examples are a generic pin, a pin with no modport and an element of an array. So is a
+  child that passes the interface on.
 
   An interface instance of the module, an interface port and a generate block are each one
   name for the walk. A read of any of their members reads that name, and a driver of any
   member in the module drives it. So a loop through \code{i0.a} is refused, and so is a
   value that only shares the interface with the net. A member that a child or the
-  interface itself drives counts as driven by every name of the module. A driver outside
-  the module, in the parent or a sibling, is not followed, as an input port is not.
+  interface itself drives counts as driven by every name of the module.
+
+  The walk also leaves the module. From each output that the net drives, it follows the
+  parent in every instance of the module. It goes on through every module above, up to the top. It
+  uses the same rules there. A value is refused when the walk comes back to a port of the
+  module that the value reads. So a loop through the parent or a sibling instance is
+  refused.
+
+  A port of the top ends the walk. What the walk cannot follow in a parent counts
+  as reaching every port of the module. Examples are a call, a dotted name and a black box.
+
+  This refuses much in a parent with a wide child, such as a crossbar. Every input of that
+  child drives every output of it.
+  The walk starts in each instance from what the net drives in any parameter set of the
+  module. So an instance can be refused for a loop that only another set has. An interface
+  instance of a parent is one name for the walk, as in the module.
+
+  Some pins of a child do not work in their stated direction. An input port that the child
+  drives inside counts as an output too. An output pin whose net has another driver counts
+  as an input too. A register ends the walk only on its clock. One with an asynchronous set
+  or reset passes on the set or reset signal. It ends the walk for its data only when its
+  reset values are constants.
 
   Some reads count as reading every name of the module, because the walk does not enter
   them. They are a call of a function or a task of the design, and a hierarchical name that
@@ -854,7 +877,15 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   %   tests/ops/test_override_interface_child_review.py::test_a_child_that_writes_up,
   %   tests/ops/test_override_interface_child_review.py::test_a_package_variable,
   %   tests/ops/test_override_interface_child_review.py::test_an_alias_or_a_force,
-  %   tests/ops/test_override_interface_child_review.py::test_a_child_that_calls_a_package_function
+  %   tests/ops/test_override_interface_child_review.py::test_a_child_that_calls_a_package_function,
+  %   tests/ops/test_override_loop_parent.py::test_a_loop_through_a_sibling_instance,
+  %   tests/ops/test_override_loop_parent.py::test_a_loop_two_levels_up,
+  %   tests/ops/test_override_loop_parent.py::test_a_call_in_the_parent_reaches_every_port,
+  %   tests/ops/test_override_loop_parent.py::test_a_loop_through_a_modport_member_in_the_parent,
+  %   tests/ops/test_override_loop_parent_review.py::test_a_sibling_input_driven_inside_carries_the_loop,
+  %   tests/ops/test_override_loop_parent_review.py::test_an_asynchronous_path_carries_the_loop,
+  %   tests/ops/test_override_loop_parent_review.py::test_a_register_with_a_constant_reset_still_ends_the_walk,
+  %   tests/ops/test_override_loop_parent_review.py::test_a_sibling_that_reads_its_output_carries_the_loop
 \item \textbf{A rare answer of not the same.} The check compares the children that it does
   not look into. A child can have two equal chains of logic without names. When the
   chains are long and their two lines change places, the check can take the cells in another

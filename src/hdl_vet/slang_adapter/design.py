@@ -13,6 +13,7 @@ from hdl_vet.slang_adapter.diagnostics import _DiagnosticsOps
 from hdl_vet.slang_adapter.fields import _FieldOps
 from hdl_vet.slang_adapter.hierrefs import _HierRefOps
 from hdl_vet.slang_adapter.ifaces import _IfaceOps
+from hdl_vet.slang_adapter.loops import _LoopOps
 from hdl_vet.slang_adapter.model import _ModelOps
 from hdl_vet.slang_adapter.pins import _PinOps
 from hdl_vet.slang_adapter.records import AdapterError, Diag, InstanceSnap, ModuleInfo
@@ -25,7 +26,16 @@ if TYPE_CHECKING:
 
 
 class Design(
-    _DiagnosticsOps, _SnapshotOps, _HierRefOps, _FieldOps, _ModelOps, _PinOps, _SynthesisOps, _IfaceOps, _ClosureOps
+    _DiagnosticsOps,
+    _SnapshotOps,
+    _HierRefOps,
+    _FieldOps,
+    _ModelOps,
+    _PinOps,
+    _SynthesisOps,
+    _IfaceOps,
+    _ClosureOps,
+    _LoopOps,
 ):
     def __init__(
         self,
@@ -55,6 +65,8 @@ class Design(
         self._udps: frozenset[str] | None = None
         self._instance_cache: tuple[Any, ...] | None = None
         self._facts: dict[str, Any] | None = None
+        self._walks: dict[str, dict[str, Any]] = {}
+        self._inner: dict[str, frozenset[str]] = {}
         self._modules: dict[str, ModuleInfo] = {}
         self._ifc_ports: dict[str, frozenset[str]] = {}
         self._buffer_paths: dict[int, Path | None] = {}
