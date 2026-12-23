@@ -806,7 +806,34 @@ undefined values. A waiver is the way to go on when the check cannot judge.
 
   A net that the output pin of a child module drives is followed too. The walk does not
   enter the child. It counts every name that the other pins of that instance read as
-  driving the net. So a loop that closes through a child is refused.
+  driving the net. So a loop that closes through a child is refused. A child with an
+  interface port counts as reading every name of the module, because the walk cannot see
+  which member the child reads. So every value that reads an output of such a child is
+  refused.
+
+  An interface instance of the module, an interface port and a generate block are each one
+  name for the walk. A read of any of their members reads that name, and a driver of any
+  member in the module drives it. So a loop through \code{i0.a} is refused, and so is a
+  value that only shares the interface with the net. A member that a child or the
+  interface itself drives counts as driven by every name of the module. A driver outside
+  the module, in the parent or a sibling, is not followed, as an input port is not.
+
+  Some reads count as reading every name of the module, because the walk does not enter
+  them. They are a call of a function or a task of the design, and a hierarchical name that
+  points out of the module. A read of a package variable or of a static property of a
+  class counts the same way. A value that reads such a net is refused, also when no loop is
+  there.
+
+  A child counts the same way when hdl-vet cannot follow its module or a module below it.
+  Such a module has a dotted or a scoped name, or a call. It can also have a class, a
+  virtual interface, an \code{alias}, a \code{force} or a procedural \code{assign}. A
+  struct field and a package type count too. So the rule refuses much. A module that is
+  declared inside another module counts as well.
+
+  Some things make the whole module unfollowable. They are an \code{alias}, a
+  \code{force}, a procedural \code{assign}, a class handle and a virtual interface. In such
+  a module, every value that reads a signal is refused. A \code{force} in the parent or a
+  sibling is not seen.
 
   That edge assumes every output of a child depends on every other pin of it, which is not
   always true. A value that reads a net which a child drives, and which does not in fact
@@ -818,7 +845,16 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   %   tests/ops/test_override_value_scope.py::test_a_value_hdl_vet_cannot_follow_is_refused,
   %   tests/ops/test_override_value_scope.py::test_a_struct_member_is_not_refused_for_its_dot,
   %   tests/ops/test_override_value_scope.py::test_a_system_call_is_not_refused_for_its_parentheses,
-  %   tests/ops/test_override_value_scope.py::test_a_package_constant_is_refused_as_a_limit
+  %   tests/ops/test_override_value_scope.py::test_a_package_constant_is_refused_as_a_limit,
+  %   tests/ops/test_override_interface_child.py::test_a_loop_through_the_interface_of_that_child,
+  %   tests/ops/test_override_interface_child.py::test_a_loop_through_a_member_of_an_instance,
+  %   tests/ops/test_override_interface_child.py::test_a_member_that_only_the_parent_drives_is_taken,
+  %   tests/ops/test_override_interface_child_review.py::test_a_function_of_the_module,
+  %   tests/ops/test_override_interface_child_review.py::test_a_read_out_of_the_module,
+  %   tests/ops/test_override_interface_child_review.py::test_a_child_that_writes_up,
+  %   tests/ops/test_override_interface_child_review.py::test_a_package_variable,
+  %   tests/ops/test_override_interface_child_review.py::test_an_alias_or_a_force,
+  %   tests/ops/test_override_interface_child_review.py::test_a_child_that_calls_a_package_function
 \item \textbf{A rare answer of not the same.} The check compares the children that it does
   not look into. A child can have two equal chains of logic without names. When the
   chains are long and their two lines change places, the check can take the cells in another
