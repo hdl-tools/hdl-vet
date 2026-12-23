@@ -730,9 +730,13 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   has a value parameter of an enum type that an instance sets.
   % pinned: tests/ops/test_interface_wrap_review.py::test_an_enum_parameter_set_by_the_instance_is_an_error
 \item \textbf{An output net with a second driver.} A module can have an output port of a net type
-  that the parent drives too. The check compares the module alone and does not see that driver.
-  If the module reads the net, an edit can be \code{proved} although the value changes.
-  % pinned: tests/ops/test_interface_wrap_limits.py::test_an_output_net_that_the_parent_drives_too_can_be_proved_wrongly
+  that something outside the instance drives too. The check compares the module alone and would
+  not see that driver, so the record is \code{error}. This holds also when the module never reads
+  the net. A supply net, a \code{tri0}, \code{tri1} or \code{trireg} net, and a \code{force} of the
+  net count as such a driver. A driver of another bit of the same net counts too, although it does
+  not change the bit of the port.
+  % pinned: tests/ops/test_output_drivers.py::test_an_output_net_driven_by_the_parent_is_never_proved,
+  %   tests/ops/test_output_drivers_review.py::test_a_net_that_drives_itself_is_outside
 \item \textbf{What the wrapper cannot write.} The record is also \code{error} when an instance
   sets a type parameter of the module. A plain port that is an input of an enum type gives
   \code{error}. So does a plain port that is \code{inout} or not packed.

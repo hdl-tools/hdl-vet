@@ -57,7 +57,7 @@ The package `slang_adapter` is the only place that imports `pyslang`:
 | `ifaces.py` | the interface ports of the instances of a module, for the wrapper of the check |
 | `ifaces.py` | the interface ports of the instances of a module, for the wrapper of the check |
 | `facts.py` | for each instance, the signals that have no driver |
-| `pins.py` | the connection of a pin on every elaborated instance of a module |
+| `pins.py` | the connection of a pin on every elaborated instance of a module, and output nets driven from outside |
 | `synthesis.py` | whether a source reads differently for a synthesis tool (`SYNTHESIS`, `translate_off`) |
 | `fields.py` | the fields of a struct that an expression reaches, as the compiler binds it |
 | `records.py`, `text.py` | the data classes, helpers for tokens and identifiers |
