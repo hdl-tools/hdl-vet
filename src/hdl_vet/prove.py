@@ -415,7 +415,8 @@ def _judge(
 
 def _read_from_outside(session: Session, design: Design, modules: Sequence[str]) -> dict[str, str]:
     """For each module that is compared: the first hierarchical name written outside it that leads into one of its
-    instances, as text, in the edited design or in the input design.
+    instances, or the first output net of it that is driven from outside, as text, in the edited design or in the
+    input design.
 
     The comparison is of one module with its own inputs and outputs. A name from outside reads what is inside
     (a net, a variable, a function), which the comparison does not see: such a module is never proved.
@@ -431,6 +432,8 @@ def _read_from_outside(session: Session, design: Design, modules: Sequence[str])
             if not owner:
                 continue
             _bound_from_outside(known, owner, modules, found)
+            for module, why in known.driven_outputs(modules).items():
+                found.setdefault(module, why)
             for ref in known.hierarchical_refs():
                 parts = ref.target.split(".")
                 for end in range(1, len(parts) + 1):
