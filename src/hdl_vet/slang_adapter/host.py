@@ -8,7 +8,8 @@ if TYPE_CHECKING:
     from pathlib import Path
     from typing import Any
 
-    from hdl_vet.slang_adapter.records import Diag, InstanceSite, InstanceSnap, ModuleInfo
+    from hdl_vet.slang_adapter.closure import _Body
+    from hdl_vet.slang_adapter.records import Diag, HierRef, InstanceSite, InstanceSnap, ModuleInfo
 
 
 class _DesignHost:
@@ -30,6 +31,8 @@ class _DesignHost:
         _spans: list[tuple[Path, int, int, str]] | None
         _trees: dict[Path, Any]
         _udps: frozenset[str] | None
+        _walks: dict[str, dict[str, Any]]
+        _inner: dict[str, frozenset[str]]
         _unused: list[Diag] | None
 
         def _analyze(self) -> Any: ...
@@ -53,3 +56,9 @@ class _DesignHost:
         def _udp_names(self) -> frozenset[str]: ...
 
         def _visit_instances(self, fn: Any) -> None: ...
+
+        def _walk_bodies(self, module: str) -> dict[str, _Body]: ...
+
+        def combinational_closure(self, module: str, net: str) -> frozenset[str]: ...
+
+        def hierarchical_refs(self) -> list[HierRef]: ...

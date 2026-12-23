@@ -98,13 +98,13 @@ def refuse_loop(module: Module, op: str, net: str, text: str) -> None:
             "give a value over the nets and the parameters of the module"
         )
     try:
-        closure = module.vet.session.loaded.combinational_closure(module.name, net)
+        closure = module.vet.session.loaded.loop_closure(module.name, net)
     except AdapterError:
         closure = frozenset()  # a missing net is refused by the run with its own message
     if hit := min(closure & value_head_identifiers(text), default=None):
         raise VetError(
             f"{op} {module.name}: the value {short(text)} reads {short(hit)}, which {short(net)} drives inside "
-            "the module, so it would make a loop"
+            "the module or through the modules above it, so it would make a loop"
         )
 
 

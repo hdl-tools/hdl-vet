@@ -220,7 +220,7 @@ def _run(
 def _refuse_loop(module: Module, net: str, keep: str, pins: dict[str, str], fail: _Fail) -> None:
     """A connection must not read the net, which the cell drives: directly, or through other nets of the module."""
     try:
-        closure = module.vet.session.loaded.combinational_closure(module.name, net)
+        closure = module.vet.session.loaded.loop_closure(module.name, net)
     except AdapterError:
         closure = frozenset()  # a missing net is refused by the run with its own message
     for pin, expr in pins.items():
@@ -238,8 +238,8 @@ def _refuse_loop(module: Module, net: str, keep: str, pins: dict[str, str], fail
             )
         if hit := min(closure & value_head_identifiers(expr), default=None):
             raise fail(
-                f"connect[{short(pin)}] {short(expr)} reads {short(hit)}, which {short(net)} drives inside the module, "
-                "so it would make a loop through the cell"
+                f"connect[{short(pin)}] {short(expr)} reads {short(hit)}, which {short(net)} drives inside "
+                "the module or through the modules above it, so it would make a loop through the cell"
             )
 
 
