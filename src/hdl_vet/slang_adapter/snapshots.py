@@ -123,25 +123,50 @@ def _deep(t: Any) -> str:
     return shape if shape.startswith("<unknown") else f"{c.bitWidth}:{shape}"  # a width guards every level
 
 
-def _value(v: Any) -> str:
+def _never_exact(t: Any) -> bool:
+    """Whether `str` of a value of the type `t` can be the same for two values: `t` is or holds (as a key, an element
+    or a member) a string, which is not escaped, or a 4-state integral of more than 64 bits, whose x and z bits are
+    written shortened. An associative array with the wildcard index `[*]` has no index type, so its keys count too."""
+    sk = pyslang.ast.SymbolKind
+    c = t.canonicalType
+    if c.kind in (sk.UnpackedStructType, sk.UnpackedUnionType):
+        return any(_never_exact(m.type) for m in c if m.kind == sk.Field)
+    if c.isIntegral:
+        return bool(c.isFourState) and c.bitWidth > 64
+    if c.kind == sk.AssociativeArrayType and c.indexType is None:
+        return True
+    inner = (c.arrayElementType, getattr(c, "indexType", None))  # only an associative array has an index type
+    return bool(c.isString) or any(_never_exact(x) for x in inner if x is not None)
+
+
+def _value(v: Any, t: Any, element: bool = False) -> str:
     """A parameter value as text, in full, also inside an array.
 
     `str` shortens an integer of more than 128 bits, and writes one of more than 64 bits with an x or z bit as `'dX`
     or with mixed hex digits, which reads back as other bits. Such a value is written in full: in binary when it has
     an unknown bit. A shortened value that cannot be written in full (a queue, an associative array) gets a text
-    that no other value has.
+    that no other value has. A string inside an array or struct (`element`) is quoted and escaped; one on its own stays
+    as `str` writes it, as that text also goes to the proof. A value of the parameter type `t` whose elements pyslang
+    cannot give gets the unique text too when `str` can write two values of `t` the same (`_never_exact`), and so does
+    a string that is not UTF-8.
     """
-    text = str(v)
     try:
+        text = str(v)
         inner = v.value
+    except UnicodeDecodeError:  # a string that is not UTF-8 has no Python text
+        return f"<unknown value {next(_UNKNOWN)}>"
     except RuntimeError:  # pyslang cannot give a queue or an associative array
+        if _never_exact(t):  # shortcut: the whole type, so an int queue beside a string in a struct is never equal too
+            return f"<unknown value {next(_UNKNOWN)}>"
         inner = None
     if isinstance(inner, pyslang.SVInt):
         if inner.hasUnknown:
             return str(inner.toString(pyslang.LiteralBase.Binary, True, 1 << 24))
         return str(inner.toString(pyslang.LiteralBase.Decimal, True, 1 << 24)) if "..." in text else text
     if isinstance(inner, list):
-        return "[" + ",".join(_value(e) for e in inner) + "]"
+        return "[" + ",".join(_value(e, t, True) for e in inner) + "]"
+    if element and isinstance(inner, str):
+        return '"' + inner.replace("\\", "\\\\").replace('"', '\\"') + '"'
     if "..." not in text or isinstance(inner, str):
         return text
     return f"<unknown value {next(_UNKNOWN)}>"
@@ -258,7 +283,7 @@ class _SnapshotOps(_DesignHost):
         body = sym.body
         params: dict[str, str] = {}
         for p in body.parameters:
-            params[p.name] = _value(p.value) if p.kind == sk.Parameter else str(p.targetType.type)
+            params[p.name] = _value(p.value, p.type) if p.kind == sk.Parameter else str(p.targetType.type)
         ports: dict[str, tuple[str, int]] = {}
         port_types: dict[str, str] = {}
         port_resolved: dict[str, str] = {}
@@ -420,7 +445,7 @@ class _SnapshotOps(_DesignHost):
             body = sym.body
             if body.definition.name in names:
                 out[str(sym.hierarchicalPath)] = {
-                    p.name: _value(p.value) if p.kind == sk.Parameter else str(p.targetType.type)
+                    p.name: _value(p.value, p.type) if p.kind == sk.Parameter else str(p.targetType.type)
                     for p in body.parameters
                 }
         return out
