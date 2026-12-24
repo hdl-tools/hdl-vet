@@ -15,7 +15,7 @@ import pyslang
 from hdl_vet.filelist import Filelist, read_filelist
 from hdl_vet.slang_adapter.design import Design
 from hdl_vet.slang_adapter.ifaces import Shape
-from hdl_vet.slang_adapter.loading import LoadCache, _Loader, _Shared, _Unsafe
+from hdl_vet.slang_adapter.loading import LoadCache, _Entry, _Loader, _Shared, _Unsafe
 from hdl_vet.slang_adapter.model import _param_kind
 from hdl_vet.slang_adapter.records import AdapterError
 from hdl_vet.slang_adapter.text import _items
@@ -96,6 +96,7 @@ def _load(
     for src in fl.files:
         tree = loader.reusable(src)
         trees.append(tree if tree is not None else loader.tree(src, bag))
+    _refuse_modules_in_checkers([(src, shared.entries[src]) for src in fl.files])
     if shared.initial is None:
         shared.initial = shared.nbuf
     used = shared.included(fl.files)
@@ -112,6 +113,102 @@ def _load(
     if top is not None and not comp.getRoot().topInstances:
         raise AdapterError(f"top module {top!r} not found")
     return Design(fl, loader, shared, dict(zip(fl.files, trees, strict=True)), comp, used)
+
+
+_SK = pyslang.syntax.SyntaxKind
+_MEMBERS = (pyslang.syntax.MemberSyntax, pyslang.syntax.ElseClauseSyntax, pyslang.syntax.CaseItemSyntax)
+# Members that hold no declaration and no instance: the walk does not look inside them. Any other kind is entered.
+_CLOSED = frozenset(
+    (
+        _SK.AlwaysBlock,
+        _SK.AlwaysCombBlock,
+        _SK.AlwaysFFBlock,
+        _SK.AlwaysLatchBlock,
+        _SK.InitialBlock,
+        _SK.FinalBlock,
+        _SK.ContinuousAssign,
+        _SK.DataDeclaration,
+        _SK.NetDeclaration,
+        _SK.TypedefDeclaration,
+        _SK.ParameterDeclarationStatement,
+        _SK.PortDeclaration,
+        _SK.FunctionDeclaration,
+        _SK.TaskDeclaration,
+        _SK.HierarchyInstantiation,
+        _SK.CheckerInstantiation,
+        _SK.PrimitiveInstantiation,
+        _SK.UdpDeclaration,
+    )
+)
+_DEFINITIONS = frozenset((_SK.ModuleDeclaration, _SK.InterfaceDeclaration, _SK.ProgramDeclaration))
+
+
+def _declarations(root: Any) -> list[tuple[Any, str | None]]:
+    """The members of a tree, also inside generate constructs, each with the checker around it (or None).
+
+    Statements and expressions are not entered, so this stays cheap on a large design, and the loop has no
+    recursion to run out of.
+    """
+    found: list[tuple[Any, str | None]] = []
+    stack: list[tuple[Any, str | None]] = [(root, None)]
+    while stack:
+        node, checker = stack.pop()
+        found.append((node, checker))
+        kind = node.kind
+        if kind in _CLOSED:
+            continue
+        if kind == _SK.CheckerDeclaration:
+            checker = node.name.valueText
+        for i in range(len(node)):
+            child = node[i]
+            if isinstance(child, _MEMBERS):
+                stack.append((child, checker))
+    return found
+
+
+def _scan(root: Any) -> tuple[set[str], set[str], list[tuple[str, str]]]:
+    """Of one tree: the names of the definitions that are no checkers, the names of the checkers, and each
+    instance in a checker as (checker, type)."""
+    definitions: set[str] = set()
+    checkers: set[str] = set()
+    uses: list[tuple[str, str]] = []
+    for node, checker in _declarations(root):
+        kind = node.kind
+        if kind in _DEFINITIONS:
+            definitions.add(node.header.name.valueText)
+        elif kind == _SK.UdpDeclaration:
+            definitions.add(node.name.valueText)
+        elif kind == _SK.CheckerDeclaration:
+            checkers.add(node.name.valueText)
+        elif checker is not None and kind == _SK.HierarchyInstantiation:
+            uses.append((checker, node.type.valueText))
+        elif checker is not None and kind == _SK.CheckerInstantiation:  # named with a scope, `p::c`
+            name = node.type
+            uses.append((checker, getattr(name, "right", name).identifier.valueText))
+    return definitions, checkers, uses
+
+
+def _refuse_modules_in_checkers(sources: Sequence[tuple[Path, _Entry]]) -> None:
+    """Refuse a checker that instantiates anything but a checker (#61).
+
+    slang dies while it elaborates one when a `bind` is in the design, and hdl-vet adds a `bind` when it probes
+    a width. So this runs before a Compilation sees the trees. The scan of a tree is kept with the tree.
+    """
+    for _, entry in sources:
+        if entry.scan is None:
+            entry.scan = _scan(entry.tree.root)
+    scans = [(path, entry.scan) for path, entry in sources]
+    definitions = set().union(*(s[0] for _, s in scans))
+    # a name that a definition has too can mean the definition where the instance stands
+    checkers = set().union(*(s[1] for _, s in scans)) - definitions
+    for path, (_, _, uses) in scans:
+        for checker, kind in uses:
+            if kind not in checkers:
+                raise AdapterError(
+                    f"{path}: the checker {checker!r} instantiates {kind!r}, which is not a checker "
+                    f"or is also the name of a module, interface, program or primitive; "
+                    f"hdl-vet refuses it because slang crashes on it"
+                )
 
 
 def is_atom(text: str) -> bool:
@@ -260,7 +357,6 @@ def check_expression(text: str) -> str | None:
     return None
 
 
-_SK = pyslang.syntax.SyntaxKind
 _LITERALS = frozenset({_SK.IntegerLiteralExpression, _SK.IntegerVectorExpression, _SK.UnbasedUnsizedLiteralExpression})
 _ARITHMETIC = frozenset(
     {

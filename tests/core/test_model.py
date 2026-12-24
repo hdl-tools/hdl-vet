@@ -449,21 +449,18 @@ def test_pruned_instance_walk_finds_what_the_exhaustive_visit_finds(tmp_path: Pa
     assert any(p.endswith(".u_probe.u_in_bound") for p in paths)
 
 
-def test_instance_walk_sees_a_module_inside_a_checker(tmp_path: Path):
-    # Illegal, but slang still builds the instance, under a parent kind that a
-    # walk restricted to "hierarchy" nodes would never enter.
-    # (Do not add a `bind` to this design: slang 12.1.0 then dies with an access
-    # violation while computing diagnostics, whatever walk is used.)
+def test_a_module_inside_a_checker_is_refused_before_the_walk(tmp_path: Path):
+    # Illegal. This test used to check that the instance walk enters a checker, the one parent
+    # kind that a walk restricted to "hierarchy" nodes would never enter. Since #61 such a design
+    # is refused at load (rule CK1 of tests/core/test_checker_instances.py), so no walk sees it.
     (tmp_path / "t.sv").write_text(
         "module leaf(input logic d);\nendmodule\n"
         "checker chk(logic a);\n  leaf u_illegal (.d(a));\nendchecker\n"
         "module t(input logic d);\n  chk u_chk (d);\nendmodule\n"
     )
     (tmp_path / "t.f").write_text("t.sv\n")
-    design = load(tmp_path / "t.f", top="t")
-    assert "InvalidInstanceForParent" in [d.code for d in design.diagnostics()]
-    assert design.elaborated_instance_paths() == ["t", "t.u_chk.u_illegal"]
-    assert design.elaborated_instance_paths(exhaustive=True) == ["t", "t.u_chk.u_illegal"]
+    with pytest.raises(slang_adapter.AdapterError, match="'chk' instantiates 'leaf'"):
+        load(tmp_path / "t.f", top="t")
 
 
 def test_instance_walk_agrees_with_the_exhaustive_visit_in_odd_places(tmp_path: Path):

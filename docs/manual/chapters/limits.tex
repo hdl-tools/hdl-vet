@@ -303,6 +303,19 @@ Items that say so were not checked by a test.
   a signal of a module that is declared inside another module. It reports such a signal
   that lost its driver, also when nothing reads it.
   % pinned: tests/core/test_lost_driver_paths_review.py::test_a_signal_of_a_module_inside_a_module_is_reported_also_when_nothing_reads_it
+\item \textbf{A module inside a checker.} The compiler dies while it elaborates a checker
+  that holds a module instance, when a \code{bind} is in the design. hdl-vet adds a
+  \code{bind} of its own when it measures a width. So hdl-vet refuses to load a design in
+  which a checker instantiates anything but a checker, and an operation that would add
+  one. The standard does not allow such an instance.
+
+  One legal design is refused as well. In it, a checker instantiates a checker with the
+  name of a module, an interface, a program or a primitive.
+  % pinned: tests/core/test_checker_instances.py::test_a_module_in_a_checker_with_a_bind_is_refused,
+  %   tests/core/test_checker_instances.py::test_a_module_in_a_checker_without_a_bind_is_refused,
+  %   tests/core/test_checker_instances.py::test_a_checker_in_a_checker_loads,
+  %   tests/core/test_checker_instances.py::test_add_file_refuses_a_checker_that_instantiates_a_module,
+  %   tests/core/test_checker_instances_review.py::test_a_checker_of_the_same_name_elsewhere_lets_no_module_through
 \item \textbf{An open output of a new instance.} The sign-off judges for the module, not
   for the instance, whether something reads a signal. A run can add an instance whose
   output has no driver and is left open. The sign-off reports that output when another
