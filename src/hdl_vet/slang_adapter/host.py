@@ -33,6 +33,8 @@ class _DesignHost:
         _udps: frozenset[str] | None
         _walks: dict[str, dict[str, Any]]
         _inner: dict[str, frozenset[str]]
+        _reads: dict[str, tuple[set[str], bool]]
+        _entered: set[str] | None
         _unused: list[Diag] | None
 
         def _analyze(self) -> Any: ...
