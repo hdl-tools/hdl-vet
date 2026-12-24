@@ -110,6 +110,7 @@ class _Entry:
     tree: Any
     deps: frozenset[Path]  # headers the adapter's scan of the text resolved (closure)
     headers: frozenset[Path]  # real paths of the headers slang included while parsing it
+    scan: Any = None  # api._scan of the tree, filled by the first load that asks
 
 
 class _Unsafe(Exception):
