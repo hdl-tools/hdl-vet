@@ -223,22 +223,6 @@ class _HierRefOps(_DesignHost):
         """The names of the modules with at least one instance under the top (one walk, for the whole design)."""
         return frozenset(sym.body.definition.name for sym in self._instances())
 
-    def unfollowable_heads(self, module: str, names: Iterable[str]) -> list[str]:
-        """The names of `names` that the loop walk cannot follow in `module`, sorted.
-
-        A name is followable only when, in EVERY elaborated body of `module`, it resolves to a net,
-        a variable or a parameter: the walk reads those by name. Anything else (a child instance,
-        a generate block, a subroutine, a package, or a name that does not resolve) leads to
-        logic that the walk does not enter, so a loop through it would go unseen.
-        """
-        kinds = {pyslang.ast.SymbolKind.Net, pyslang.ast.SymbolKind.Variable, pyslang.ast.SymbolKind.Parameter}
-        bodies = list(self._canonical_bodies(module).values())
-
-        def followable(name: str) -> bool:
-            return all(getattr(b.find(name), "kind", None) in kinds for b in bodies)
-
-        return sorted(n for n in set(names) if not followable(n))
-
     def driver_details(self, module: str, name: str) -> list[tuple[int, list[DriverDetail]]]:
         """For each elaborated body of `module`: the width of the signal `name` and each driver of it.
 
@@ -283,6 +267,26 @@ class _HierRefOps(_DesignHost):
                 except (ValueError, AttributeError):
                     found[name] = None
             out.append(found)
+        return out
+
+    def probed_widths(self, module: str, names: Sequence[str]) -> list[dict[str, int | None]]:
+        """`parameter_values` of the width probes `names`, each `$bits` of one expression.
+
+        `$bits` of a member of an interface instance is no constant in SystemVerilog, so such a localparam has no
+        value. Its width is then read from the argument of the variable `<name>_v = $bits(...)`.
+        """
+        out = self.parameter_values(module, names)
+        for body, found in zip(self._canonical_bodies(module).values(), out, strict=True):
+            for name in names:
+                if found[name] is None:
+                    node: Any = getattr(body.find(f"{name}_v"), "initializer", None)
+                    while node is not None and node.kind == pyslang.ast.ExpressionKind.Conversion:
+                        node = node.operand
+                    args = (
+                        list(node.arguments) if getattr(node, "kind", None) == pyslang.ast.ExpressionKind.Call else []
+                    )
+                    if len(args) == 1 and not args[0].bad and args[0].type.isIntegral:
+                        found[name] = int(args[0].type.bitWidth)
         return out
 
     def drivers_of(self, hier_path: str) -> list[Driver]:

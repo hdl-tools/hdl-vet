@@ -32,10 +32,12 @@ from hdl_vet.ops.text import _did_you_mean, _norm, _same, _segment
 from hdl_vet.slang_adapter import (
     AdapterError,
     ModuleInfo,
+    has_unrooted_path,
     is_simple_identifier,
     tokens,
     value_head_identifiers,
     value_identifiers,
+    value_member_paths,
 )
 
 if TYPE_CHECKING:
@@ -224,9 +226,15 @@ def _refuse_loop(module: Module, net: str, keep: str, pins: dict[str, str], fail
     except AdapterError:
         closure = frozenset()  # a missing net is refused by the run with its own message
     for pin, expr in pins.items():
+        if has_unrooted_path(expr):
+            raise fail(
+                f"connect[{short(pin)}] {short(expr)} has a path that does not start at a name of the module, "
+                "which hdl-vet cannot follow: give an expression over the nets and the parameters of the module"
+            )
         if bad := module.vet.session.loaded.unfollowable_heads(
             module.name,
             value_head_identifiers(expr) - {keep},  # `keep` is declared by this call
+            value_member_paths(expr),
         ):
             raise fail(
                 f"connect[{short(pin)}] {short(expr)} reads {short(bad[0])}, which hdl-vet cannot follow: "
