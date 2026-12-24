@@ -70,7 +70,7 @@ class Shape:
 def _params_of(body: Any) -> _Params:
     sk = pyslang.ast.SymbolKind
     return tuple(
-        (str(p.name), _value(p.value), _deep(p.type))
+        (str(p.name), _value(p.value, p.type), _deep(p.type))
         for p in body.parameters
         if p.kind == sk.Parameter and not p.isLocalParam
     )

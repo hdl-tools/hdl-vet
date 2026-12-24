@@ -16,9 +16,24 @@ WP3 An unpacked array or struct of wide values is given in full too. A shortened
 WP4 A value of more than 64 bits with an x or z bit keeps every bit. `str` wrote it as `200'dX`, or with a hex digit of
     mixed bits, which reads back as all x there: two values were one set, and the proof ran at other bits. (Found in
     review; it was there before the shortened values.)
+WS1 Inside an unpacked array or struct, each string element is written quoted and escaped, so that two values that
+    differ give two texts: `'{"a\",\"b", "c"}` and `'{"a", "b\",\"c"}` both printed `["a","b","c"]` and were one set
+    of the module (#234). A string parameter on its own keeps the text it has today.
+WS2 A queue (or other value whose elements pyslang cannot give) that holds a string is never equal to another value,
+    as in WP3: its elements cannot be escaped. Found in the work on WS1: `'{"a\",\"b", "c"}` and `'{"a", "b\",\"c"}`
+    as queues of strings printed the same.
+WS3 The same holds for such a value whose type holds a 4-state integral of more than 64 bits (an x or z bit is
+    written shortened there, as in WP4), also an unpacked union. Found in the review of WS1: in a queue or an
+    associative array of `logic [99:0]`, `{4'b1x0x, 96'h5}` and `{4'b0x1x, 96'h5}` printed the same.
+    An associative array with a wildcard index (`[*]`) has no index type, so it counts as such a value.
+WS4 A string value that is not valid UTF-8 gives a parameter text that no other value has; the snapshot does not stop
+    with an exception. (A diagnostic that prints such a string still does: a separate issue.) Found in the review
+    of WS1: `.T("\\xff")` raised UnicodeDecodeError.
 """
 
 from __future__ import annotations
+
+import pytest
 
 from hdl_vet.slang_adapter import load
 from override_design import Design, needs_yosys
@@ -148,3 +163,68 @@ def test_a_change_at_a_wide_value_with_x_is_refuted(tmp_path):
     design.replace(vet, "leaf", b"assign q = ^a ^ V[0];", b"assign q = ^a ^ V[1];")
     result = vet.finish()
     assert [r.status for r in result.equivalence if r.module == "leaf"] == ["refuted"], result.report()
+
+
+STRINGS = (
+    'module leaf #(parameter string S [2] = \'{"", ""}, parameter string T = "") ();\nendmodule\n'
+    "module top;\n"
+    '  leaf #(.S(\'{"a\\",\\"b", "c"})) u0 ();\n'
+    '  leaf #(.S(\'{"a", "b\\",\\"c"})) u1 ();\n'
+    '  leaf #(.S(\'{"a]", ""})) u2 ();\n'
+    '  leaf #(.S(\'{"a", "]"})) u3 ();\n'
+    '  leaf #(.T("x]")) u4 ();\nendmodule\n'
+)
+
+
+def test_strings_in_an_array_are_escaped(tmp_path):
+    """WS1."""
+    (tmp_path / "files.f").write_text("leaf.sv\n")
+    (tmp_path / "leaf.sv").write_text(STRINGS)
+    got = load(tmp_path / "files.f", "top").parameters_of(frozenset({"leaf"}))
+    texts = [got[f"top.u{i}"]["S"] for i in range(4)]
+    assert len(set(texts)) == 4, texts
+    assert got["top.u4"]["T"] == '"x]"', got["top.u4"]
+
+
+def test_a_queue_of_strings_is_never_equal(tmp_path):
+    """WS2."""
+    (tmp_path / "files.f").write_text("leaf.sv\n")
+    (tmp_path / "leaf.sv").write_text(
+        "module leaf #(parameter string Q [$] = '{}) ();\nendmodule\n"
+        "module top;\n"
+        '  leaf #(.Q(\'{"a\\",\\"b", "c"})) u0 ();\n'
+        '  leaf #(.Q(\'{"a", "b\\",\\"c"})) u1 ();\nendmodule\n'
+    )
+    got = load(tmp_path / "files.f", "top").parameters_of(frozenset({"leaf"}))
+    assert got["top.u0"]["Q"] != got["top.u1"]["Q"], got
+
+
+@pytest.mark.parametrize(
+    "name, decl, a, b",
+    [
+        ("M", "logic [99:0] M [int] = '{default: '0}", "'{1: {4'b1x0x, 96'h5}}", "'{1: {4'b0x1x, 96'h5}}"),
+        ("Q", "logic [99:0] Q [$] = '{}", "'{{4'b1x0x, 96'h5}}", "'{{4'b0x1x, 96'h5}}"),
+        ("W", "int W [*] = '{default: 0}", "'{{1'bx, 99'd5}: 1}", "'{{4'b1x0x, 96'h5}: 1}"),
+    ],
+    ids=["associative", "queue", "wildcard"],
+)
+def test_a_wide_x_value_in_a_queue_is_never_equal(tmp_path, name, decl, a, b):
+    """WS3."""
+    (tmp_path / "files.f").write_text("leaf.sv\n")
+    (tmp_path / "leaf.sv").write_text(
+        f"module leaf #(parameter {decl}) ();\nendmodule\n"
+        f"module top;\n  leaf #(.{name}({a})) u0 ();\n  leaf #(.{name}({b})) u1 ();\nendmodule\n"
+    )
+    got = load(tmp_path / "files.f", "top").parameters_of(frozenset({"leaf"}))
+    assert got["top.u0"][name] != got["top.u1"][name], got
+
+
+def test_a_string_that_is_not_utf8_gives_a_text(tmp_path):
+    """WS4."""
+    (tmp_path / "files.f").write_text("leaf.sv\n")
+    (tmp_path / "leaf.sv").write_text(
+        'module leaf #(parameter string T = "") ();\nendmodule\n'
+        'module top;\n  leaf #(.T("\\xff")) u0 ();\n  leaf #(.T("\\xc3")) u1 ();\nendmodule\n'
+    )
+    got = load(tmp_path / "files.f", "top").parameters_of(frozenset({"leaf"}))
+    assert got["top.u0"]["T"] != got["top.u1"]["T"], got
