@@ -860,11 +860,13 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   class counts the same way. A value that reads such a net is refused, also when no loop is
   there.
 
-  A child counts the same way when hdl-vet cannot follow its module or a module below it.
-  Such a module has a dotted or a scoped name, or a call. It can also have a class, a
-  virtual interface, an \code{alias}, a \code{force} or a procedural \code{assign}. A
-  struct field and a package type count too. So the rule refuses much. A module that is
-  declared inside another module counts as well.
+  A child counts the same way when it, or a module below it, reads or writes a signal
+  that is declared outside it. A call of a function or a task declared outside it counts
+  too. hdl-vet decides this from the elaborated design. A struct field, a package
+  parameter, type or enum value, and a function of the child itself do not count. The
+  child also counts when it has a class, a virtual interface, an \code{alias}, a
+  \code{force} or a procedural \code{assign}. A module that is declared inside another
+  module counts as well.
 
   Some things make the whole module unfollowable. They are an \code{alias}, a
   \code{force}, a procedural \code{assign}, a class handle and a virtual interface. In such
@@ -891,6 +893,8 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   %   tests/ops/test_override_interface_child_review.py::test_a_package_variable,
   %   tests/ops/test_override_interface_child_review.py::test_an_alias_or_a_force,
   %   tests/ops/test_override_interface_child_review.py::test_a_child_that_calls_a_package_function,
+  %   tests/ops/test_loop_child_body.py::test_a_clean_child_is_not_read_as_every_name,
+  %   tests/ops/test_loop_child_body.py::test_a_child_that_reads_out_still_reads_every_name,
   %   tests/ops/test_override_loop_parent.py::test_a_loop_through_a_sibling_instance,
   %   tests/ops/test_override_loop_parent.py::test_a_loop_two_levels_up,
   %   tests/ops/test_override_loop_parent.py::test_a_call_in_the_parent_reaches_every_port,

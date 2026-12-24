@@ -67,6 +67,8 @@ class Design(
         self._facts: dict[str, Any] | None = None
         self._walks: dict[str, dict[str, Any]] = {}
         self._inner: dict[str, frozenset[str]] = {}
+        self._reads: dict[str, tuple[set[str], bool]] = {}
+        self._entered: set[str] | None = None
         self._modules: dict[str, ModuleInfo] = {}
         self._ifc_ports: dict[str, frozenset[str]] = {}
         self._buffer_paths: dict[int, Path | None] = {}
