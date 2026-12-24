@@ -1,8 +1,9 @@
-"""The fields of a struct that an expression reaches, as the compiler binds it in a module (#178)."""
+"""What the compiler binds in a module: the struct fields an expression reaches (#178), widths (#62)."""
 
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterator, Sequence
 from typing import Any
 
 import pyslang
@@ -161,8 +162,99 @@ def _field_symbols(t: Any) -> list[Any]:
     return out
 
 
+def _probe_instances(scope: Any, body: Any, module: str, probe: str) -> Iterator[tuple[Any, Any]]:
+    """(probe instance, body of `module` that holds it) for every elaborated instance of `module` under `scope`."""
+    sk = pyslang.ast.SymbolKind
+    for mem in scope:
+        if mem.kind == sk.Instance and mem.body.definition.name == probe:
+            if body.definition.name == module:
+                yield mem, body
+        elif mem.kind == sk.Instance:
+            yield from _probe_instances(mem.body, mem.body, module, probe)
+        elif mem.kind in (sk.InstanceArray, sk.GenerateBlock, sk.GenerateBlockArray):
+            yield from _probe_instances(mem, body, module, probe)
+
+
+def _bits_argument(e: Any) -> Any:
+    """The argument of the `$bits` call that the connection `e` holds, or None."""
+    while e.kind == pyslang.ast.ExpressionKind.Conversion:  # the port converts the integral size
+        e = e.operand
+    return e.arguments[0] if e.kind == pyslang.ast.ExpressionKind.Call and len(e.arguments) == 1 else None
+
+
 class _FieldOps(_DesignHost):
-    """`reached_fields`."""
+    """`reached_fields` and `bound_widths`."""
+
+    def _probe_compilation(self, module: str, parts: list[str]) -> tuple[str, Any, str] | None:
+        """(probe module name, compilation, probe file): the trees of the design with `$bits` of each part bound.
+
+        The probe has one port for each part and is bound into `module`. None when the probe has a parse error.
+        """
+        taken = {d.name for d in self._comp.getDefinitions()}
+        n = 0
+        while f"{_PROBE}{n}" in taken:
+            n += 1
+        probe = f"{_PROBE}{n}"
+        target = module if is_simple_identifier(module) else f"\\{module} "
+        ports = ", ".join(f"input int p{i}" for i in range(len(parts)))
+        # a space after the part: it may end in an escaped name
+        conns = ", ".join(f".p{i}($bits({part} ))" for i, part in enumerate(parts))
+        source = f"module {probe} ({ports});\nendmodule\nbind {target} {probe} {_INSTANCE} ({conns});\n"
+        path = f"__hdlvet_probe_{uuid.uuid4().hex}.sv"
+        ptree = pyslang.syntax.SyntaxTree.fromText(source, self._sm, "probe.sv", path, self._bag)
+        if len(ptree.diagnostics):
+            return None
+        comp = pyslang.ast.Compilation(self._bag)
+        for tree in self._trees.values():
+            comp.addSyntaxTree(tree)
+        comp.addSyntaxTree(ptree)
+        return probe, comp, path
+
+    def _probe_error(self, comp: Any, path: str, *codes: Any) -> bool:
+        """True when the compiler has an error, or a diagnostic of one of `codes`, in the probe file `path`."""
+        return any(
+            (d.isError() or d.code in codes) and str(self._sm.getFullPath(d.location.buffer)).endswith(path)
+            for d in comp.getAllDiagnostics()
+        )
+
+    def bound_widths(self, module: str, exprs: Sequence[str]) -> list[list[int | None]] | None:
+        """`$bits` of each expression as bound in `module`, for each canonical body of it, with no load (#62).
+
+        None when it cannot be told: the probe has an error, a body has no probe instance, an expression has a
+        macro (the probe does not see the defines of the files), or the bind does not see a name (one of `$unit`
+        or of a wildcard import becomes an implicit net of 1 bit). A width that is not integral is None.
+        """
+        if any("`" in e for e in exprs):
+            return None
+        try:
+            paths = [str(body.hierarchicalPath) for body in self._canonical_bodies(module).values()]
+            # the inner parentheses: the in-module probe writes `$bits(( e ))` too
+            built = self._probe_compilation(module, [f"({e} )" for e in exprs])
+            if built is None:
+                return None
+            probe, comp, path = built
+            found: dict[str, list[int | None]] = {}
+
+            def read(comp: Any) -> None:
+                for top in comp.getRoot().topInstances:
+                    for inst, body in _probe_instances(top.body, top.body, module, probe):
+                        widths: list[int | None] = []
+                        for pc in inst.portConnections:
+                            e = pc.expression
+                            arg = None if e is None or e.bad else _bits_argument(e)
+                            good = arg is not None and not arg.bad and arg.type.isIntegral
+                            widths.append(int(arg.type.bitWidth) if arg is not None and good else None)
+                        found[str(body.hierarchicalPath)] = widths
+
+            failed = self._probe_error(comp, path, pyslang.Diags.ImplicitNet)
+            if not failed:
+                read(comp)
+            del comp, built  # the symbols go before their compilation
+        except (AdapterError, RuntimeError):
+            return None
+        if failed or any(p not in found for p in paths):
+            return None
+        return [found[p] for p in paths]
 
     def _needed(
         self, module: str, text: str, as_type: bool
@@ -233,24 +325,10 @@ class _FieldOps(_DesignHost):
         if not parts:
             return {}, True, []
         sk, ek = pyslang.ast.SymbolKind, pyslang.ast.ExpressionKind
-        taken = {d.name for d in self._comp.getDefinitions()}
-        n = 0
-        while f"_hv_probe{n}" in taken:
-            n += 1
-        probe = f"_hv_probe{n}"
-        target = module if is_simple_identifier(module) else f"\\{module} "
-        ports = ", ".join(f"input int p{i}" for i in range(len(parts)))
-        # a space after the part: it may end in an escaped name
-        conns = ", ".join(f".p{i}($bits({part} ))" for i, part in enumerate(parts))
-        source = f"module {probe} ({ports});\nendmodule\nbind {target} {probe} _hv_p ({conns});\n"
-        key = uuid.uuid4().hex
-        ptree = pyslang.syntax.SyntaxTree.fromText(source, self._sm, "probe.sv", f"__hdlvet_probe_{key}.sv", self._bag)
-        if len(ptree.diagnostics):
+        built = self._probe_compilation(module, parts)
+        if built is None:
             return {}, False, []
-        comp = pyslang.ast.Compilation(self._bag)
-        for tree in self._trees.values():
-            comp.addSyntaxTree(tree)
-        comp.addSyntaxTree(ptree)
+        probe, comp, path = built
         roots = [comp.getRoot()]
         found: dict[str, str] = {}
         seen = [0]
@@ -261,11 +339,6 @@ class _FieldOps(_DesignHost):
             label = self._conditional(body, sym, True)  # its own place only: no import rule
             if label is not None:
                 found.setdefault(str(sym.name), label)
-
-        def root(e: Any) -> Any:
-            while e.kind == ek.Conversion:  # the port converts the integral size
-                e = e.operand
-            return e.arguments[0] if e.kind == ek.Call and len(e.arguments) == 1 else None
 
         def steps(sym: Any, body: Any, whole: list[bool]) -> None:
             """D58: judge each instance and block on the hierarchical path of `sym`, each in the body that holds it.
@@ -305,21 +378,10 @@ class _FieldOps(_DesignHost):
                 count(body, e.subroutine)
             return pyslang.ast.VisitAction.Advance
 
-        def walk(scope: Any, body: Any) -> None:
-            for mem in scope:
-                if mem.kind == sk.Instance and mem.body.definition.name == probe:
-                    if body.definition.name == module:
-                        seen[0] += 1
-                        look(mem, body)
-                elif mem.kind == sk.Instance:
-                    walk(mem.body, mem.body)
-                elif mem.kind in (sk.InstanceArray, sk.GenerateBlock, sk.GenerateBlockArray):
-                    walk(mem, body)
-
         def look(inst: Any, body: Any) -> None:
             for part, pc in zip(parts, inst.portConnections, strict=False):
                 e = pc.expression
-                r = None if e is None or e.bad else root(e)
+                r = None if e is None or e.bad else _bits_argument(e)
                 good = [r is not None and not r.bad]  # the visit skips an invalid expression
                 if r is not None and good[0]:
                     e.visit(lambda x, body=body, good=good: see(x, body, good))
@@ -332,15 +394,15 @@ class _FieldOps(_DesignHost):
 
         try:
             # the visit skips an invalid expression inside a valid one, so an error in the probe counts too
-            path = f"__hdlvet_probe_{key}.sv"
-            for diag in comp.getAllDiagnostics():
-                if diag.isError() and str(self._sm.getFullPath(diag.location.buffer)).endswith(path):
-                    ok[0] = False
+            if self._probe_error(comp, path):
+                ok[0] = False
             for top in comp.getRoot().topInstances:
-                walk(top.body, top.body)
+                for inst, body in _probe_instances(top.body, top.body, module, probe):
+                    seen[0] += 1
+                    look(inst, body)
         except RuntimeError:
             return {}, False, []
         typed = ok[0] and seen[0] > 0
         roots.clear()
-        del comp  # the symbols go before their compilation
+        del comp, built  # the symbols go before their compilation
         return found, typed, lost
