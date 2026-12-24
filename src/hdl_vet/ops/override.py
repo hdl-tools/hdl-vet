@@ -401,7 +401,8 @@ def _check_width(module: Module, info: ModuleInfo, net: str, value: str, fail: _
 def _widths(module: Module, info: ModuleInfo, exprs: list[str], fail: _Fail, op: str) -> list[list[int | None]]:
     """`$bits` of each expression in the module, for each elaboration of it (None: not found).
 
-    The adapter binds the probes in the module. They are added for the moment the design is loaded, and taken back.
+    The adapter binds the probes on the design it holds. When that gives no width, probes are added to the module
+    for the moment the design is loaded, and taken back.
     """
     v, mod = module.vet, module.name
     data = v.session.text(info.path)
@@ -412,7 +413,11 @@ def _widths(module: Module, info: ModuleInfo, exprs: list[str], fail: _Fail, op:
         f"localparam int {n} = $bits(( {e} )); int {n}_v = $bits(( {e} ));" for n, e in zip(names, exprs, strict=True)
     )
     v._need_editable(f"{op} {mod}", info.path)
-    state = v._begin(f"{op} {mod}")
+    state = v._begin(f"{op} {mod}")  # loads what is queued, so both ways see it
+    bound = v.session.loaded.bound_widths(mod, exprs)
+    if bound is not None and all(w is not None for widths in bound for w in widths):
+        v._rollback(state)  # both ways leave the Vet in the same state
+        return bound
     try:
         v._queue(info.path, [(at, at, probe.encode() + _eol(data))])
         v._refresh()
