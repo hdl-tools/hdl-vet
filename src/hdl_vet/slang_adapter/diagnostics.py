@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -332,16 +333,24 @@ class _DiagnosticsOps(_DesignHost):
         module = self._module_at(path, offset) if with_module and body is None else None
         port: str | None = None
         read = False
-        args = list(diag.args) if with_module else []
+        args: list[Any] = []
+        if with_module:
+            with contextlib.suppress(UnicodeDecodeError):  # pyslang decodes as UTF-8: the arguments count as absent
+                args = list(diag.args)
         name = args[0] if args and isinstance(args[0], str) else None  # the signal's name
         if body is not None:
             module = str(body.definition.name)
             if code == "UndrivenPort" and name:
                 port, read = self._port_reads(body, str(name))
+        try:
+            message = self._engine.formatMessage(diag)
+        except UnicodeDecodeError as e:  # e.g. $info of a string parameter set to "\xff" (#245)
+            # with the bytes, so that sign-off still tells two such messages apart
+            message = f"{code}: the message is not valid UTF-8: {e.object!r}"
         return Diag(
             severity,
             code,
-            self._engine.formatMessage(diag),
+            message,
             path,
             line,
             offset,
