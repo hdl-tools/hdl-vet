@@ -7,13 +7,18 @@ from typing import Any, NamedTuple
 
 import pyslang
 
+from hdl_vet.slang_adapter.childbody import (
+    _below,
+    _body_reads_outside,
+    _entered,
+    _modport_of,
+    _resolution,
+    _scan_definition,
+    _shared_targets,
+)
 from hdl_vet.slang_adapter.host import _DesignHost
 from hdl_vet.slang_adapter.records import AdapterError
 from hdl_vet.slang_adapter.text import _first_token
-
-
-def _below(path: str, roots: set[str]) -> bool:
-    return any(path == r or path.startswith((f"{r}.", f"{r}[")) for r in roots)
 
 
 def _instance_of(symbol: Any) -> str:
@@ -21,25 +26,6 @@ def _instance_of(symbol: Any) -> str:
     if symbol.kind != pyslang.ast.SymbolKind.InstanceBody:
         symbol = symbol.parentScope.containingInstance
     return "" if symbol is None else str(symbol.hierarchicalPath)
-
-
-def _modport_of(conn: Any) -> list[Any] | None:
-    """The members of the modport of the interface pin `conn`; None when the pin cannot be split (PL9).
-
-    It cannot for a generic pin, a pin whose port names no modport, an element of an interface array, and a
-    modport that holds anything but plain names (an expression `.r(b)`, a subroutine, a clocking block).
-    """
-    port = conn.port
-    if port.isGeneric or not port.modport or port.declaredRange or conn.ifaceConn is None:
-        return None
-    iface, modport = conn.ifaceConn
-    if modport is None or str(iface.hierarchicalPath).endswith("]"):
-        return None
-    members = list(modport)
-    for m in members:
-        if m.kind != pyslang.ast.SymbolKind.ModportPort or m.syntax.kind != pyslang.syntax.SyntaxKind.ModportNamedPort:
-            return None
-    return members
 
 
 def _written(expr: Any) -> list[Any] | None:
@@ -104,73 +90,6 @@ def _modport_pins(inst: Any) -> list[tuple[Any, bool, frozenset[str]]] | None:
         reads = any(m.direction != ad.Out for m in members)
         pins.append((conn, reads, frozenset(str(m.name) for m in members if m.direction != ad.In)))
     return None if pins and _passes_on(inst.body) else pins
-
-
-def _member_names(inst: Any) -> dict[str, frozenset[str]]:
-    """Per interface pin of `inst` that can be split, the names that its modport lists."""
-    out: dict[str, frozenset[str]] = {}
-    for conn in inst.portConnections:
-        if conn.port.kind == pyslang.ast.SymbolKind.InterfacePort and (members := _modport_of(conn)) is not None:
-            out[str(conn.port.name)] = frozenset(str(m.name) for m in members)
-    return out
-
-
-def _member_of_pin(node: Any, pins: dict[str, frozenset[str]]) -> bool:
-    """Whether the scoped name `node` is `<pin>.<member>`, or goes on below such a member."""
-    kind = pyslang.syntax.SyntaxKind
-    while node.left.kind == kind.ScopedName:
-        if node.separator.kind != pyslang.parsing.TokenKind.Dot:
-            return False
-        node = node.left
-    names = (kind.IdentifierName, kind.IdentifierSelectName)
-    return (
-        node.separator.kind == pyslang.parsing.TokenKind.Dot
-        and node.left.kind == kind.IdentifierName
-        and node.right.kind in names
-        and str(node.right.identifier.valueText) in pins.get(str(node.left.identifier.valueText), ())
-    )
-
-
-def _scan_definition(
-    syntax: Any, signals: set[str], types: set[str], pins: dict[str, frozenset[str]]
-) -> tuple[bool, bool]:
-    """Whether a definition cannot be followed as a child, and whether it cannot be followed at all.
-
-    `signals` and `types` are the names that packages and `$unit` give (signals and subroutines; classes and types
-    with a virtual interface): an import makes them reachable without a scope. The second answer is for what no
-    driver shows: an alias, a force, a procedural assign, a class handle, a virtual interface. A member of an
-    interface pin (`pins`, of `_member_names`) is written with a dot and is no hierarchical name.
-    """
-    kind = pyslang.syntax.SyntaxKind
-    token = pyslang.parsing.TokenKind.Identifier
-    hidden = (
-        kind.NetAlias,
-        kind.ProceduralForceStatement,
-        kind.ProceduralReleaseStatement,
-        kind.ProceduralAssignStatement,
-        kind.ProceduralDeassignStatement,
-        kind.VirtualInterfaceType,
-        kind.ClassDeclaration,
-    )
-    # a nested definition reads the names around it without a dot (no parent: it is the whole tree)
-    unfollowed = syntax.parent is not None and syntax.parent.kind != kind.CompilationUnit
-    opaque = False
-
-    def look(n: Any) -> None:
-        nonlocal unfollowed, opaque
-        if isinstance(n, pyslang.parsing.Token):
-            if n.kind == token:
-                unfollowed |= n.valueText in signals
-                opaque |= n.valueText in types
-        elif n.kind in hidden:
-            opaque = True
-        elif (n.kind == kind.ScopedName and not _member_of_pin(n, pins)) or (
-            n.kind == kind.InvocationExpression and n.left.kind != kind.SystemName
-        ):
-            unfollowed = True
-
-    syntax.visit(look)
-    return unfollowed or opaque, opaque
 
 
 def _hides(t: Any) -> bool:
@@ -435,11 +354,14 @@ class _ClosureOps(_DesignHost):
         the module of a signal declared outside it (a package or `$unit` variable, a static property
         of a class) reads every name.
 
-        A child is not searched route by route: it reads every name when its definition, or one below
-        it, holds a hierarchical or scoped name, a call that is not a system call, a class or virtual
-        interface type, an `alias`, a `force`, `release`, `assign` or `deassign` statement, or a name
-        that a package or `$unit` gives to a signal or a subroutine, or when it is declared inside
-        another definition. When the module, or an instance
+        A child is not searched route by route: it reads every name when its elaborated body, or one below
+        it, reads or writes a signal declared outside that child, or calls a function or a task declared
+        outside it. A member of an interface pin that the modport lists is no such read. A block that is not
+        built does not count. It also reads every name when its definition, or one below it, holds a class or
+        virtual interface type, an `alias`, a `force`, `release`, `assign` or `deassign` statement, or a
+        `randsequence`, a call of a DPI import or a net with a resolution function declared outside the child, or
+        when it is declared inside another definition. It also reads every name when a hierarchical name, or an
+        interface pin, from outside it reaches below it. When the module, or an instance
         below it, holds what no driver shows (`alias`, `force`, `release`, procedural `assign` and
         `deassign`, a class handle, a virtual interface), every net drives every name.
         """
@@ -449,6 +371,32 @@ class _ClosureOps(_DesignHost):
                 raise AdapterError(f"module {module!r} has no member {net!r}")
             result |= body.closure([net])
         return frozenset(result)
+
+    def _entered_from_outside(self) -> set[str]:
+        """The instances that a hierarchical name, or an interface pin, from outside them reaches into (CB6)."""
+        if self._entered is None:
+            instances = self._instances()
+            everywhere = {str(s.hierarchicalPath): s for s in instances}
+            refs = [(ref.host, ref.target) for ref in self.hierarchical_refs()]
+            refs += [("", target) for target in _shared_targets(self._comp)]  # no instance holds these (CB11)
+            untold: set[str] = set()  # the parents of a pin whose target cannot be told
+            for inst in instances:
+                pins = [c for c in inst.portConnections if c.port.kind == pyslang.ast.SymbolKind.InterfacePort]
+                if not pins:
+                    continue
+                host = _instance_of(inst)
+                outer = everywhere.get(host)
+                own = set() if outer is None else {str(p.name) for p in outer.body.portList}
+                for conn in pins:
+                    sym = getattr(conn.expression, "symbol", None)
+                    path = "" if sym is None else str(sym.hierarchicalPath)
+                    if "." in path:
+                        refs.append((host, path))
+                    elif sym is None or sym.name not in own:  # an own array pin passed on is told one level up
+                        untold.add(host)
+            self._entered = _entered(set(everywhere), refs)
+            self._entered |= {p for p in everywhere if any(p.startswith(f"{h}.") for h in untold)}
+        return self._entered
 
     def _walk_bodies(self, module: str) -> dict[str, _Body]:
         """The walk data of every distinct body of `module`, by the path of that body."""
@@ -469,36 +417,47 @@ class _ClosureOps(_DesignHost):
             path = str(sym.hierarchicalPath)
             return "::" in path or not _below(path, roots)
 
-        given: set[str] = set()  # what a package or `$unit` gives to a signal or a subroutine
-        types: set[str] = set()  # and to a class or a type with a virtual interface
+        types: set[str] = set()  # what a package or `$unit` gives to a class or a type with a virtual interface
         for scope in [*self._comp.getPackages(), *self._comp.getCompilationUnits()]:
             if scope.name == "std":
                 continue
             for m in scope:
-                if m.kind in (sk.Net, sk.Variable, sk.Subroutine, sk.LetDecl):
-                    given.add(m.name)
-                elif m.kind in (sk.ClassType, sk.GenericClassDef) or (
+                if m.kind in (sk.ClassType, sk.GenericClassDef) or (
                     m.kind == sk.TypeAlias and _hides(m.targetType.type)
                 ):
                     types.add(m.name)
         scans: dict[tuple[int, int], tuple[bool, bool]] = {}  # per definition
-        trees: dict[str, tuple[bool, bool]] = {}  # per elaborated body, with all below it
+        # per elaborated body, with all below it: the paths read outside their body, unfollowed, opaque
+        trees: dict[str, tuple[set[str], bool, bool]] = {}
 
-        def subtree(inst: Any) -> tuple[bool, bool]:
-            """`_scan_definition` of the instance and of every instance below it, or-ed."""
+        def tree(inst: Any) -> tuple[set[str], bool, bool]:
             body = inst.canonicalBody or inst.body
             key = str(body.hierarchicalPath)
             if key not in trees:
                 loc = body.definition.location
                 at = (loc.buffer.id, loc.offset)
                 if at not in scans:
-                    scans[at] = _scan_definition(body.definition.syntax, given, types, _member_names(inst))
+                    scans[at] = _scan_definition(body.definition.syntax, types)
                 unfollowed, opaque = scans[at]
+                if key not in self._reads:
+                    self._reads[key] = _body_reads_outside(body)
+                paths, blind = set(self._reads[key][0]), self._reads[key][1]
+                unfollowed |= blind
                 for child in children(inst.body):
-                    below = (True, False) if child is None else subtree(child)
-                    unfollowed, opaque = unfollowed or below[0], opaque or below[1]
-                trees[key] = unfollowed, opaque
+                    if child is None:
+                        unfollowed = True
+                        continue
+                    below = tree(child)
+                    paths |= below[0]
+                    unfollowed, opaque = unfollowed or below[1], opaque or below[2]
+                trees[key] = paths, unfollowed, opaque
             return trees[key]
+
+        def subtree(inst: Any) -> tuple[bool, bool]:
+            """Whether `inst` cannot be followed as a child, and whether it cannot be followed at all."""
+            paths, unfollowed, opaque = tree(inst)
+            root = {str((inst.canonicalBody or inst.body).hierarchicalPath)}
+            return unfollowed or any(not _below(p, root) for p in paths), opaque
 
         def children(scope: Any) -> Iterator[Any]:
             """The instances below `scope` that it holds itself; None for a checker."""
@@ -606,6 +565,7 @@ class _ClosureOps(_DesignHost):
                 return False
             return bool(sym.body.definition.definitionKind == pyslang.ast.DefinitionKind.Interface)
 
+        entered = self._entered_from_outside()
         instances: list[Any] = []
         self._visit_instances(lambda s: instances.append(s) if s.body.definition.name == module else None)
         opaque = any(subtree(s)[1] for s in instances)
@@ -622,6 +582,12 @@ class _ClosureOps(_DesignHost):
                 elif m.kind == sk.InterfacePort or is_interface(m):
                     nodes[m.name] = [m]
             names = {str(m.name) for m in body if m.name and body.find(str(m.name)) is not None} | set(nodes)
+
+            def unfollowed(child: Any, inside: set[str] = inside) -> bool:
+                """Whether the child is read as every name, here or in another instance of the module (CB6)."""
+                path = str(child.hierarchicalPath)
+                rel = max((path[len(r) :] for r in inside if path.startswith(f"{r}.")), key=len, default=None)
+                return rel is None or subtree(child)[0] or any(r + rel in entered for r in inside)
 
             def reads(
                 node: Any, nodes: dict[str, Any] = nodes, names: set[str] = names, inside: set[str] = inside
@@ -693,23 +659,36 @@ class _ClosureOps(_DesignHost):
                         out |= reads(conn.expression)
                 return out
 
-            def by_modport(path: str, sym: Any, key: str = key, inside: set[str] = inside, body: Any = body) -> bool:
+            def by_modport(
+                path: str,
+                sym: Any,
+                unfollowed: Any = unfollowed,
+                key: str = key,
+                inside: set[str] = inside,
+                body: Any = body,
+            ) -> bool:
                 """Whether the driver of `sym` in the instance `path` is an output member of a child."""
                 for child in _children(body):
                     rel = str(child.hierarchicalPath)[len(key) :]
                     if any(path == root + rel for root in inside):
                         pins = _modport_pins(child)
-                        return pins is not None and not subtree(child)[0] and any(sym.name in p[2] for p in pins)
+                        return pins is not None and not unfollowed(child) and any(sym.name in p[2] for p in pins)
                 return False
 
-            def driven(d: Any, names: set[str] = names, inside: set[str] = inside, reads: Any = reads) -> set[str]:
+            def driven(
+                d: Any,
+                unfollowed: Any = unfollowed,
+                names: set[str] = names,
+                inside: set[str] = inside,
+                reads: Any = reads,
+            ) -> set[str]:
                 """What a driver reads; every name for one that lies in a child or in a subroutine."""
                 cs = d.containingSymbol
                 at = _instance_of(cs)
                 if cs.kind == sk.Subroutine or (at not in inside and _below(at, inside)):
                     return names
                 if cs.kind == sk.Instance:
-                    if subtree(cs)[0]:
+                    if unfollowed(cs):
                         return names
                     return names if is_interface(cs) else through(cs)
                 if cs.kind == sk.ProceduralBlock and (events := _register_events(cs)) is not None:
@@ -729,7 +708,7 @@ class _ClosureOps(_DesignHost):
                 hidden.update(reads(conn.expression))
             coerced: dict[str, set[str]] = {}  # per name, what a child drives it from through an input pin
             for child, conn in inward:
-                behind = names if is_interface(child) or subtree(child)[0] else through(child)
+                behind = names if is_interface(child) or unfollowed(child) else through(child)
                 for pin_net in reads(conn.expression):
                     coerced.setdefault(pin_net, set()).update(behind)
 
@@ -771,6 +750,7 @@ class _ClosureOps(_DesignHost):
                 inside: set[str] = inside,
                 driven: Any = driven,
                 reads: Any = reads,
+                unfollowed: Any = unfollowed,
             ) -> set[str]:
                 port = members[0].kind == sk.InterfacePort
                 out: set[str] = set()
@@ -784,7 +764,7 @@ class _ClosureOps(_DesignHost):
                         if conn.expression is not None and head not in reads(conn.expression):
                             continue
                         pins = _modport_pins(child)
-                        if pins is None or subtree(child)[0]:
+                        if pins is None or unfollowed(child):
                             return names
                         if any(c.port.name == conn.port.name and drives for c, _, drives in pins):
                             out |= through(child)
@@ -793,7 +773,7 @@ class _ClosureOps(_DesignHost):
                         return names
                     logic = {str(scope.hierarchicalPath)} if port or is_interface(scope) else set()
                     for sym in signals(scope):
-                        if sym is None:
+                        if sym is None or (sym.kind == sk.Net and _resolution(sym) is not None):
                             return names
                         try:
                             drivers = an.getDrivers(sym)
@@ -827,6 +807,8 @@ class _ClosureOps(_DesignHost):
                 sym = body.find(name)
                 if sym is None:
                     return set()
+                if sym.kind == sk.Net and _resolution(sym) is not None:
+                    return names
                 try:
                     drivers = an.getDrivers(sym)
                 except TypeError:

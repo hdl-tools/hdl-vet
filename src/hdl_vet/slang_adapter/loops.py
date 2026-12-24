@@ -6,8 +6,8 @@ from typing import Any
 
 import pyslang
 
+from hdl_vet.slang_adapter.childbody import _below
 from hdl_vet.slang_adapter.closure import (
-    _below,
     _Body,
     _children,
     _instance_of,
