@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from hdl_vet.archive import need_dict, need_list, need_str
+from hdl_vet.lint_adapters import ADAPTERS
 from hdl_vet.ops.common import OpRecord, _Check, short
 from hdl_vet.ops.text import _same
 from hdl_vet.session import Session
@@ -296,7 +297,7 @@ def _stored_check(data: object) -> _Check:
 
 def _read_vet_state(
     index: dict[str, Any],
-) -> tuple[list[OpRecord], list[str], list[_Check], dict[tuple[str, str], set[str]]]:
+) -> tuple[list[OpRecord], list[str], list[_Check], dict[tuple[str, str], set[str]], list[str]]:
     """The Vet's own part of an archive's index, type-checked."""
     log = []
     for e in need_list(index["log"]):
@@ -310,7 +311,11 @@ def _read_vet_state(
     for entry in need_list(index["swapped"]):
         mod, name, mods = need_list(entry, 3)
         swapped[(need_str(mod), need_str(name))] = {need_str(m) for m in need_list(mods)}
-    return log, notes, checks, swapped
+    # absent in an archive that was saved before `check_with` existed
+    linters = [need_str(n) for n in need_list(index.get("lint", []))]
+    if not set(linters) <= set(ADAPTERS):
+        raise ValueError("unknown linter in the lint request")
+    return log, notes, checks, swapped, linters
 
 
 def _evaluate(session: Session, check: _Check, design: Design) -> str | None:

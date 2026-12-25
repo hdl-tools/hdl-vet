@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from hdl_vet.archive import ArchiveError, read_archive, write_archive
+from hdl_vet.lint_adapters import ADAPTERS, lint
 from hdl_vet.ops import args
 from hdl_vet.ops.checks import _DAMAGE, _evaluate, _read_vet_state
 from hdl_vet.ops.common import OpRecord, VetError, _Check, _Plan, _VetState, short
@@ -93,6 +94,7 @@ class Vet(_RawOps, _ScopeOps, _PlanOps, _HierOps):
         self.notes: list[str] = []
         self._answers: dict[str, Any] = {}  # engine answers kept for reuse (see `hdl_vet.prove`)
         self._kept: list[tuple[int, str]] = []  # (index in `notes`, text) the last finish or check gave
+        self._linters: list[str] = []  # the names given to `check_with`
         self._depth = 0  # open `group` blocks (a checked operation counts as one while it runs)
         self._scope: _Scope | None = None
         # (module, instance) -> modules the instance's baseline path had before `replace_module`
@@ -131,6 +133,17 @@ class Vet(_RawOps, _ScopeOps, _PlanOps, _HierOps):
         self._sync()
         return design
 
+    def check_with(self, name: str) -> None:
+        """Lint the input and the judged design at `finish` and `check`; a new warning is a note."""
+        self._idle("check_with")
+        if name not in ADAPTERS:
+            raise VetError(f"check_with: unknown adapter {name!r}; the known adapters are: {', '.join(ADAPTERS)}")
+        if name not in self._linters:
+            self._linters.append(name)
+
+    def _lint_notes(self, result: Result) -> list[str]:
+        return lint(self.session, result) if self._linters else []
+
     def finish(self, scripts: Iterable[tuple[str, str]] = ()) -> Result:
         if self._scope is not None:
             raise VetError("finish: not allowed inside a scope")
@@ -142,7 +155,7 @@ class Vet(_RawOps, _ScopeOps, _PlanOps, _HierOps):
         except ParseLimitError as e:
             raise VetError(f"finish: {e}") from e
         self._cancel(seen[0] if seen else None)
-        return replace(result, notes=self._kept_notes(seen))
+        return replace(result, notes=self._kept_notes(seen) + self._lint_notes(result))
 
     def _notes_since(self, first: int) -> list[str]:
         """The notes of the last `finish` or `check` that operations from number `first` of `self.notes` made."""
@@ -193,7 +206,7 @@ class Vet(_RawOps, _ScopeOps, _PlanOps, _HierOps):
             except ParseLimitError as e:
                 raise VetError(f"check: {e}") from e
             self._cancel(seen[0] if seen else None)
-            return replace(result, notes=self._kept_notes(seen))
+            return replace(result, notes=self._kept_notes(seen) + self._lint_notes(result))
         finally:
             self._dirty, self._all, self._added = dirty, everything, added
             self._seen = self.session.reloads
@@ -228,6 +241,7 @@ class Vet(_RawOps, _ScopeOps, _PlanOps, _HierOps):
         extra = {
             "log": [[r.op, r.target, "applied" if r.status == "cancelled" else r.status] for r in self.log],
             "notes": list(self.notes),
+            "lint": list(self._linters),
             "checks": [{"key": list(c.key), "kind": c.kind, "args": list(c.args)} for c in self._checks],
             "swapped": [[mod, name, sorted(mods)] for (mod, name), mods in sorted(self._swapped.items())],
         }
@@ -251,7 +265,7 @@ class Vet(_RawOps, _ScopeOps, _PlanOps, _HierOps):
         except ArchiveError as e:
             raise SessionError(str(e)) from e
         try:
-            log, notes, checks, swapped = _read_vet_state(index)
+            log, notes, checks, swapped, linters = _read_vet_state(index)
             vet = cls(Session.from_state(index, files))
         except SessionError as e:
             raise SessionError(f"{path}: {e}") from e
@@ -260,6 +274,7 @@ class Vet(_RawOps, _ScopeOps, _PlanOps, _HierOps):
         except _DAMAGE as e:
             raise SessionError(f"{path}: the session archive is damaged ({type(e).__name__}: {e})") from e
         vet.log, vet.notes, vet._checks, vet._swapped = log, notes, checks, swapped
+        vet._linters = linters
         vet._keyed()
         return vet
 

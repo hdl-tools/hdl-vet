@@ -39,6 +39,25 @@ A saved session holds no \code{"cancelled"}. \code{vet.notes} is the list of not
   \apiname{Vet.finish}.
 \end{entry}
 
+\begin{entry}{\sig{Vet.check_with}}
+\item[Effect] \apiname{Vet.finish} and \apiname{Vet.check} also lint the input design and the
+  judged design. The only name is \code{"verilator"}. A saved session keeps the request.
+% pinned: tests/core/test_verilator_lint.py::test_a_saved_session_keeps_the_request
+\item[Result] Each warning that only the judged design has is a note, and \code{ok} does not
+  change. A warning counts by its code, file and message, but not by its line.
+% pinned: tests/core/test_verilator_lint.py::test_a_new_warning_is_a_note
+% pinned: tests/core/test_verilator_lint.py::test_a_moved_old_warning_is_not_new
+\item[Program] The program is \code{HDL_VET_VERILATOR} when it is set, else \code{verilator}
+  on the path. When it cannot run, one note says why. A run that takes more than
+  \code{HDL_VET_VERILATOR_TIMEOUT} seconds (600 by default) is ended.
+% pinned: tests/core/test_verilator_lint.py::test_a_missing_verilator_is_a_note
+% pinned: tests/core/test_verilator_lint_review.py::test_a_run_past_the_timeout_is_ended
+\item[Refused] hdl-vet refuses another name. It also refuses the call inside a group or a
+  scope, and after \apiname{Vet.finish}.
+% pinned: tests/core/test_verilator_lint.py::test_another_name_is_refused
+% pinned: tests/core/test_verilator_lint.py::test_refused_inside_a_group_and_after_finish
+\end{entry}
+
 \begin{entry}{\sig{Vet.finish}}
 \item[Returns] The \code{Result} of the sign-off. The call applies the queue, adds the
   header lines, loads the edited design, compares, evaluates the checks, and runs the

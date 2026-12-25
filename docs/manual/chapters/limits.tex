@@ -414,6 +414,17 @@ Items that say so were not checked by a test.
   %   tests/ops/test_stated_limits_stage7.py::test_the_note_of_a_signal_that_is_gone_stays_while_one_of_its_name_in_a_generate_block_is_there,
   %   tests/ops/test_stated_limits.py::test_a_signal_made_unused_twice_leaves_two_notes,
   %   tests/ops/test_stated_limits_stage7.py::test_every_note_stays_when_the_final_design_cannot_be_loaded
+\item \textbf{Verilator lint.} The notes of \apiname{Vet.check_with} are not a check of the
+  sign-off. A new warning or a new error does not change \code{ok}. Verilator reads the design
+  in its own way, and the proof does not use what it reads. The lint runs on copies that hold
+  only the sources and the headers of the design.
+  An error of the judged design is a note, also when Verilator ends with an error status.
+
+  The lint does not compare a warning that has no file and line. The lint does not run when the
+  file list holds a space, a quote, a backslash, a dollar sign or a comment mark.
+  One note then says so. hdl-vet ends every process that the lint started.
+  % pinned: tests/core/test_verilator_lint.py::test_a_new_error_is_a_note,
+  %   tests/core/test_verilator_lint.py::test_the_sign_off_is_the_same_with_and_without_it
 \end{itemize}
 
 \lstinputlisting[style=script]{examples/scripts/logic_change.py}
