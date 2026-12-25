@@ -121,9 +121,10 @@ LIMITS, STATED (in the manual too)
 - A child with a waived raw splice under a parent that is marked itself: the
   parent is compared with the child inside, so the child's waived change shows
   in the record of the parent. Give the parent's splice a waiver too.
-- A module that holds an `interface class` (or another construct whose opening
-  keyword pairs with a closing keyword of a declaration at file level) makes
-  every raw splice in it "outside".
+- A module that holds a construct whose opening keyword pairs with a closing
+  keyword of a declaration at file level makes every raw splice in it
+  "outside". Since #251 this no longer holds for `interface class` and
+  `virtual interface` in a file that parses.
 - `fork`, a covergroup, a property and a `specify` block are sorted correctly,
   and the comparison then answers "error": Yosys does not read them.
 

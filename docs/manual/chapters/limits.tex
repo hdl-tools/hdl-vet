@@ -74,11 +74,13 @@ Items that say so were not checked by a test.
     the parent. Give the splice of the parent a waiver too.
     % pinned: tests/ops/test_stated_limits_stage11_ops.py::test_a_waived_change_of_a_child_shows_in_the_record_of_its_parent,
     %   tests/ops/test_stated_limits_stage11_ops.py::test_the_splice_of_the_parent_alone_is_proved
-  \item A module that holds an \code{interface class} makes every raw splice in it outside the
-    modules, unless the splice changes only blanks and comments. So does another construct whose opening keyword pairs with the closing keyword
-    of a declaration at file level.
-    % pinned: tests/ops/test_stated_limits_stage6.py::test_a_splice_in_a_module_with_an_interface_class_is_outside,
-    %   tests/ops/test_stated_limits_stage6.py::test_the_same_splice_in_a_module_without_one_is_inside
+  \item A generic interface port, a \code{virtual interface} and an \code{interface class}
+    need a file that parses by itself without an error. An included header or a macro of
+    another file can stop that. A module that holds one of the three then makes every raw
+    splice in it outside the modules. A splice of only blanks and comments is the exception.
+    So does another construct whose opening keyword pairs with a closing keyword at file
+    level.
+    % pinned: tests/ops/test_splice_interface_keyword.py::test_a_parse_error_keeps_the_keyword
   \item A \code{fork}, a covergroup, a property and a \code{specify} block are sorted
     correctly. A \code{specify} block or a covergroup does not stop the comparison. A
     harmless edit beside one is \code{proved}. A property with an assertion and a
