@@ -1,16 +1,17 @@
-"""A checker that instantiates a module is refused before slang elaborates it (#61).
+"""A checker that holds an instance is refused before slang elaborates it (#61).
 
 pyslang 12.1.0 dies with an access violation while it elaborates a checker that holds a module instance, when a
 `bind` is in the design as well. Measured on 2026-12-24: 12.2.0 and 12.3.0, the latest release, die the same way.
-The owner decided on 2026-11-21 to find the combination in the syntax and refuse it, so that nothing known to kill
-the process reaches slang. The standard does not allow a module, an interface or a program inside a checker, so
-the rule refuses no legal design. The `bind` is not needed for the refusal: hdl-vet adds a `bind` of its own when
-it probes the width of a value, so a design with the illegal instance alone would die at the first probe.
+They also die on a checker instance inside a checker that names a checker not visible from there: a package checker
+with no import, a checker of another file. A rule over names cannot see visibility. The owner decided on 2026-12-25
+to refuse every instance inside a checker. The `bind` is not needed for the refusal: hdl-vet adds a `bind` of its
+own when it probes the width of a value, so a design with such an instance alone would die at the first probe.
 
-CK1 Loading a design is refused with an `AdapterError` when a checker declaration, also in a generate block of
-    it, holds an instance whose type is not the name of a checker that the design declares. The message names the
-    file, the checker and the type. With a `bind` in the design or without one, the process does not die.
-CK2 A checker that instantiates a checker loads, also a checker declared in a package and named with its scope.
+CK1 Loading a design is refused with an `AdapterError` when a checker declaration, also in a generate block of it,
+    holds an instance of any kind: a module, an interface, a program, a primitive or a checker. The message names
+    the file, the checker and the type. With a `bind` in the design or without one, the process does not die.
+CK2 A checker that holds no instance loads, also with a `bind` in the design. So does a checker instance in a
+    module.
 CK3 An operation that would bring such a checker into the design is refused with a message that starts with the
     operation, and the design is left as it was.
 """
@@ -18,6 +19,8 @@ CK3 An operation that would bring such a checker into the design is refused with
 from __future__ import annotations
 
 from pathlib import Path
+
+import pytest
 
 from checkerkit import BAD, BIND, LEAF, TOP, load_in_child, refused, run
 
@@ -44,13 +47,47 @@ def test_a_module_in_a_generate_block_of_a_checker_is_refused(tmp_path):
     refused(load_in_child(tmp_path, LEAF + bad + TOP + BIND), "d.sv", "chk", "leaf")
 
 
-def test_a_checker_in_a_checker_loads(tmp_path):
-    """CK2."""
+@pytest.mark.parametrize(
+    "inner",
+    ["c2 u_c2 (v);", "p::c3 u_c3 (v);", "c3 u_c3 (v);", "other_file_chk u_o (v);"],
+    ids=["checker", "scoped", "not_imported", "unknown"],
+)
+def test_a_checker_in_a_checker_is_refused(tmp_path, inner):
+    """CK1: the last two are the cases that kill slang even as checkers."""
     text = (
         LEAF
         + "package p;\n  checker c3 (logic v);\n    assert final (v);\n  endchecker\nendpackage\n"
         + "checker c2 (logic v);\n  assert final (v);\nendchecker\n"
-        + "checker chk (logic v);\n  c2 u_c2 (v);\n  p::c3 u_c3 (v);\nendchecker\n"
+        + f"checker chk (logic v);\n  {inner}\nendchecker\n"
+        + TOP.replace("endmodule", BIND + "endmodule")
+    )
+    refused(load_in_child(tmp_path, text), "d.sv", "chk", inner.split()[0].split("::")[-1])
+
+
+def test_a_gate_in_a_checker_is_refused(tmp_path):
+    """CK1: a built-in gate is an instance too."""
+    bad = "checker chk (logic v);\n  wire w;\n  and g0 (w, v, v);\nendchecker\n"
+    refused(load_in_child(tmp_path, LEAF + bad + TOP.replace("endmodule", BIND + "endmodule")), "d.sv", "chk", "and")
+
+
+@pytest.mark.parametrize("block", ["always @(v) c2 u_c2 (v);", "initial p::c3 u_c3 (v);"], ids=["always", "initial"])
+def test_a_procedural_checker_instance_is_refused(tmp_path, block):
+    """CK1: an instance in a procedural block of the checker."""
+    text = (
+        LEAF
+        + "package p;\n  checker c3 (logic v);\n    assert final (v);\n  endchecker\nendpackage\n"
+        + "checker c2 (logic v);\n  assert final (v);\nendchecker\n"
+        + f"checker chk (logic v);\n  {block}\nendchecker\n"
+        + TOP.replace("endmodule", BIND + "endmodule")
+    )
+    refused(load_in_child(tmp_path, text), "d.sv", "chk")
+
+
+def test_a_checker_with_no_instance_loads(tmp_path):
+    """CK2: with a bind, and a checker instance in a module."""
+    text = (
+        LEAF
+        + "checker chk (logic v);\n  assert final (v);\nendchecker\n"
         + TOP.replace("endmodule", BIND + "endmodule")
     )
     result = load_in_child(tmp_path, text)

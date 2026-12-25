@@ -96,7 +96,7 @@ def _load(
     for src in fl.files:
         tree = loader.reusable(src)
         trees.append(tree if tree is not None else loader.tree(src, bag))
-    _refuse_modules_in_checkers([(src, shared.entries[src]) for src in fl.files])
+    _refuse_instances_in_checkers([(src, shared.entries[src]) for src in fl.files])
     if shared.initial is None:
         shared.initial = shared.nbuf
     used = shared.included(fl.files)
@@ -140,75 +140,76 @@ _CLOSED = frozenset(
         _SK.UdpDeclaration,
     )
 )
-_DEFINITIONS = frozenset((_SK.ModuleDeclaration, _SK.InterfaceDeclaration, _SK.ProgramDeclaration))
+_INSTANCES = frozenset((_SK.HierarchyInstantiation, _SK.CheckerInstantiation, _SK.PrimitiveInstantiation))
 
 
-def _declarations(root: Any) -> list[tuple[Any, str | None]]:
-    """The members of a tree, also inside generate constructs, each with the checker around it (or None).
+def _declarations(root: Any) -> list[Any]:
+    """The members of a tree, also inside generate constructs.
 
     Statements and expressions are not entered, so this stays cheap on a large design, and the loop has no
     recursion to run out of.
     """
-    found: list[tuple[Any, str | None]] = []
-    stack: list[tuple[Any, str | None]] = [(root, None)]
+    found: list[Any] = []
+    stack: list[Any] = [root]
     while stack:
-        node, checker = stack.pop()
-        found.append((node, checker))
-        kind = node.kind
-        if kind in _CLOSED:
+        node = stack.pop()
+        found.append(node)
+        if node.kind in _CLOSED:
             continue
-        if kind == _SK.CheckerDeclaration:
-            checker = node.name.valueText
         for i in range(len(node)):
             child = node[i]
             if isinstance(child, _MEMBERS):
-                stack.append((child, checker))
+                stack.append(child)
     return found
 
 
-def _scan(root: Any) -> tuple[set[str], set[str], list[tuple[str, str]]]:
-    """Of one tree: the names of the definitions that are no checkers, the names of the checkers, and each
-    instance in a checker as (checker, type)."""
-    definitions: set[str] = set()
-    checkers: set[str] = set()
+def _scan(root: Any) -> list[tuple[str, str]]:
+    """Each instance inside a checker of one tree, as (checker, type)."""
     uses: list[tuple[str, str]] = []
-    for node, checker in _declarations(root):
-        kind = node.kind
-        if kind in _DEFINITIONS:
-            definitions.add(node.header.name.valueText)
-        elif kind == _SK.UdpDeclaration:
-            definitions.add(node.name.valueText)
-        elif kind == _SK.CheckerDeclaration:
-            checkers.add(node.name.valueText)
-        elif checker is not None and kind == _SK.HierarchyInstantiation:
-            uses.append((checker, node.type.valueText))
-        elif checker is not None and kind == _SK.CheckerInstantiation:  # named with a scope, `p::c`
-            name = node.type
-            uses.append((checker, getattr(name, "right", name).identifier.valueText))
-    return definitions, checkers, uses
+    for node in _declarations(root):
+        if node.kind != _SK.CheckerDeclaration:
+            continue
+        checker = node.name.valueText
+
+        def add(n: Any, checker: str = checker) -> None:
+            # visit, not _declarations: a checker may also be instantiated in procedural code
+            if getattr(n, "kind", None) in _INSTANCES:
+                kind = getattr(n.type, "right", n.type)  # a Token, or a Name such as `p::c`
+                uses.append((checker, getattr(kind, "identifier", kind).valueText))
+
+        node.visit(add)
+    return uses
 
 
-def _refuse_modules_in_checkers(sources: Sequence[tuple[Path, _Entry]]) -> None:
-    """Refuse a checker that instantiates anything but a checker (#61).
+def _checker_message(checker: str, kind: str) -> str:
+    return (
+        f"the checker {checker!r} instantiates {kind!r}; "
+        f"hdl-vet refuses an instance inside a checker because slang crashes on it"
+    )
 
-    slang dies while it elaborates one when a `bind` is in the design, and hdl-vet adds a `bind` when it probes
-    a width. So this runs before a Compilation sees the trees. The scan of a tree is kept with the tree.
+
+def checker_instance_refusal(design: Design, data: bytes) -> str | None:
+    """Why `load` would refuse a file of `design` with the bytes `data` for an instance in a checker, or None."""
+    try:
+        # a SourceManager of its own: a failed include lookup must not stay in the one that loads share
+        tree = pyslang.syntax.SyntaxTree.fromText(data.decode(), pyslang.SourceManager(), "text", "text", design._bag)
+    except RuntimeError:  # nested too deep to parse: the load reports that
+        return None
+    uses = _scan(tree.root)
+    return _checker_message(*uses[0]) if uses else None
+
+
+def _refuse_instances_in_checkers(sources: Sequence[tuple[Path, _Entry]]) -> None:
+    """Refuse a checker that holds an instance of any kind (#61).
+
+    slang dies while it elaborates some of them when a `bind` is in the design, and hdl-vet adds a `bind` when it
+    probes a width. So this runs before a Compilation sees the trees. The scan of a tree is kept with the tree.
     """
-    for _, entry in sources:
+    for path, entry in sources:
         if entry.scan is None:
             entry.scan = _scan(entry.tree.root)
-    scans = [(path, entry.scan) for path, entry in sources]
-    definitions = set().union(*(s[0] for _, s in scans))
-    # a name that a definition has too can mean the definition where the instance stands
-    checkers = set().union(*(s[1] for _, s in scans)) - definitions
-    for path, (_, _, uses) in scans:
-        for checker, kind in uses:
-            if kind not in checkers:
-                raise AdapterError(
-                    f"{path}: the checker {checker!r} instantiates {kind!r}, which is not a checker "
-                    f"or is also the name of a module, interface, program or primitive; "
-                    f"hdl-vet refuses it because slang crashes on it"
-                )
+        for checker, kind in entry.scan:
+            raise AdapterError(f"{path}: {_checker_message(checker, kind)}")
 
 
 def is_atom(text: str) -> bool:

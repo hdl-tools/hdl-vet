@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from hdl_vet.slang_adapter.api import (
     check_expression,
+    checker_instance_refusal,
     has_unrooted_path,
     instance_parameters,
     interface_shapes,
@@ -80,6 +81,7 @@ __all__ = [
     "PinConn",
     "PortInfo",
     "check_expression",
+    "checker_instance_refusal",
     "confined",
     "driven_bases",
     "equivalent_bytes",

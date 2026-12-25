@@ -4,17 +4,26 @@ CK4 An instance in a checker is refused when its type is the name of a module, a
     primitive that the design declares, also when a checker of that name is declared somewhere else. Found: with
     `package p; checker leaf ...` in the design, `leaf u_leaf (...)` in a checker passed the scan, it named the
     module `leaf`, and slang died. This over-refuses a design whose checker has the name of a module.
-CK5 The type of a scoped checker instance is read from the name token of the syntax, so a comment, a line break
-    or an escaped name after `::` loads: `p:: /*c*/ c3`, `p:: // c` with a new line, `p::\\c3 `.
+CK5 A scoped checker instance written with a comment, a line break or an escaped name after `::` is refused too,
+    by CK1: `p:: /*c*/ c3`, `p:: // c` with a new line, `p::\\c3 `.
 CK6 The scan of a syntax tree is done once: a load that reuses the tree of an earlier load of the session does
     not scan it again. The scan of a tree starts with `api._declarations(tree.root)`; the test counts those calls.
+
+A review on 2026-12-25 of the refusal of every instance in a checker found one more route:
+
+CK7 `insert_text` that would bring a checker with an instance into a file is refused at once, with a message that
+    starts with `insert_text <module>: `, and nothing is queued. Found: the text was taken, and every later operation
+    then failed with a bare `AdapterError` that named no operation. The check is on the whole file after the
+    insert, so a text that closes the module and opens a checker is refused too.
 """
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
-from checkerkit import BIND, LEAF, TOP, load_in_child, refused
+from checkerkit import BIND, LEAF, TOP, load_in_child, refused, run
 
 USE = "checker chk (logic v);\n  leaf u_leaf (.a(v), .b());\nendchecker\n"
 TOP_BIND = TOP.replace("endmodule", BIND + "endmodule")
@@ -48,7 +57,7 @@ def test_a_primitive_in_a_checker_with_a_checker_of_its_name_is_refused(tmp_path
 
 
 @pytest.mark.parametrize("use", ["p:: /*c*/ c3 u_c3 (v);", "p:: // c\n  c3 u_c3 (v);", "p::\\c3  u_c3 (v);"])
-def test_a_scoped_checker_name_is_read_from_the_syntax(tmp_path, use):
+def test_a_scoped_checker_name_is_refused(tmp_path, use):
     """CK5."""
     text = (
         LEAF
@@ -56,9 +65,7 @@ def test_a_scoped_checker_name_is_read_from_the_syntax(tmp_path, use):
         + f"checker chk (logic v);\n  {use}\nendchecker\n"
         + TOP_BIND
     )
-    result = load_in_child(tmp_path, text)
-    assert result.returncode == 0, (result.returncode, result.stderr[-2000:])
-    assert result.stdout.strip() == "LOADED", result.stdout
+    refused(load_in_child(tmp_path, text), "d.sv", "chk")
 
 
 def test_a_reused_tree_is_not_scanned_again(tmp_path, monkeypatch):
@@ -81,3 +88,30 @@ def test_a_reused_tree_is_not_scanned_again(tmp_path, monkeypatch):
         overrides={(tmp_path / "b.sv").resolve(): b"module top (input logic x);\n  logic y;\nendmodule\n"},
     )
     assert len(scanned) == 1, scanned  # only the changed file b.sv
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "checker bad (logic v);\n  leaf u (.a(v), .b());\nendchecker\nbad b0 (x);",
+        "endmodule\nchecker bad (logic v);\n  leaf u (.a(v), .b());\nendchecker\nmodule zz;",
+    ],
+    ids=["inside", "split"],
+)
+def test_insert_text_refuses_a_checker_with_an_instance(tmp_path, text):
+    """CK7: in a child process, as the other checker tests."""
+    support = str(Path(__file__).parents[1] / "support")
+    top = "module top (input logic x);\nendmodule\n"
+    code = (
+        f"import sys\nsys.path.insert(0, {support!r})\n"
+        "from pathlib import Path\nfrom hdl_vet.ops import VetError\nfrom override_design import Design\n"
+        f"d = Design(Path({str(tmp_path)!r}) / 'd', {{'top': {top!r}, 'leaf': {LEAF!r}}})\n"
+        "vet = d.vet()\n"
+        f"try:\n    vet.module('top').insert_text({text!r}, before='endmodule', waiver='a test')\n"
+        "except VetError as e:\n    print('REFUSED', e)\nelse:\n    print('ACCEPTED')\n"
+        "vet.module('top').add_port('p_i', 'input')\nprint('CHANGED', sorted(d.changed(vet)))\n"
+    )
+    result = run(code)
+    assert result.returncode == 0, (result.returncode, result.stderr[-2000:])
+    assert "REFUSED insert_text top: " in result.stdout and "bad" in result.stdout, result.stdout
+    assert "CHANGED ['top']" in result.stdout, result.stdout
