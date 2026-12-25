@@ -13,9 +13,8 @@ L8  Operations that cancel each other. `punch_port` undone with `remove_port` in
 L9  A file that cannot be read by itself. A comment added to a file that uses a macro of a header
     marks its module: with no Yosys and no waiver it is refused, as a change of logic is. The
     same comment in a file that can be read by itself needs nothing.
-L10 An `interface class` in a module makes a raw splice in it outside the modules: refused with
-    no waiver, and in `Result.outside` with one. The same splice in a module without it is
-    inside.
+L10 An `interface class` in a module made a raw splice in it outside the modules, until #251.
+    Since #251 the splice is inside, as in a module without it: with a waiver it is "waived".
 L11 A type parameter at another type than its default. Until #50 the engine was not asked for such a
     module; since #50 it is asked at that type too (tests/ops/test_type_params.py). With an engine that
     fails, the record is "error" at both types.
@@ -170,19 +169,14 @@ NO_CLASS = "module top (input logic a, output logic y);\n  assign y = a;\nendmod
 INVERT = (b"assign y = a;", b"assign y = ~a;")
 
 
-def test_a_splice_in_a_module_with_an_interface_class_is_outside(tmp_path):
+def test_a_splice_in_a_module_with_an_interface_class_is_inside(tmp_path):
     design = Design(tmp_path / "design", {"top": CLASS})
     vet = design.vet()
     assert vet.design.diagnostics() == []
-    with pytest.raises(VetError) as caught:
-        design.replace(vet, "top", *INVERT)
-    message = str(caught.value)
-    assert message.startswith("splice top.sv: "), message
-    assert "is outside the text of one module" in message, message
     design.replace(vet, "top", *INVERT, waiver=WHY)
     result = vet.finish()
-    assert result.equivalence == []
-    assert [(o.file, o.waiver) for o in result.outside] == [("rtl/top.sv", WHY)]
+    assert result.outside == []
+    assert [(r.module, r.status) for r in result.equivalence] == [("top", "waived")]
 
 
 def test_the_same_splice_in_a_module_without_one_is_inside(tmp_path):
