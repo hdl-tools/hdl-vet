@@ -86,12 +86,13 @@ class CorpusDesign:
         stamp_file = cache / f"{self.id}.stamp.json"
         stamp = {"bag_version": version, "spec_sha256": spec_sha}
         if not (_stamp(stamp_file) == stamp and (outdir / "bag_outputs.json").is_file()):
-            stamp_file.unlink(missing_ok=True)
             tmp = cache / f"{self.id}.{os.getpid()}.partial"
             shutil.rmtree(tmp, ignore_errors=True)
-            shutil.rmtree(outdir, ignore_errors=True)
-            _run_bag("generate", str(spec), "-o", str(tmp), "--style", self.style)
             try:
+                # The old cache is removed only once the new one is built: a failed build keeps it.
+                _run_bag("generate", str(spec), "-o", str(tmp), "--style", self.style)
+                stamp_file.unlink(missing_ok=True)
+                shutil.rmtree(outdir, ignore_errors=True)
                 tmp.rename(outdir)
             finally:
                 shutil.rmtree(tmp, ignore_errors=True)
