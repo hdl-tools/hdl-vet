@@ -274,3 +274,15 @@ class PinConn:
     text: str
     kind: str
     port: str = ""
+
+
+@dataclass(frozen=True)
+class BusTap:
+    """`assign <left> = <net>[<index>]...;` beside the instance `path` (`u_<bus>`) that drives `net` from its port
+    `m_<signal>` or `m_<signal>_o`."""
+
+    bus: str
+    path: str
+    left: str
+    signal: str
+    index: int | None  # None: the written index is not a position among the slaves
