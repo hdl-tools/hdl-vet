@@ -331,6 +331,29 @@ def _module_whole(inside_a: list[tuple[str, str]], inside_b: list[tuple[str, str
     return depth == 0
 
 
+def _generic_ports(data: bytes) -> set[int]:
+    """The offsets of each keyword `interface` that the parser reads as a generic interface port: it opens nothing.
+
+    None of them when the parse has an error: what error recovery reads as a port is not taken.
+    """
+    sm = pyslang.SourceManager()
+    tree = pyslang.syntax.SyntaxTree.fromText(data.decode("utf-8"), sm)
+    if any(d.isError() for d in tree.diagnostics):
+        return set()
+    root = tree.root
+    found: set[int] = set()
+
+    def visit(n: Any) -> None:
+        if getattr(n, "kind", None) == pyslang.syntax.SyntaxKind.InterfacePortHeader:
+            word = n.nameOrKeyword
+            loc = word.location
+            if word.rawText == "interface" and not sm.isMacroLoc(loc) and loc.buffer == root.sourceRange.start.buffer:
+                found.add(loc.offset)
+
+    root.visit(visit)
+    return found
+
+
 def splice_stays(before: bytes, after: bytes, spans: list[tuple[int, int, int, int]]) -> bool:
     """True when each module of `spans` is, after the splices, the same module and nothing beside them changed.
 
@@ -344,6 +367,10 @@ def splice_stays(before: bytes, after: bytes, spans: list[tuple[int, int, int, i
         tb, ta = _lex_all(before), _lex_all(after)
         if tb is None or ta is None:
             return False
+        # A generic port is no opening keyword: read it as a name, so `_module_whole` does not count it.
+        for data, found in ((before, tb), (after, ta)):
+            ports = _generic_ports(data)
+            found[:] = [(o, "Identifier" if o in ports else k, r) for o, k, r in found]
         if [r for o, _, r in tb if not any(s <= o < e for s, e, _, _ in spans)] != [
             r for o, _, r in ta if not any(ns <= o < ne for _, _, ns, ne in spans)
         ]:

@@ -25,13 +25,19 @@ IF5 A name `<port>__<member>` that is also the name of another port of the modul
 IF6 The interface must be the same on both sides: an edit that changes the interface, or the modport, gives "error"
     for the module.
 IF7 Each refusal of IF3 to IF6 is an "error" whose detail starts with the module and names the port.
+IF8 An edit of a module with a generic `interface` port is taken, and the proof gives the "error" of IF3: its detail
+    starts with the module and says that the port is a generic interface port. Before #235 the check of the splice
+    refused the edit with a message about the file instead. The owner chose on 2026-12-25 to keep the refusal and
+    make it clear.
+IF9 The check that a splice leaves the declarations of the file whole reads `interface` as a port keyword only when
+    the file parses without an error, before and after the splice. Found in the review of IF8: a splice that added a
+    parse error made error recovery read a real `interface q;` declaration as a port.
 """
 
 from __future__ import annotations
 
 import pytest
 
-from hdl_vet.ops.common import VetError
 from interface_wrap import BUS, LEAF, OLD, SAME, judge, one, top
 from override_design import needs_yosys
 
@@ -96,15 +102,12 @@ def test_a_port_with_no_modport_is_an_error(tmp_path):
 
 @needs_yosys
 def test_a_generic_interface_port_is_never_proved(tmp_path):
-    """IF3. The splice is refused today, before the proof: a generic port breaks the check that the splice leaves
-    the declarations of the file whole. Either answer is safe."""
+    """IF3, IF8."""
     leaf = LEAF.replace("bus_if.slave p", "interface p")
-    try:
-        record, result = one(tmp_path, {"bus": BUS, "m": leaf, "top": top(8)}, ("m", OLD, SAME))
-    except VetError as exc:
-        assert "m.sv" in str(exc)
-        return
-    assert record.status == "error" and record.detail.startswith("m: ") and "generic" in record.detail, result.report()
+    record, result = one(tmp_path, {"bus": BUS, "m": leaf, "top": top(8)}, ("m", OLD, SAME))
+    assert record.status == "error", result.report()
+    assert record.detail.startswith("m: ") and "p" in record.detail, record.detail
+    assert "generic interface port" in record.detail, record.detail
 
 
 @needs_yosys
@@ -168,3 +171,12 @@ def test_an_edit_of_the_interface_is_an_error(tmp_path):
         "p",
         edits=[("m", OLD, SAME), ("bus", b"  logic v;\n", b"  logic [1:0] v;\n")],
     )
+
+
+def test_a_parse_error_does_not_make_an_interface_a_port():
+    """IF9: the splice turns `(input a);` into `(input a, `."""
+    from hdl_vet.slang_adapter.text import splice_stays
+
+    before = b"module m (input a);\n interface q; virtual interface bus_if v; endinterface\n assign x = 1;\nendmodule\n"
+    after = before.replace(b"(input a);", b"(input a, ")
+    assert not splice_stays(before, after, [(0, len(before), 0, len(after))])
