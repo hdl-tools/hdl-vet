@@ -15,6 +15,7 @@ The package has these parts:
 | Part of `src/hdl_vet` | What it holds |
 | --- | --- |
 | `cli.py`, `project.py` | the command line and the project file |
+| `bag.py` | the read-only helper for scripts that reads bus indices from a design that hdl-bag wrote |
 | `filelist.py`, `splice.py`, `listedit.py`, `paths.py` | the file list, the edits of text, small helpers |
 | `session.py`, `signoff.py`, `output.py`, `archive.py` | the session, the sign-off, the output tree, saved sessions |
 | `lint_adapters.py` | the linters that a script adds to the sign-off with `check_with` |
@@ -48,6 +49,7 @@ The package `slang_adapter` is the only place that imports `pyslang`:
 | --- | --- |
 | `api.py` | `load`, `parameter_names`, `instance_parameters`, `check_expression`, `is_wiring` and the readers of the names of a value |
 | `design.py` | the class `Design` |
+| `buses.py` | the assignments that take an element of a net that an instance `u_<bus>` drives |
 | `loading.py` | the load cache and the loader |
 | `model.py` | modules and instances |
 | `typeparams.py` | the default of a type parameter, rewritten in a copy of a module, and the package that defines its type |
