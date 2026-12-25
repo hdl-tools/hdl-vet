@@ -13,7 +13,7 @@ from hdl_vet.ops.common import VetError, _Plan, short
 from hdl_vet.ops.raw import _check_waiver
 from hdl_vet.ops.text import _did_you_mean, _eol, _line_start
 from hdl_vet.session import SessionError
-from hdl_vet.slang_adapter import ModuleInfo
+from hdl_vet.slang_adapter import ModuleInfo, checker_instance_refusal
 from hdl_vet.splice import SpliceError
 
 if TYPE_CHECKING:
@@ -78,6 +78,9 @@ def insert_text(module: Module, text: object, before: object, after: object, kin
         return
     if v._scope is not None:
         v._refuse_splice(v._scope, info.path, place, place, new)
+    # refused here: once queued, every later reload would fail without naming the operation (#61)
+    if why := checker_instance_refusal(v.session.loaded, data[:place] + new + data[place:]):
+        raise VetError(f"{label}: {why}")
     try:
         undo = v._judge_splice(info.path, place, place, new, None, waiver)
     except VetError as e:

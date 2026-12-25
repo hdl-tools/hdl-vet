@@ -15,7 +15,7 @@ import pyslang
 from hdl_vet.filelist import Filelist, read_filelist
 from hdl_vet.slang_adapter.design import Design
 from hdl_vet.slang_adapter.ifaces import Shape
-from hdl_vet.slang_adapter.loading import LoadCache, _Loader, _Shared, _Unsafe
+from hdl_vet.slang_adapter.loading import LoadCache, _Entry, _Loader, _Shared, _Unsafe
 from hdl_vet.slang_adapter.model import _param_kind
 from hdl_vet.slang_adapter.records import AdapterError
 from hdl_vet.slang_adapter.text import _items
@@ -96,6 +96,7 @@ def _load(
     for src in fl.files:
         tree = loader.reusable(src)
         trees.append(tree if tree is not None else loader.tree(src, bag))
+    _refuse_instances_in_checkers([(src, shared.entries[src]) for src in fl.files])
     if shared.initial is None:
         shared.initial = shared.nbuf
     used = shared.included(fl.files)
@@ -112,6 +113,103 @@ def _load(
     if top is not None and not comp.getRoot().topInstances:
         raise AdapterError(f"top module {top!r} not found")
     return Design(fl, loader, shared, dict(zip(fl.files, trees, strict=True)), comp, used)
+
+
+_SK = pyslang.syntax.SyntaxKind
+_MEMBERS = (pyslang.syntax.MemberSyntax, pyslang.syntax.ElseClauseSyntax, pyslang.syntax.CaseItemSyntax)
+# Members that hold no declaration and no instance: the walk does not look inside them. Any other kind is entered.
+_CLOSED = frozenset(
+    (
+        _SK.AlwaysBlock,
+        _SK.AlwaysCombBlock,
+        _SK.AlwaysFFBlock,
+        _SK.AlwaysLatchBlock,
+        _SK.InitialBlock,
+        _SK.FinalBlock,
+        _SK.ContinuousAssign,
+        _SK.DataDeclaration,
+        _SK.NetDeclaration,
+        _SK.TypedefDeclaration,
+        _SK.ParameterDeclarationStatement,
+        _SK.PortDeclaration,
+        _SK.FunctionDeclaration,
+        _SK.TaskDeclaration,
+        _SK.HierarchyInstantiation,
+        _SK.CheckerInstantiation,
+        _SK.PrimitiveInstantiation,
+        _SK.UdpDeclaration,
+    )
+)
+_INSTANCES = frozenset((_SK.HierarchyInstantiation, _SK.CheckerInstantiation, _SK.PrimitiveInstantiation))
+
+
+def _declarations(root: Any) -> list[Any]:
+    """The members of a tree, also inside generate constructs.
+
+    Statements and expressions are not entered, so this stays cheap on a large design, and the loop has no
+    recursion to run out of.
+    """
+    found: list[Any] = []
+    stack: list[Any] = [root]
+    while stack:
+        node = stack.pop()
+        found.append(node)
+        if node.kind in _CLOSED:
+            continue
+        for i in range(len(node)):
+            child = node[i]
+            if isinstance(child, _MEMBERS):
+                stack.append(child)
+    return found
+
+
+def _scan(root: Any) -> list[tuple[str, str]]:
+    """Each instance inside a checker of one tree, as (checker, type)."""
+    uses: list[tuple[str, str]] = []
+    for node in _declarations(root):
+        if node.kind != _SK.CheckerDeclaration:
+            continue
+        checker = node.name.valueText
+
+        def add(n: Any, checker: str = checker) -> None:
+            # visit, not _declarations: a checker may also be instantiated in procedural code
+            if getattr(n, "kind", None) in _INSTANCES:
+                kind = getattr(n.type, "right", n.type)  # a Token, or a Name such as `p::c`
+                uses.append((checker, getattr(kind, "identifier", kind).valueText))
+
+        node.visit(add)
+    return uses
+
+
+def _checker_message(checker: str, kind: str) -> str:
+    return (
+        f"the checker {checker!r} instantiates {kind!r}; "
+        f"hdl-vet refuses an instance inside a checker because slang crashes on it"
+    )
+
+
+def checker_instance_refusal(design: Design, data: bytes) -> str | None:
+    """Why `load` would refuse a file of `design` with the bytes `data` for an instance in a checker, or None."""
+    try:
+        # a SourceManager of its own: a failed include lookup must not stay in the one that loads share
+        tree = pyslang.syntax.SyntaxTree.fromText(data.decode(), pyslang.SourceManager(), "text", "text", design._bag)
+    except RuntimeError:  # nested too deep to parse: the load reports that
+        return None
+    uses = _scan(tree.root)
+    return _checker_message(*uses[0]) if uses else None
+
+
+def _refuse_instances_in_checkers(sources: Sequence[tuple[Path, _Entry]]) -> None:
+    """Refuse a checker that holds an instance of any kind (#61).
+
+    slang dies while it elaborates some of them when a `bind` is in the design, and hdl-vet adds a `bind` when it
+    probes a width. So this runs before a Compilation sees the trees. The scan of a tree is kept with the tree.
+    """
+    for path, entry in sources:
+        if entry.scan is None:
+            entry.scan = _scan(entry.tree.root)
+        for checker, kind in entry.scan:
+            raise AdapterError(f"{path}: {_checker_message(checker, kind)}")
 
 
 def is_atom(text: str) -> bool:
@@ -260,7 +358,6 @@ def check_expression(text: str) -> str | None:
     return None
 
 
-_SK = pyslang.syntax.SyntaxKind
 _LITERALS = frozenset({_SK.IntegerLiteralExpression, _SK.IntegerVectorExpression, _SK.UnbasedUnsizedLiteralExpression})
 _ARITHMETIC = frozenset(
     {
