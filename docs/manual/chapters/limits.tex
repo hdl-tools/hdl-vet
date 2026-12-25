@@ -561,6 +561,11 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   comparison then gives \code{error}, and the pin is \emph{not off}.
   % pinned: tests/equiv/test_equiv.py::test_a_timeout_is_an_error_and_stops_the_process,
   %   tests/ops/test_stated_limits_audit.py::test_the_time_limits_are_those_of_the_manual
+\item \textbf{Memory.} The Yosys runtime has at most 4 GiB of memory. A large module can
+  need more in one step of the proof. The module \code{axi\_dw\_upsizer} of the demo design
+  is one. The comparison then gives \code{error}. The message says that Yosys most likely
+  ran out of memory, and how much it used.
+  % pinned: tests/equiv/test_yosys_memory.py::test_a_crash_at_the_limit_names_the_memory
 \item \textbf{Renamed registers.} A chain of two or more registers that are renamed
   between the two sides is \code{refuted}, also when the logic is the same. The clock is
   free in the proof, so it cannot take the registers as unchanged. A single renamed register
