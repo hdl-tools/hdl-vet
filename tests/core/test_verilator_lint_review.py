@@ -104,12 +104,18 @@ def test_a_run_past_the_timeout_is_ended(tmp_path, monkeypatch):
 
 
 HOLD = """
-import subprocess, sys
+import os, subprocess, sys, tempfile, time
 args = sys.argv[1:]
 flist = args[args.index("-F") + 1]
-code = "import sys, time; f = open(sys.argv[1]); time.sleep(8)"
+mark = tempfile.mktemp()
+code = "import sys, time; f = open(sys.argv[1]); open(sys.argv[2], 'w').close(); time.sleep(8)"
 flags = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
-subprocess.Popen([sys.executable, "-c", code, flist], creationflags=flags, close_fds=True)
+subprocess.Popen([sys.executable, "-c", code, flist, mark], creationflags=flags, close_fds=True)
+# Exit only once the child holds the file, or the folder can be removed before it opens it.
+for _ in range(400):
+    if os.path.exists(mark):
+        break
+    time.sleep(0.05)
 """
 
 
