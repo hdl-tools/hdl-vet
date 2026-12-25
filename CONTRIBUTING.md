@@ -17,6 +17,7 @@ The package has these parts:
 | `cli.py`, `project.py` | the command line and the project file |
 | `filelist.py`, `splice.py`, `listedit.py`, `paths.py` | the file list, the edits of text, small helpers |
 | `session.py`, `signoff.py`, `output.py`, `archive.py` | the session, the sign-off, the output tree, saved sessions |
+| `lint_adapters.py` | the linters that a script adds to the sign-off with `check_with` |
 | `equiv.py`, `equiv_inert.py`, `equiv_first.py`, `equiv_pin.py`, `prove.py`, `equiv_trees.py`, `equiv_wrap.py`, `enables.py` | the equivalence check with Yosys, its checks of a child that stays a black box, the constraints of the first state of the flops, the two trees of files, the wrapper of a module with interface ports, the proof that an enable pin is 0 through logic in the parent, the proof of the logic operations at the sign-off, and the way of each enable up to the top |
 | `ops/` | the scripting interface |
 | `slang_adapter/` | all that reads the design with pyslang |

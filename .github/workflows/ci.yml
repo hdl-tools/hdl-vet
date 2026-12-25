@@ -90,11 +90,15 @@ jobs:
         run: |
           uv venv
           uv pip install -e ".[equiv]" "pytest>=8" ./.hdl-bag
+      - name: Install Verilator
+        if: matrix.os == 'ubuntu-24.04'
+        run: sudo apt-get update && sudo apt-get install -y verilator
       - name: Test (corpus and Yosys required)
         shell: bash
         env:
           HDL_VET_REQUIRE_CORPUS: "1"
           HDL_VET_REQUIRE_EQUIV: "1"
+          HDL_VET_REQUIRE_VERILATOR: ${{ matrix.os == 'ubuntu-24.04' && '1' || '' }}
           HDL_BAG_REPO: ${{ github.workspace }}/.hdl-bag
           SELECT: ${{ matrix.select }}
         run: uv run --no-sync pytest -q -m "$SELECT"

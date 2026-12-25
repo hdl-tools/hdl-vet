@@ -14,7 +14,7 @@ import json
 import os
 import shutil
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from hdl_vet import __version__
@@ -32,22 +32,45 @@ def _rel(path: Path, start: Path) -> str:
     return Path(os.path.relpath(path, start)).as_posix()
 
 
-def _filelist_text(session: Session, here: Path, added: Sequence[str] = ()) -> str:
+def filelist_text(session: Session, here: Path, added: Sequence[str] = (), prefix: str = "") -> str:
     """The flattened file list; `here` is the directory it will sit in (input coordinates).
 
     `added` are the output names of the files a script added: one line each, last.
     """
     fl = session.filelist
-    lines = [f"+incdir+{_rel(d, here)}" for d in fl.incdirs]
+    lines = [f"+incdir+{prefix}{_rel(d, here)}" for d in fl.incdirs]
     for name, value in fl.defines.items():
         lines.append(f"+define+{name}" if value is None else f"+define+{name}={value}")
-    lines.extend(_rel(f, here) for f in fl.files)
-    lines.extend(_rel(session.layout_root / name, here) for name in added)
+    lines.extend(prefix + _rel(f, here) for f in fl.files)
+    lines.extend(prefix + _rel(session.layout_root / name, here) for name in added)
     return "\n".join(lines) + "\n"
 
 
 def _sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def write_sources(session: Session, files: Mapping[Path, bytes], added: Mapping[str, bytes], dest: Path) -> Path:
+    """The design with the changed `files` and the `added` files, laid out in `dest` as the input tree is.
+
+    Gives the file list, relative to `dest`.
+    """
+    root = session.layout_root
+    for path in session.files:
+        to = dest / path.relative_to(root)
+        to.parent.mkdir(parents=True, exist_ok=True)
+        to.write_bytes(files.get(path, session.original(path)))
+    for name, data in added.items():
+        to = dest / name
+        to.parent.mkdir(parents=True, exist_ok=True)
+        to.write_bytes(data)
+    for inc in session.filelist.incdirs:
+        (dest / inc.relative_to(root)).mkdir(parents=True, exist_ok=True)
+    fl_path = session.filelist_path
+    fl_rel = fl_path.relative_to(root) if within(fl_path, root) else Path(fl_path.name)
+    (dest / fl_rel).parent.mkdir(parents=True, exist_ok=True)
+    (dest / fl_rel).write_bytes(filelist_text(session, (root / fl_rel).parent, list(added)).encode())
+    return fl_rel
 
 
 def write_tree(
@@ -75,28 +98,16 @@ def write_tree(
 
         target.parent.mkdir(parents=True, exist_ok=True)
         tmp = Path(tempfile.mkdtemp(prefix=".hdl-vet-", dir=target.parent))
-        changed: dict[str, dict[str, str]] = {}
-        for path in session.files:
-            rel = path.relative_to(root).as_posix()
-            before = session.original(path)
-            data = result.files.get(path, before)
-            dest = tmp / rel
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_bytes(data)
-            if path in result.files:
-                changed[rel] = {"before": _sha(before), "after": _sha(data)}
-        added: dict[str, dict[str, str]] = {}
-        for name, data in result.added.items():
-            dest = tmp / name
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_bytes(data)
-            added[name] = {"sha256": _sha(data)}
-        for inc in session.filelist.incdirs:
-            (tmp / inc.relative_to(root)).mkdir(parents=True, exist_ok=True)
-        fl_path = session.filelist_path
-        fl_rel = fl_path.relative_to(root) if within(fl_path, root) else Path(fl_path.name)
-        (tmp / fl_rel).parent.mkdir(parents=True, exist_ok=True)
-        (tmp / fl_rel).write_bytes(_filelist_text(session, (root / fl_rel).parent, list(result.added)).encode())
+        fl_rel = write_sources(session, result.files, result.added, tmp)
+        changed = {
+            path.relative_to(root).as_posix(): {
+                "before": _sha(session.original(path)),
+                "after": _sha(result.files[path]),
+            }
+            for path in session.files
+            if path in result.files
+        }
+        added = {name: {"sha256": _sha(data)} for name, data in result.added.items()}
         # Every file of the tree but the manifest: what a later --force may replace without asking.
         listed = sorted(p.relative_to(tmp).as_posix() for p in tmp.rglob("*") if p.is_file())
         manifest = {
