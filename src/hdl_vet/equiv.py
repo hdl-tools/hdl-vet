@@ -162,6 +162,7 @@ Stated limits (each gives "error" or "refuted", except those that say "proved" o
 
 from __future__ import annotations
 
+import contextlib
 import importlib
 import importlib.util
 import json
@@ -791,6 +792,51 @@ def undefined_script(module: str) -> str:
 # --- the child: runs Yosys, decides, writes result.json --------------------------------------------
 
 
+_memory: int | None = None  # linear memory of the last Yosys run in this process
+
+
+def _yosys_memory() -> int | None:
+    """The size in bytes of the linear memory of the last Yosys run in this process, or None."""
+    return _memory
+
+
+def _run_wasm(argv: list[str]) -> int:
+    """Run Yosys and note the size of its linear memory, which the runtime does not give out (#236)."""
+    global _memory
+    _memory = None
+    yosys = importlib.import_module("yowasp_yosys")
+    linker = importlib.import_module("wasmtime").Linker
+    real = linker.instantiate
+    seen: list[tuple[Any, Any]] = []
+
+    def instantiate(self: Any, store: Any, module: Any) -> Any:
+        instance = real(self, store, module)
+        seen.append((instance, store))
+        return instance
+
+    linker.instantiate = instantiate
+    try:
+        return int(yosys.run_yosys(argv) or 0)
+    finally:
+        linker.instantiate = real
+        # no size is an answer; the run's own result must stand
+        with contextlib.suppress(Exception):
+            instance, store = seen[-1]
+            _memory = int(instance.exports(store)["memory"].data_len(store))
+
+
+def _crash_detail(exc: BaseException, memory: int | None) -> str:
+    """The detail of a run that stopped with an exception; `memory` is what `_yosys_memory` gave."""
+    text = f"{type(exc).__name__}: {exc}"
+    # 512 MiB: a real run failed 104 MiB short of the limit, the failed request being larger than what was left
+    if memory is not None and memory >= (4 << 30) - (512 << 20):
+        return (
+            f"Yosys most likely ran out of memory: it stopped with {memory >> 20} MiB of the 4 GiB "
+            f"that the Yosys runtime has. Yosys crashed: {text}"
+        )
+    return f"Yosys crashed: {text}"
+
+
 def _run_yosys(script: str, name: str) -> tuple[int, str]:
     """Run one script in this process; return the exit code and the log text."""
     # With YOWASP_MOUNT the working folder is not the sandbox's current folder, so each file
@@ -799,13 +845,12 @@ def _run_yosys(script: str, name: str) -> tuple[int, str]:
     prefix = prefix + "/" if prefix else ""
     script = _FILES.sub(lambda m: prefix + m.group(0), script) if prefix else script
     Path(f"{name}.ys").write_text(script, encoding="utf-8")
-    yosys = importlib.import_module("yowasp_yosys")
-    code = yosys.run_yosys(["-q", "-l", f"{prefix}{name}.log", f"{prefix}{name}.ys"])
+    code = _run_wasm(["-q", "-l", f"{prefix}{name}.log", f"{prefix}{name}.ys"])
     try:
         log = Path(f"{name}.log").read_text(encoding="utf-8", errors="replace")
     except OSError:
         log = ""
-    return int(code or 0), log
+    return code, log
 
 
 def _problem(log: str) -> str:
@@ -1598,7 +1643,7 @@ def _child(spec_path: str) -> int:
         else:
             status, detail = _decide(spec)
     except BaseException as exc:  # ADR-0003 D2
-        status, detail = "error", f"Yosys crashed: {type(exc).__name__}: {exc}"
+        status, detail = "error", _crash_detail(exc, _yosys_memory())
     Path("result.json").write_text(json.dumps({"status": status, "detail": detail}), encoding="utf-8")
     return 0
 
