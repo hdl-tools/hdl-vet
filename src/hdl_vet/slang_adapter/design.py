@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 import pyslang
 
 from hdl_vet.filelist import Filelist
+from hdl_vet.slang_adapter.buses import _BusOps
 from hdl_vet.slang_adapter.closure import _ClosureOps
 from hdl_vet.slang_adapter.diagnostics import _DiagnosticsOps
 from hdl_vet.slang_adapter.fields import _FieldOps
@@ -36,6 +37,7 @@ class Design(
     _IfaceOps,
     _ClosureOps,
     _LoopOps,
+    _BusOps,
 ):
     def __init__(
         self,
