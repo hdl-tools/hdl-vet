@@ -331,10 +331,11 @@ def _module_whole(inside_a: list[tuple[str, str]], inside_b: list[tuple[str, str
     return depth == 0
 
 
-def _generic_ports(data: bytes) -> set[int]:
-    """The offsets of each keyword `interface` that the parser reads as a generic interface port: it opens nothing.
+def _non_opening_interfaces(data: bytes) -> set[int]:
+    """The offsets of each keyword `interface` that opens no declaration, as the parser reads it: that of a generic
+    interface port, of a `virtual interface` type and of an `interface class`.
 
-    None of them when the parse has an error: what error recovery reads as a port is not taken.
+    None of them when the parse has an error: what error recovery reads is not taken.
     """
     sm = pyslang.SourceManager()
     tree = pyslang.syntax.SyntaxTree.fromText(data.decode("utf-8"), sm)
@@ -343,11 +344,22 @@ def _generic_ports(data: bytes) -> set[int]:
     root = tree.root
     found: set[int] = set()
 
+    kinds = pyslang.syntax.SyntaxKind
+
     def visit(n: Any) -> None:
-        if getattr(n, "kind", None) == pyslang.syntax.SyntaxKind.InterfacePortHeader:
+        kind = getattr(n, "kind", None)
+        if kind == kinds.InterfacePortHeader:
             word = n.nameOrKeyword
+        elif kind == kinds.VirtualInterfaceType:
+            word = n.interfaceKeyword
+        elif kind == kinds.ClassDeclaration:
+            word = n.virtualOrInterface
+        else:
+            return
+        # The word can be absent (`virtual bus_if v;`, a plain class) or another one (`virtual class`, a modport).
+        if word and word.rawText == "interface":
             loc = word.location
-            if word.rawText == "interface" and not sm.isMacroLoc(loc) and loc.buffer == root.sourceRange.start.buffer:
+            if not sm.isMacroLoc(loc) and loc.buffer == root.sourceRange.start.buffer:
                 found.add(loc.offset)
 
     root.visit(visit)
@@ -367,10 +379,10 @@ def splice_stays(before: bytes, after: bytes, spans: list[tuple[int, int, int, i
         tb, ta = _lex_all(before), _lex_all(after)
         if tb is None or ta is None:
             return False
-        # A generic port is no opening keyword: read it as a name, so `_module_whole` does not count it.
+        # An `interface` that opens nothing is read as a name, so `_module_whole` does not count it.
         for data, found in ((before, tb), (after, ta)):
-            ports = _generic_ports(data)
-            found[:] = [(o, "Identifier" if o in ports else k, r) for o, k, r in found]
+            names = _non_opening_interfaces(data)
+            found[:] = [(o, "Identifier" if o in names else k, r) for o, k, r in found]
         if [r for o, _, r in tb if not any(s <= o < e for s, e, _, _ in spans)] != [
             r for o, _, r in ta if not any(ns <= o < ne for _, _, ns, ne in spans)
         ]:
