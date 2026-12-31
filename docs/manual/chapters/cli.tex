@@ -19,7 +19,8 @@ Chapter~\ref{ch:first} explains the file list, the base and the input tree.
 \item[\opt{-o}, \opt{--outdir} DIR] The folder for the output tree. DIR must be a
   new folder or an empty folder, unless you give \opt{--force}. It must not lie inside
   the input tree, and it must not contain the input tree. It must not contain a script
-  that runs or the project file.
+  that runs or the project file. hdl-vet also refuses a file list that other tools
+  would read differently (chapter~\ref{ch:first}). The exit status is then 2.
 \item[\opt{-s}, \opt{--script} FILE] A script. You can give it many times. The scripts run
   in the order given, after the scripts of the project file. A file that you name twice is
   an error.
