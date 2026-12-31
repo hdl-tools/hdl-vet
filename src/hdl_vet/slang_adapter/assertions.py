@@ -330,9 +330,13 @@ def assertions(design: Design) -> Assertions:
     declared: dict[str, list[Any]] = {}  # the lets, functions, properties and sequences by name
     reads: dict[str, set[str]] = {}  # module -> the names that its assertions read
     defaults: dict[str, list[str]] = {}
+    params: dict[tuple[str, str], list[Any]] = {}  # (module, name) -> its parameter declaration (SA10)
     for module, nodes in _units(design):
         for node in nodes:
             name, kind = type(node).__name__, str(node.kind).rpartition(".")[2]
+            if name in ("ParameterDeclarationSyntax", "TypeParameterDeclarationSyntax"):
+                for declarator in node.declarators:
+                    params.setdefault((module, declarator.name.valueText), []).append(node)
             if name in _NAMED:
                 declared.setdefault(_declared(node), []).append(node)
             elif name == "FunctionDeclarationSyntax":
@@ -362,7 +366,7 @@ def assertions(design: Design) -> Assertions:
             word = todo.pop()
             if word not in seen:
                 seen.add(word)
-                for node in declared.get(word, []):
+                for node in declared.get(word, []) + params.get((module, word), []):
                     used.append(_text(node))
                     todo.extend(_words(node))
         texts.extend(sorted(used))
@@ -384,7 +388,10 @@ def blank_assertions(data: bytes) -> tuple[bytes, int]:
     by itself stays as it is, and so does text from a macro or with a directive inside: Yosys then refuses it.
     """
     # one character for one byte, so that the offsets of the tree are those of `data`
-    tree = pyslang.syntax.SyntaxTree.fromText(re.sub(r"[^\x00-\x7f]", "x", data.decode("latin-1")))
+    text = data.decode("latin-1")
+    if data.startswith(b"\xef\xbb\xbf"):  # a byte order mark is three blanks to the parser (SA11)
+        text = "   " + text[3:]
+    tree = pyslang.syntax.SyntaxTree.fromText(re.sub(r"[^\x00-\x7f]", "x", text))
     if list(tree.diagnostics):
         return data, 0
     out = bytearray(data)
