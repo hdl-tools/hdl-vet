@@ -50,11 +50,11 @@ class Instance:
 
     @property
     def name(self) -> str:
-        return self._name
+        return self._name.lstrip("\0")  # the key of an unnamed generate block (`InstanceInfo.reach`)
 
     @property
     def target(self) -> str:
-        return f"{self._mod}.{self._name}"
+        return f"{self._mod}.{self.name}"
 
     @property
     def info(self) -> InstanceInfo:

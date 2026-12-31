@@ -23,6 +23,7 @@ from hdl_vet.ops.text import (
     _refuse_directive,
     _same,
     _segment,
+    _unsegment,
 )
 from hdl_vet.slang_adapter import (
     AdapterError,
@@ -321,7 +322,10 @@ def _rewire(
         splices.append((found.left, found.left + len(net), keep_name.encode()))
     else:
         splices.append(_pin_splice(data, found, net, keep_name, fail))
-        expects += [("connection-changed", f"{base}.{_segment(found.instance)}", found.port) for base in module.paths]
+        expects += [
+            ("connection-changed", f"{base}.{_segment(_unsegment(found.instance))}", found.port)
+            for base in module.paths
+        ]
     at, indent = _after_line(data, found.stmt_start, found.stmt_end, info)
     if at < 0:
         raise fail("the driver of the net is on the last line of the file")
@@ -551,7 +555,7 @@ def _find_pin(module: Module, info: ModuleInfo, net: str, fail: _Fail, op: str) 
     if inst.from_macro or inst.path != info.path:
         raise fail(f"the instance {short(inst.name)} comes from a macro or an include")
     _refuse_directive(f"{op} {module.name}", "connection", inst.conn_directive)
-    return _Found("instance", inst.stmt_start, inst.stmt_end, -1, conn, str(name), inst.name)
+    return _Found("instance", inst.stmt_start, inst.stmt_end, -1, conn, str(name), inst.reach)
 
 
 def _pin_splice(data: bytes, found: _Found, net: str, keep: str, fail: _Fail) -> tuple[int, int, bytes]:

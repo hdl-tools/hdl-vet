@@ -90,7 +90,7 @@ class _HierOps(_VetHost):
         if len(set(mods)) != len(mods):
             raise VetError(f"{op}: a module appears twice on the path {short(to)}")
         for parent, iname in zip(mods, names, strict=False):
-            if (parent, iname) in self._swapped:
+            if (parent, _instance_name(_segment(iname))) in self._swapped:
                 raise VetError(
                     f"{op}: instance {short(iname)} of module {short(parent)} was replaced by "
                     f"replace_module in this run, "

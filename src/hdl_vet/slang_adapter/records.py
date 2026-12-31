@@ -136,9 +136,12 @@ class InstanceInfo:
 
     @property
     def reach(self) -> str:
-        """The text that means this instance and no other one, for `ModuleInfo.matches`."""
+        """The one key of this instance: `ModuleInfo.matches` gives it alone for this text.
+
+        A block without a name gives `\\0name`, which no script writes; show a key without the `\\0`.
+        """
         if self.in_generate:
-            return self.dotted or f"<unnamed>.{self.name}"
+            return self.dotted or f"\0{self.name}"
         return f"\\{self.name} " if "." in self.name else self.name  # escaped: not a dotted name
 
     def connection(self, port: str) -> ConnInfo:

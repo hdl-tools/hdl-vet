@@ -82,7 +82,9 @@ class Module:
         args.name(f"instance {self._name}", "name", name)
         args.count(f"instance {self._name}", "copies", copies)
         name = _instance_name(name)
-        self.vet._instance_info(self._name, name)
+        info = self.vet._instance_info(self._name, name)
+        if not info.in_generate:
+            name = info.reach  # one key, whatever the spelling; a generate instance by plain name is refused later
         return Instance(self.vet, self._name, name, self._instances, copies)
 
     def instances(self, module: str | None = None, name: str | None = None, *, count: int) -> list[Instance]:

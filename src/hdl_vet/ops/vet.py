@@ -67,7 +67,7 @@ def _state(info: ModuleInfo, key: tuple[str, ...]) -> object:
         return next(((p.direction, _norm(p.type_text), p.unpacked) for p in info.ports if p.name == name), None)
     if kind == "param":
         return next((_norm(p.type_text) + "=" + _norm(p.default or "") for p in info.params if p.name == name), None)
-    inst = next((i for i in info.instances if i.name == name), None)
+    inst = next(iter(info.matches(name)), None)
     if inst is None:
         return None
     return (
@@ -407,7 +407,12 @@ class Vet(_RawOps, _ScopeOps, _PlanOps, _HierOps):
                 f"module {short(module)} has no instance "
                 f"{short(name)}{_did_you_mean(name, [i.dotted or i.name for i in info.instances])}"
             )
-        if len(found) > 1 and found[0].in_generate and found[0].reach == name:
+        if len(found) > 1 and found[0].in_generate and found[0].block is None:
+            raise VetError(
+                f"module {short(module)}: {short(found[0].name)} is inside a generate block without a name; "
+                f"name the generate block in the source to reach it"
+            )
+        if len(found) > 1 and found[0].in_generate and found[0].dotted == name:
             raise VetError(f"module {short(module)}: {short(name)} names more than one instance statement")
         if len(found) > 1:
             raise VetError(f"module {short(module)} has {len(found)} instances named {short(name)}")

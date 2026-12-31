@@ -51,6 +51,9 @@ change. Each entry has the same points:
     \code{copies=}, so hdl-vet refuses an operation on a handle with more than one copy.
   \item An escaped name, such as \code{\textbackslash g.u\_x}, means the instance with that
     text, and never an instance in a generate block.
+  \item Plain dotted text, such as \code{g.u\_x}, names the generate instance first. A script
+    that left the backslash out of \code{\textbackslash g.u\_x} now reaches the generate
+    instance, when there is one.
   \item hdl-vet refuses the instance when the copies of the module hold different numbers
     of it.
   \item hdl-vet refuses a block without a name, and an instance with no elaborated copy.
@@ -63,7 +66,9 @@ change. Each entry has the same points:
   %   tests/ops/test_generate_instances.py::test_refused,
   %   tests/ops/test_generate_instances_review.py::test_instances_gives_each_handle_its_own_instance,
   %   tests/ops/test_generate_instances_review.py::test_an_escaped_name_is_not_a_dotted_name,
-  %   tests/ops/test_generate_instances_review.py::test_copies_that_differ_get_no_hint
+  %   tests/ops/test_generate_instances_review.py::test_copies_that_differ_get_no_hint,
+  %   tests/ops/test_generate_instances_review.py::test_two_handles_of_one_instance_see_each_edit,
+  %   tests/ops/test_generate_instances_review.py::test_no_made_up_name_leaks
 \item A file is a file on disk. A path is a place in the hierarchy (chapter~\ref{ch:intro}).
 \item An operation checks every argument that is not a name where you call it. It stops with
   an error that starts with the operation and the module or instance, names the argument,
