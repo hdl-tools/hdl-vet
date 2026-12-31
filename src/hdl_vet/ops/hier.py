@@ -10,7 +10,17 @@ from hdl_vet.ops import args
 from hdl_vet.ops.common import VetError, _Check, _Plan, short
 from hdl_vet.ops.host import _VetHost
 from hdl_vet.ops.instance import Instance
-from hdl_vet.ops.text import _IDENT, _bare_name, _did_you_mean, _judged_width, _logic_type, _range, _unsegment
+from hdl_vet.ops.text import (
+    _IDENT,
+    _bare_name,
+    _did_you_mean,
+    _instance_name,
+    _judged_width,
+    _logic_type,
+    _range,
+    _segment,
+    _unsegment,
+)
 from hdl_vet.slang_adapter import AdapterError, InstanceInfo, ModuleInfo, is_simple_identifier, tokens
 
 
@@ -80,7 +90,7 @@ class _HierOps(_VetHost):
         if len(set(mods)) != len(mods):
             raise VetError(f"{op}: a module appears twice on the path {short(to)}")
         for parent, iname in zip(mods, names, strict=False):
-            if (parent, iname) in self._swapped:
+            if (parent, _instance_name(_segment(iname))) in self._swapped:
                 raise VetError(
                     f"{op}: instance {short(iname)} of module {short(parent)} was replaced by "
                     f"replace_module in this run, "
@@ -257,8 +267,9 @@ class _HierOps(_VetHost):
             self._refuse_member(op, name, mods[0], name)
         for (host, iname), child in sorted(targets.items()):
             self._refuse_member(op, name, child, name)  # a port the module already has is connected here
-            handle = Instance(self, host, iname)  # type: ignore[arg-type]  # self is a Vet: this is one of its mixins
-            inst = self._instance_info(host, iname)
+            reach = _instance_name(_segment(iname))  # never the dotted name of a generate instance
+            handle = Instance(self, host, reach)  # type: ignore[arg-type]  # self is a Vet: this is one of its mixins
+            inst = self._instance_info(host, reach)
             with _named(op):
                 handle._refuse_connection_list("connect", inst)
             where = handle.paths
@@ -307,7 +318,14 @@ class _HierOps(_VetHost):
         def passes_on(j: int) -> bool:
             if infos[mods[j]].param_kinds.get(name) != "value":
                 return False
-            ov = next((o for o in self._instance_info(mods[j], inames[j]).param_overrides if o.name == name), None)
+            ov = next(
+                (
+                    o
+                    for o in self._instance_info(mods[j], _instance_name(_segment(inames[j]))).param_overrides
+                    if o.name == name
+                ),
+                None,
+            )
             return ov is not None and tokens(ov.value) == [name]
 
         # M(k)..M(n-1) already carry the parameter down; the rest of the path needs it
@@ -327,8 +345,9 @@ class _HierOps(_VetHost):
                     )
             handles: list[tuple[Instance, InstanceInfo]] = []
             for i in range(k):
-                handle = Instance(self, mods[i], inames[i])  # type: ignore[arg-type]  # self is a Vet: this is one of its mixins
-                inst = self._instance_info(mods[i], inames[i])
+                reach = _instance_name(_segment(inames[i]))
+                handle = Instance(self, mods[i], reach)  # type: ignore[arg-type]  # self is a Vet: this is one of its mixins
+                inst = self._instance_info(mods[i], reach)
                 handle._guard_overrides(op, inst)
                 handles.append((handle, inst))
             cur = next((o for o in handles[-1][1].param_overrides if o.name == name), None)

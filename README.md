@@ -54,7 +54,7 @@ The sign-off does not see these changes:
 
 The operations refuse these things:
 
-- instances in generate blocks, in instance arrays, or from a macro
+- instances in instance arrays or from a macro, and most operations on an instance in a generate block
 - positional connections and `.*` connections
 - a module with a port list that is not in the ANSI style
 - a port list or a parameter list that holds a conditional compilation directive

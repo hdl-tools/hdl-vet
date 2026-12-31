@@ -125,8 +125,8 @@ Each word has one meaning in this manual.
   \apiname{Instance.replace_module}.
   A change that is not proved needs a waiver (section~\ref{sec:equiv}). A raw splice outside
   the modules is never compared, and it needs a waiver.
-\item It does not edit instances in generate blocks, instance arrays, or
-  instances that come from a macro.
+\item It does not edit instance arrays or instances that come from a macro. In a named
+  generate block, it edits only the connections and parameter values of an instance.
 \item It sees one configuration of the design. That configuration is the defines
   of your file list.
 \item It does not write the design from nothing. It edits what a generator

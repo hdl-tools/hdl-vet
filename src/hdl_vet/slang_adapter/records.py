@@ -127,6 +127,23 @@ class InstanceInfo:
     override_directive: str | None = None  # ... inside the parameter value list
     attr_start: int = -1  # offset of the `(*` before the instantiation; -1 when it has none or a macro is in it
 
+    block: tuple[str, ...] | None = ()  # the generate blocks around it, outer first; None: one has no name
+
+    @property
+    def dotted(self) -> str | None:
+        """The name by its generate blocks (`g_a.u`); the plain name outside one; None when it has no such name."""
+        return None if self.block is None else ".".join((*self.block, self.name))
+
+    @property
+    def reach(self) -> str:
+        """The one key of this instance: `ModuleInfo.matches` gives it alone for this text.
+
+        A block without a name gives `\\0name`, which no script writes; show a key without the `\\0`.
+        """
+        if self.in_generate:
+            return self.dotted or f"\0{self.name}"
+        return f"\\{self.name} " if "." in self.name else self.name  # escaped: not a dotted name
+
     def connection(self, port: str) -> ConnInfo:
         for c in self.connections:
             if c.port == port:
@@ -188,8 +205,20 @@ class ModuleInfo:
                 return p
         raise AdapterError(f"module {self.name!r} has no parameter {name!r}")
 
+    def matches(self, name: str) -> list[InstanceInfo]:
+        """The instance statements that `name` means.
+
+        A dotted name means a generate instance first; an escaped name (`\\a.b `) means only the text in it.
+        """
+        text = name[1:].rstrip() if name.startswith("\\") else name
+        return (
+            [i for i in self.instances if i.in_generate and i.reach == name]
+            or [i for i in self.instances if not i.in_generate and i.name == text]
+            or [i for i in self.instances if i.name == text]
+        )
+
     def instance(self, name: str) -> InstanceInfo:
-        found = [i for i in self.instances if i.name == name]
+        found = self.matches(name)
         if not found:
             raise AdapterError(f"module {self.name!r} has no instance {name!r}")
         if len(found) > 1:

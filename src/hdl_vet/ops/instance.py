@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 
@@ -40,19 +41,20 @@ def _deep_equal(a: str | None, b: str | None) -> bool:
 
 
 class Instance:
-    def __init__(self, vet: Vet, module: str, name: str, instances: int | None = None) -> None:
+    def __init__(self, vet: Vet, module: str, name: str, instances: int | None = None, copies: int = 1) -> None:
         self.vet = vet
         self._mod = module
         self._name = _instance_name(name)
         self._instances = instances  # the confirmed number of copies of the enclosing module
+        self._copies = copies  # ... and of this instance under one copy of it (a generate block)
 
     @property
     def name(self) -> str:
-        return self._name
+        return self._name.lstrip("\0")  # the key of an unnamed generate block (`InstanceInfo.reach`)
 
     @property
     def target(self) -> str:
-        return f"{self._mod}.{self._name}"
+        return f"{self._mod}.{self.name}"
 
     @property
     def info(self) -> InstanceInfo:
@@ -74,11 +76,19 @@ class Instance:
         swapped = v._swapped.get((self._mod, self._name), ())
         out = []
         for base in v.module_paths(self._mod):
-            p = f"{base}.{_segment(self._name)}"
-            found = snap.get(p)
-            if found is not None and (found.module == inst.module or found.module in swapped):
-                out.append(p)
+            for p in self._under(base, inst, snap):
+                found = snap.get(p)
+                if found is not None and (found.module == inst.module or found.module in swapped):
+                    out.append(p)
         return sorted(out)
+
+    def _under(self, base: str, inst: InstanceInfo, snap: dict[str, Any]) -> list[str]:
+        """The paths that the statement can have under the module copy `base`: one per generate loop step."""
+        if not inst.block:
+            return [f"{base}.{_segment(inst.name)}"]
+        blocks = "".join(re.escape(f".{_segment(b)}") + r"(\[-?\d+\])?" for b in inst.block)
+        pattern = re.compile(re.escape(base) + blocks + re.escape(f".{_segment(inst.name)}"))
+        return [p for p in snap if pattern.fullmatch(p)]
 
     def allow_changes_below(self) -> None:
         """Permit (not require) any structural change strictly below this instance."""
@@ -104,20 +114,46 @@ class Instance:
                 f"pass instances={len(owners)} to vet.module({short(self._mod)}) to confirm"
             )
         paths = self.paths
+        inst = self.vet._instance_info(self._mod, self._name)
+        if inst.in_generate:
+            found = [sum(p in paths for p in self._under(base, inst, self.vet._snap())) for base in owners]
+            if not any(found):
+                raise VetError(f"{op} {self.target}: the instance has no elaborated copy")
+            if len(set(found)) > 1:
+                number = " and ".join(str(n) for n in sorted(set(found)))
+                raise VetError(
+                    f"{op} {self.target}: the copies of module {short(self._mod)} hold {number} copies of the "
+                    f"instance; hdl-vet edits it only when the number is the same in each, so it cannot be edited"
+                )
+            if found[0] != self._copies:
+                raise VetError(
+                    f"{op} {self.target}: the instance has {found[0]} copies under one copy of module "
+                    f"{short(self._mod)}, not {self._copies}; an edit changes every copy, so pass the number as "
+                    f"copies= to instance() to confirm"
+                )
+        elif self._copies != 1:
+            raise VetError(f"{op} {self.target}: the instance has 1 copy, not {self._copies}")
         if not paths:
             raise VetError(f"{op} {self.target}: the instance is not elaborated under the top at a known path")
         return paths
 
-    def _refuse_macro(self, op: str, inst: InstanceInfo) -> None:
+    def _refuse_macro(self, op: str, inst: InstanceInfo, generate_ok: bool = False) -> None:
+        """Refuse what cannot be edited; `generate_ok`: the operation edits a generate instance named by its block."""
         if inst.from_macro:
             raise VetError(f"{op} {self.target}: the instance comes from a macro and cannot be edited")
-        if inst.in_generate:
-            raise VetError(f"{op} {self.target}: the instance is inside a generate block, which is not supported")
+        if inst.in_generate and not (generate_ok and inst.dotted == self._name):
+            if inst.dotted is None:
+                why = " without a name; name the generate block in the source to reach it"
+            elif generate_ok:
+                why = f"; name it {short(inst.dotted)}"
+            else:
+                why = ", which is not supported"
+            raise VetError(f"{op} {self.target}: the instance is inside a generate block{why}")
         if inst.is_array:
             raise VetError(f"{op} {self.target}: the instance is an instance array, which is not supported")
 
-    def _refuse_connection_list(self, op: str, inst: InstanceInfo) -> None:
-        self._refuse_macro(op, inst)
+    def _refuse_connection_list(self, op: str, inst: InstanceInfo, generate_ok: bool = False) -> None:
+        self._refuse_macro(op, inst, generate_ok)
         if any(c.port is None or c.port == "*" for c in inst.connections):
             raise VetError(f"{op} {self.target}: the instance uses positional or .* connections")
         _refuse_directive(f"{op} {self.target}", "connection", inst.conn_directive)
@@ -156,7 +192,7 @@ class Instance:
         args.name(f"connect {self.target}", "port", port)
         args.expression(f"connect {self.target}", "expr", expr, blank=True)
         inst, im = self._lookup(("conns",), ("ports",))
-        self._refuse_connection_list("connect", inst)
+        self._refuse_connection_list("connect", inst, generate_ok=True)
         paths = self._paths("connect")
         self._port_check("connect", inst, im, port)
         host = v._info(self._mod)
@@ -243,7 +279,7 @@ class Instance:
         v._refuse_scope("disconnect", self._mod)
         args.name(f"disconnect {self.target}", "port", port)
         inst, im = self._lookup(("conns",), ("ports",))
-        self._refuse_connection_list("disconnect", inst)
+        self._refuse_connection_list("disconnect", inst, generate_ok=True)
         paths = self._paths("disconnect")
         self._port_check("disconnect", inst, im, port)
         pinfo = im.port(port)
@@ -287,7 +323,7 @@ class Instance:
         inst, im = self._lookup(("overrides",), ("params",))
         v._refuse_conditional("set_param", self._mod, str(value))
         v._refuse_member("set_param", self._mod, inst.module, name, kind="parameter")
-        self._guard_overrides("set_param", inst)
+        self._guard_overrides("set_param", inst, generate_ok=True)
         paths = self._paths("set_param")
         kind = im.param_kinds.get(name)
         if kind is None:
@@ -310,9 +346,9 @@ class Instance:
             waiver,
         )
 
-    def _guard_overrides(self, op: str, inst: InstanceInfo) -> None:
+    def _guard_overrides(self, op: str, inst: InstanceInfo, generate_ok: bool = False) -> None:
         v = self.vet
-        self._refuse_macro(op, inst)
+        self._refuse_macro(op, inst, generate_ok)
         mi = v._info(self._mod)
         if any(o.name is None for o in inst.param_overrides):
             raise VetError(f"{op} {self.target}: the instance uses positional parameter overrides")
