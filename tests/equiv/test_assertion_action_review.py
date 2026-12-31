@@ -11,6 +11,12 @@ AA5 An assertion inside a module counts only for that module and the modules abo
     module, not above it, is compared as the logic says. Found while #50 was reviewed: nodes were told apart by
     `id()` of pyslang wrappers, which are made anew on each visit, so assertions inside modules were taken for
     assertions outside every module.
+AA7 The condition and every expression of an assertion (immediate or concurrent, a property or a sequence, a
+    `let` and a `default disable iff`) count as the action does: a call of a user function or task, or of a
+    system function not on the list of AA4, and any write (an assignment, an increment or a compound
+    assignment) give "error". The engine does not see what the call writes. Found in the review of #50:
+    `assert property (@(posedge clk) bump(d))`, with `bump` writing a module variable, was "proved" on main
+    when `bump` was edited.
 """
 
 from __future__ import annotations
@@ -86,3 +92,32 @@ def test_an_assertion_in_another_module_does_not_stop_the_proof(tmp_path):
     d.replace(v, "plain", b"assign y = a;", b"assign y = ~a;")
     result = v.finish()
     assert records(result) == [("plain", "refuted")], result.report()
+
+
+CALLS = (
+    "module leaf (input logic clk, input logic d, output logic hit);\n"
+    "  logic c;\n"
+    "  always @* c = d;\n"
+    "  always_ff @(posedge clk) hit <= c;\n"
+    "  function logic bump(logic a);\n    c = a;\n    return 1'b1;\n  endfunction\n"
+    "{use}"
+    "endmodule\n"
+)
+
+
+@pytest.mark.parametrize(
+    "use",
+    [
+        "  a9: assert property (@(posedge clk) bump(d));\n",
+        "  always @(posedge clk) assert (bump(d));\n",
+        "  let l = bump(d);\n  a9: assert property (@(posedge clk) d |-> l);\n",
+        "  default disable iff (bump(d));\n  a9: assert property (@(posedge clk) d);\n",
+    ],
+)
+def test_a_call_in_an_assertion_is_not_dropped(tmp_path, use):
+    """AA7: the worst result would be "proved"."""
+    d = Design(tmp_path / "d", {"leaf": CALLS.replace("{use}", use), "top": TOP})
+    v = d.vet()
+    d.replace(v, "leaf", b"c = a;", b"c = ~a;")
+    result = v.finish()
+    assert records(result) == [("leaf", "error")], result.report()

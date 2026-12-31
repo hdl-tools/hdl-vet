@@ -96,10 +96,13 @@ Items that say so were not checked by a test.
     %   tests/ops/test_type_params.py::test_a_harmless_edit_is_proved_at_each_type,
     %   tests/ops/test_type_params.py::test_an_edit_that_differs_only_at_the_other_type_is_refuted
   \item Yosys drops the action of an assertion. So a module gives \code{error} when it, or
-    a module below it, has an action that does more than print or stop.
+    a module below it, has an action that does more than print or stop. The same holds when
+    an assertion expression writes, or calls a function or task. The check takes each name of
+    a function or task in an assertion as a call.
     % pinned: tests/equiv/test_assertion_action.py::test_a_changed_action_is_not_proved,
     %   tests/equiv/test_assertion_action.py::test_a_pass_action_is_logic_too,
-    %   tests/equiv/test_assertion_action.py::test_a_reporting_action_changes_nothing
+    %   tests/equiv/test_assertion_action.py::test_a_reporting_action_changes_nothing,
+    %   tests/equiv/test_assertion_action_review.py::test_a_call_in_an_assertion_is_not_dropped
   \item A type that the module cannot name, such as a typedef of the parent, is written as
     a package in the copies that Yosys reads. An unpacked type, a tagged union and a name
     that must be escaped cannot be written and give \code{error}.

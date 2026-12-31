@@ -313,7 +313,7 @@ def _acting(session: Session, design: Design, trees: Trees, modules: Sequence[st
                         root = session.layout_root  # a reading of Yosys is of a copy: `clean` names its file
                         inside = file.is_relative_to(root)
                         where = file.relative_to(root).as_posix() if inside else trees.clean(file.as_posix())
-                        why = f"the check does not read the action of the assertion at {where}:{line}"
+                        why = f"the check does not read what the assertion writes at {where}:{line}"
                         found.setdefault(module, why)
                         break
     except Exception as exc:

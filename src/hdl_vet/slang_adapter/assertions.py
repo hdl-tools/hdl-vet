@@ -1,4 +1,7 @@
-"""The assertions of a design whose action writes logic, which the reader of Yosys drops (#263)."""
+"""The assertions of a design that may write logic, in the action or in an expression (#263).
+
+The reader of Yosys drops the action of an assertion, and the check does not see what a call in one writes.
+"""
 
 from __future__ import annotations
 
@@ -26,6 +29,8 @@ _PURE_NAMES = """
 _PURE = frozenset(f"${name}" for name in _PURE_NAMES.split())
 _PLAIN = frozenset({"EmptyStatementSyntax", "BlockStatementSyntax", "ExpressionStatementSyntax"})
 _STATEMENTS = frozenset({"ConcurrentAssertionStatementSyntax", "ImmediateAssertionStatementSyntax"})
+# the declarations that an assertion reads by name
+_NAMED = frozenset({"PropertyDeclarationSyntax", "SequenceDeclarationSyntax", "LetDeclarationSyntax"})
 
 
 def _nodes(root: Any) -> list[Any]:
@@ -85,18 +90,60 @@ def _outside(root: Any) -> list[Any]:
     return found
 
 
+def _expression_writes(node: Any, functions: set[str], instances: set[str]) -> bool:
+    """True when `node` writes, or may call a subroutine or a system function not in `_PRINT | _PURE` (AA7).
+
+    A name that any function or task of the design has is a call, also without parentheses and also when a
+    sequence has the name too. Any other called name must be that of a sequence, a property or a `let`.
+    """
+    for part in _nodes(node):
+        name, kind = type(part).__name__, str(part.kind)
+        if kind.endswith("AssignmentExpression") or kind.endswith("crementExpression"):
+            return True
+        if name == "SystemNameSyntax" and _text(part) not in _PRINT | _PURE:
+            return True
+        if name in ("IdentifierNameSyntax", "IdentifierSelectNameSyntax") and part.identifier.valueText in functions:
+            return True
+        if name == "MemberAccessExpressionSyntax" and part.name.valueText in functions:
+            return True
+        called = name == "InvocationExpressionSyntax" and type(part.left).__name__ != "SystemNameSyntax"
+        if called and _last_name(part.left) not in instances:
+            return True
+    return False
+
+
+def _last_name(node: Any) -> str:
+    """The last identifier of `node`: `f` of `$unit::f`, `a.f` and `f`."""
+    words: list[str] = []
+    node.visit(lambda n: words.append(n.valueText) if isinstance(n, pyslang.parsing.Token) else None)
+    return words[-1] if words else ""
+
+
+def _declared(node: Any) -> str:
+    """The name of a property, a sequence or a `let`."""
+    return str((node.identifier if type(node).__name__ == "LetDeclarationSyntax" else node.name).valueText)
+
+
 def acting_assertions(design: Design) -> dict[str, tuple[Path, int]]:
-    """For each module with an assertion (`expect` too) whose action writes: the file and line of the first one.
+    """For each module with an assertion (`expect` too) that may write: the file and line of the first one.
 
     The key "" is for one outside a module (a package, an interface, a file), which any module can use.
     Read from the syntax, the included files and the text of macros too.
     """
     found: dict[str, tuple[Path, int]] = {}
+    every = [node for tree in design._trees.values() for node in _nodes(tree.root)]
+    functions = {_last_name(n.name) for n in every if type(n).__name__ == "FunctionPrototypeSyntax"}
+    instances = {_declared(n) for n in every if type(n).__name__ in _NAMED}
     for tree in design._trees.values():
         units = [n for n in _nodes(tree.root) if _is_module(n)]
         for module, nodes in [*((u.header.name.valueText, _nodes(u)) for u in units), ("", _outside(tree.root))]:
             for node in nodes:
-                if module not in found and type(node).__name__ in _STATEMENTS and _action_writes(node.action):
+                name = type(node).__name__
+                if module in found or name not in _STATEMENTS | _NAMED | {"DefaultDisableDeclarationSyntax"}:
+                    continue
+                if (name in _STATEMENTS and _action_writes(node.action)) or _expression_writes(
+                    node, functions, instances
+                ):
                     at = design._original(node.sourceRange.start)
                     path = design._buffer_path(at.buffer) or Path("?")
                     found[module] = (path, design._sm.getLineNumber(at))
