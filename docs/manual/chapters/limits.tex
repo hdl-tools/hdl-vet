@@ -97,12 +97,20 @@ Items that say so were not checked by a test.
     %   tests/ops/test_type_params.py::test_an_edit_that_differs_only_at_the_other_type_is_refuted
   \item Yosys drops the action of an assertion. So a module gives \code{error} when it, or
     a module below it, has an action that does more than print or stop. The same holds when
-    an assertion expression writes, or calls a function or task. The check takes each name of
-    a function or task in an assertion as a call.
+    an assertion expression writes, or calls a task or a function that writes. A function that
+    writes only its own automatic variables and its result does not count. The check takes
+    each name of a function or task in an assertion as a call.
     % pinned: tests/equiv/test_assertion_action.py::test_a_changed_action_is_not_proved,
     %   tests/equiv/test_assertion_action.py::test_a_pass_action_is_logic_too,
     %   tests/equiv/test_assertion_action.py::test_a_reporting_action_changes_nothing,
-    %   tests/equiv/test_assertion_action_review.py::test_a_call_in_an_assertion_is_not_dropped
+    %   tests/equiv/test_assertion_action_review.py::test_a_call_in_an_assertion_is_not_dropped,
+    %   tests/equiv/test_assertion_action_review.py::test_a_call_that_only_returns_a_value_keeps_the_proof
+  \item A covergroup counts as an assertion does. So does a call such as \code{a.first(k)},
+    unless its method only returns a value. The check does not read a call in the event of a
+    clocking block or in an argument of a checker instance. Yosys refuses both today, which
+    no test shows.
+    % pinned: tests/equiv/test_assertion_action_review.py::test_a_call_in_a_covergroup_is_not_dropped,
+    %   tests/core/test_assertions_outside.py::test_a_member_call_is_not_a_sequence
   \item A type that the module cannot name, such as a typedef of the parent, is written as
     a package in the copies that Yosys reads. An unpacked type, a tagged union and a name
     that must be escaped cannot be written and give \code{error}.

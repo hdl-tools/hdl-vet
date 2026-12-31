@@ -17,6 +17,15 @@ AA7 The condition and every expression of an assertion (immediate or concurrent,
     assignment) give "error". The engine does not see what the call writes. Found in the review of #50:
     `assert property (@(posedge clk) bump(d))`, with `bump` writing a module variable, was "proved" on main
     when `bump` was edited.
+AA8 A call that only returns a value does not stop the comparison: a user function that writes nothing but its
+    own automatic variables and its result, and calls only such functions, and the system functions that only
+    read, `$test$plusargs` among them. Found in the full run of AA7: the assertions of real designs call
+    `axi_pkg::beat_addr` and `$test$plusargs`, and their proofs answered "error". A function with a static
+    variable, or one that writes anything else, still counts as a write (AA7).
+AA9 A covergroup counts as an assertion: a call or a write in its `iff`, its coverpoints, its crosses or its
+    `sample` function gives "error" as AA7 says. A call written as a member access (`a.first(k)`) is never taken
+    for a sequence, property or `let` of the same name. Found in the review of AA7: a covergroup
+    `coverpoint d iff (bump(d))`, with `bump` writing a module variable, was "proved" when `bump` was edited.
 """
 
 from __future__ import annotations
@@ -117,6 +126,86 @@ CALLS = (
 def test_a_call_in_an_assertion_is_not_dropped(tmp_path, use):
     """AA7: the worst result would be "proved"."""
     d = Design(tmp_path / "d", {"leaf": CALLS.replace("{use}", use), "top": TOP})
+    v = d.vet()
+    d.replace(v, "leaf", b"c = a;", b"c = ~a;")
+    result = v.finish()
+    assert records(result) == [("leaf", "error")], result.report()
+
+
+PURE = (
+    "package pk;\n"
+    "  function automatic logic [3:0] inc(logic [3:0] a);\n"
+    "    logic [3:0] t;\n    t = a + 4'd1;\n    return t;\n  endfunction\n"
+    "  function automatic logic twice(logic [3:0] a);\n    return inc(inc(a)) != 4'd0;\n  endfunction\n"
+    "endpackage\n"
+)
+PURE_LEAF = (
+    "module leaf (input logic clk, input logic d, output logic hit);\n"
+    "  logic [3:0] n;\n"
+    "  always_ff @(posedge clk) begin n <= n + 4'd1; hit <= d; end\n"
+    "{use}"
+    "endmodule\n"
+)
+
+
+@pytest.mark.parametrize(
+    "use",
+    [
+        "  a9: assert property (@(posedge clk) pk::twice(n));\n",
+        "  always_comb assert (pk::inc(n) != 4'd0);\n",
+        '  final assert ($onehot0(n) || $test$plusargs("off"));\n',
+    ],
+)
+def test_a_call_that_only_returns_a_value_keeps_the_proof(tmp_path, use):
+    """AA8: a logic change is still refuted, so the comparison ran."""
+    d = Design(tmp_path / "d", {"pk": PURE, "leaf": PURE_LEAF.replace("{use}", use), "top": TOP})
+    v = d.vet()
+    d.replace(v, "leaf", b"hit <= d;", b"hit <= ~d;")
+    result = v.finish()
+    assert records(result) == [("leaf", "refuted")], result.report()
+
+
+@pytest.mark.parametrize(
+    "function",
+    [
+        "  function logic f(logic a);\n    static logic s;\n    s = a;\n    return s;\n  endfunction\n",
+        "  function automatic logic f(logic a);\n    return pk::g(a);\n  endfunction\n",
+    ],
+)
+def test_a_function_with_state_or_an_impure_callee_still_counts(tmp_path, function):
+    """AA8 and AA7: a static variable, or a call of a function that writes, gives "error"."""
+    impure = (
+        "package pk;\n  logic seen;\n"
+        "  function logic g(logic a);\n    seen = a;\n    return a;\n  endfunction\nendpackage\n"
+    )
+    body = (
+        "module leaf (input logic clk, input logic d, output logic hit);\n"
+        f"{function}"
+        "  always_ff @(posedge clk) hit <= d;\n"
+        "  a9: assert property (@(posedge clk) f(d));\n"
+        "endmodule\n"
+    )
+    d = Design(tmp_path / "d", {"pk": impure, "leaf": body, "top": TOP})
+    v = d.vet()
+    d.replace(v, "leaf", b"hit <= d;", b"hit <= ~d;")
+    result = v.finish()
+    assert records(result) == [("leaf", "error")], result.report()
+
+
+COVER = (
+    "module leaf (input logic clk, input logic d, output logic hit);\n"
+    "  logic c = 1'b0;\n"
+    "  always_ff @(posedge clk) hit <= c;\n"
+    "  function automatic logic bump(logic a);\n    c = a;\n    return 1'b1;\n  endfunction\n"
+    "  covergroup cg @(posedge clk);\n    coverpoint d iff (bump(d));\n  endgroup\n"
+    "  cg i = new;\n"
+    "endmodule\n"
+)
+
+
+def test_a_call_in_a_covergroup_is_not_dropped(tmp_path):
+    """AA9: the worst result would be "proved"."""
+    d = Design(tmp_path / "d", {"leaf": COVER, "top": TOP})
     v = d.vet()
     d.replace(v, "leaf", b"c = a;", b"c = ~a;")
     result = v.finish()

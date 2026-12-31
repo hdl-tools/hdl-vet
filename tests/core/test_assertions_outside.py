@@ -46,3 +46,9 @@ def test_an_assertion_of_a_package_is_outside(tmp_path):
     for _ in range(5):
         assert acting(tmp_path, PACKAGE + modules) == {"": 4}
         assert acting(tmp_path, modules, PACKAGE) == {"": 4}
+
+
+def test_a_member_call_is_not_a_sequence(tmp_path):
+    """AA9 (in the review file of #263): `first` is a sequence and a method of the array; the call writes `k`."""
+    body = "  int aa[int];\n  int k;\n  sequence first;\n    a;\n  endsequence\n  always_comb assert (aa.first(k));\n"
+    assert acting(tmp_path, module("one", body)) == {"one": 7}
