@@ -106,11 +106,14 @@ Items that say so were not checked by a test.
     %   tests/equiv/test_assertion_action_review.py::test_a_call_in_an_assertion_is_not_dropped,
     %   tests/equiv/test_assertion_action_review.py::test_a_call_that_only_returns_a_value_keeps_the_proof
   \item A covergroup counts as an assertion does. So does a call such as \code{a.first(k)},
-    unless its method only returns a value. The check does not read a call in the event of a
-    clocking block or in an argument of a checker instance. Yosys refuses both today, which
-    no test shows.
+    unless its method only returns a value. The default value of an argument is part of the
+    function. The check does not read a call in the event of a clocking block or in an
+    argument of a checker instance. It does not read a static argument that logic reads as
+    \code{f.a}, or a covergroup created in an \code{initial} block. Yosys refuses each of
+    these today, which no test shows.
     % pinned: tests/equiv/test_assertion_action_review.py::test_a_call_in_a_covergroup_is_not_dropped,
-    %   tests/core/test_assertions_outside.py::test_a_member_call_is_not_a_sequence
+    %   tests/core/test_assertions_outside.py::test_a_member_call_is_not_a_sequence,
+    %   tests/equiv/test_assertion_action_review.py::test_a_default_argument_that_writes_is_read
   \item A type that the module cannot name, such as a typedef of the parent, is written as
     a package in the copies that Yosys reads. An unpacked type, a tagged union and a name
     that must be escaped cannot be written and give \code{error}.
