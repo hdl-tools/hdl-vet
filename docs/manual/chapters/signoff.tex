@@ -367,6 +367,8 @@ tree of the file before the splice. It does not search the text. There are three
   \item The tokens outside the module are the same, in the same order. Directives count.
   \item The module starts with the same token. Its keywords that open and close come in
     matching pairs, and the module closes only at its last token.
+    These keywords and \code{bind} are the same as before, in the same order. So a
+    splice that uncomments a declaration or a \code{bind} is outside.
   \item Its directives are the same, in the same order, and its conditional directives
     are balanced.
   \end{itemize}

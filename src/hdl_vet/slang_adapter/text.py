@@ -297,10 +297,14 @@ def _lex_all(data: bytes) -> list[tuple[int, str, str]] | None:
 
 
 def _module_whole(inside_a: list[tuple[str, str]], inside_b: list[tuple[str, str]]) -> bool:
-    """True when the tokens `inside_a` are still one module like `inside_b`: the same first token, keywords that open
-    and close in matching pairs and close the module only at its last token, the same directives in the same
-    order, and conditional directives that are balanced."""
+    """True when the tokens `inside_a` are still one module like `inside_b`: the same first token, the same structure
+    keywords (`_STRUCTURE`) in the same order, keywords that open and close in matching pairs and close the module
+    only at its last token, the same directives in the same order, and conditional directives that are balanced."""
     if not inside_b or not inside_a or inside_a[0] != inside_b[0]:
+        return False
+    # A splice holds no such keyword itself, but it can uncomment one beside it (#257).
+    words_a, words_b = ([r for k, r in toks if k != "Identifier" and r in _STRUCTURE] for toks in (inside_a, inside_b))
+    if words_a != words_b:
         return False
     stack: list[str] = []
     for i, (kind, raw) in enumerate(inside_a):
