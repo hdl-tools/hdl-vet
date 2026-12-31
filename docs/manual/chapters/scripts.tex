@@ -53,7 +53,8 @@ explains. Then look at the two error messages.
   (\apiname{Vet.add_file}, chapter~\ref{ch:operations}). Edits are possible only in
   the modules that hdl-vet can see in the elaborated design.
 \item \apiname{Module.instance} takes the name of one instance in the module. It
-  refuses a name that is not there, with suggestions.
+  refuses a name that is not there, with suggestions. An instance in a named generate block
+  has the name \code{block.name} and takes \code{copies=} (chapter~\ref{ch:operations}).
 \item \apiname{Module.instances} takes these arguments:
   \begin{itemize}
   \item \code{module}, optional: the module that the instances instantiate (an exact name)

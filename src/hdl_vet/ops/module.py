@@ -29,6 +29,7 @@ from hdl_vet.ops.text import (
     _refuse_directive,
     _same,
     _segment,
+    _unsegment,
 )
 from hdl_vet.slang_adapter import (
     AdapterError,
@@ -76,11 +77,13 @@ class Module:
 
     # --- selectors
 
-    def instance(self, name: str) -> Instance:
+    def instance(self, name: str, copies: int = 1) -> Instance:
+        """The instance `name`; inside a named generate block `block.name`, with its number of `copies`."""
         args.name(f"instance {self._name}", "name", name)
+        args.count(f"instance {self._name}", "copies", copies)
         name = _instance_name(name)
         self.vet._instance_info(self._name, name)
-        return Instance(self.vet, self._name, name, self._instances)
+        return Instance(self.vet, self._name, name, self._instances, copies)
 
     def instances(self, module: str | None = None, name: str | None = None, *, count: int) -> list[Instance]:
         label = f"instances {self._name}"
@@ -97,7 +100,7 @@ class Module:
             raise VetError(
                 f"module {short(self._name)}: expected {count} matching instances, found {len(found)} ({listing})"
             )
-        return [Instance(self.vet, self._name, i.name, self._instances) for i in found]
+        return [Instance(self.vet, self._name, i.reach, self._instances) for i in found]
 
     # --- operations
 
@@ -278,7 +281,8 @@ class Module:
         v._refuse_scope(op, mod)
         if not isinstance(name, str):
             raise VetError(f"{op} {mod}: the name must be a str, not {type(name).__name__}")
-        name = _instance_name(name)
+        asked = _instance_name(name)
+        name = _unsegment(asked)
         # An escaped name is any run of non-blank characters (`u/esc`), so only an empty or blank-holding
         # name that the module does not list cannot be an instance name.
         if (not name or any(c.isspace() for c in name)) and name not in [i.name for i in self._fresh().instances]:
@@ -288,7 +292,8 @@ class Module:
 
         def run() -> None:
             info = self._fresh()
-            found = [i for i in info.instances if i.name == name]
+            generate = [i for i in info.instances if i.in_generate and i.reach == asked]
+            found = generate or [i for i in info.instances if i.name == name]
             if not found:
                 v._record(op, target, "skipped")
                 return
@@ -297,7 +302,7 @@ class Module:
             inst = found[0]
             if module is not None and inst.module != module:
                 raise DriftError(f"{op} {target}: the instance instantiates {short(inst.module)}, not {short(module)}")
-            Instance(v, mod, name)._refuse_macro(op, inst)
+            Instance(v, mod, asked)._refuse_macro(op, inst)
             v._refuse_disabled(op, mod, info, name)
             sharing = [i.name for i in info.instances if i.path == inst.path and i.stmt_start == inst.stmt_start]
             if len(sharing) > 1:
@@ -309,7 +314,8 @@ class Module:
             # the attributes written before the instantiation go with it
             a, b = line_rule(data, inst.attr_start if inst.attr_start >= 0 else inst.stmt_start, inst.stmt_end)
             snap = v._snap()
-            where = [f"{base}.{_segment(name)}" for base in self.paths if f"{base}.{_segment(name)}" in snap]
+            seg = _segment(inst.name)
+            where = [f"{base}.{seg}" for base in self.paths if f"{base}.{seg}" in snap]
             # What earlier operations expected of this instance is moot once it is gone: the plan
             # carries it, and `_commit` applies it, so a refused call forgets nothing.
 
@@ -323,7 +329,7 @@ class Module:
                         splices=[(a, b, b"")],
                         mark=("decls", mod),
                         forgets=where,
-                        drops=(mod, name),
+                        drops=(mod, inst.reach),
                         drove=v._driven_by(mod, inst),
                         expects=[("instance-removed", p, "") for p in where],
                         check=_Check((op, mod, name), op, (mod, name)),
@@ -556,7 +562,7 @@ class Module:
                 )
             ]
             for host, inst in hosts:
-                handle = Instance(v, host, inst.name)
+                handle = Instance(v, host, inst.reach)
                 handle._refuse_connection_list(op, inst)
                 conns = [(c.start, c.end) for c in inst.connections]
                 drop = {i for i, c in enumerate(inst.connections) if c.port == name}
@@ -582,9 +588,9 @@ class Module:
                         mod,
                         path=inst.path,
                         splices=sp,
-                        mark=("conns", host, inst.name),
+                        mark=("conns", host, inst.reach),
                         cancels=cancels,
-                        retires=[("conn", host, inst.name, name)],
+                        retires=[("conn", host, inst.reach, name)],
                         quiet=True,
                     )
                 )
@@ -649,11 +655,11 @@ class Module:
                     check=_Check(("param", mod, name), op, (mod, name)),
                     # the override goes at every instance, so the four-part check of a `set_param` to it
                     # can say nothing; also where the text has no override (a key not there is no error)
-                    retires=[("param", host, inst.name, name) for host, inst in hosts],
+                    retires=[("param", host, inst.reach, name) for host, inst in hosts],
                 )
             ]
             for host, inst in hosts:
-                handle = Instance(v, host, inst.name)
+                handle = Instance(v, host, inst.reach)
                 handle._guard_overrides(op, inst)
                 drop = {i for i, o in enumerate(inst.param_overrides) if o.name == name}
                 if not drop:
@@ -665,7 +671,7 @@ class Module:
                 if sp is None:
                     sp = [(inst.module_end, inst.params_close + 1, _list_gap(idata, inst.params_close))]
                 plans.append(
-                    _Plan(op, mod, path=inst.path, splices=sp, mark=("overrides", host, inst.name), quiet=True)
+                    _Plan(op, mod, path=inst.path, splices=sp, mark=("overrides", host, inst.reach), quiet=True)
                 )
             v._commit_all(op, plans)
 

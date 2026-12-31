@@ -1090,10 +1090,13 @@ hdl-vet refuses to edit these things, and it prints a message. You can edit them
 or with a raw splice.
 
 \begin{itemize}
-\item instances in generate blocks and instance arrays, and instances that come from a
-  macro
+\item instance arrays, and instances that come from a macro
   % pinned: tests/ops/test_ops_review.py::test_instance_operations_under_generate_or_arrays_say_so,
   %   tests/ops/test_ops.py::test_connect_refuses_positional_wildcard_and_macro_instances
+\item instances in generate blocks, except for connections and parameter values of an
+  instance in a named block (chapter~\ref{ch:operations})
+  % pinned: tests/ops/test_generate_instances.py::test_refused,
+  %   tests/ops/test_ops_review.py::test_instance_operations_under_generate_or_arrays_say_so
 \item hierarchical paths with an index
   % pinned: tests/ops/test_hier.py::test_generate_blocks_and_arrays_on_the_path_are_refused
 \item connection lists with positional or \code{.*} connections, and parameter lists

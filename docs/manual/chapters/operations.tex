@@ -26,7 +26,9 @@ change. Each entry has the same points:
   collects these limits.
   \begin{itemize}
   \item hdl-vet refuses an operation on an instance when the instance comes from a
-    macro, is written in a generate block, or is an instance array.
+    macro or is an instance array.
+  \item It refuses an operation on an instance in a generate block, except as the next
+    list says.
   \item It refuses an operation for connections when the instance uses positional or
     \code{.*} connections. It refuses an operation for overrides when the instance uses
     positional parameter overrides.
@@ -35,6 +37,33 @@ change. Each entry has the same points:
   \item It refuses an operation on a port list or a parameter list when the module
     header has a macro. Operations on ports need an ANSI port list.
   \end{itemize}
+\item \apiname{Instance.connect}, \apiname{Instance.disconnect} and
+  \apiname{Instance.set_param} accept an instance in a generate block that has a name.
+  \begin{itemize}
+  \item Name the instance by its block, for example \code{instance("g_lane.u_x", copies=4)}.
+    Write nested blocks outer first.
+  \item An edit changes the one statement, so it changes every copy of the instance.
+  \item \code{copies=} is the number of copies under one copy of the module. The default
+    is 1. hdl-vet refuses the operation when the number differs, and the message gives the
+    number.
+  \item The new text can use the loop variable, for example \code{.d(din[i])}.
+  \item \apiname{Module.instances} gives each handle the name by block. It takes no
+    \code{copies=}, so hdl-vet refuses an operation on a handle with more than one copy.
+  \item An escaped name, such as \code{\textbackslash g.u\_x}, means the instance with that
+    text, and never an instance in a generate block.
+  \item hdl-vet refuses the instance when the copies of the module hold different numbers
+    of it.
+  \item hdl-vet refuses a block without a name, and an instance with no elaborated copy.
+    It refuses a name that means more than one statement, such as both branches of an
+    \code{if}.
+  \end{itemize}
+  % pinned: tests/ops/test_generate_instances.py::test_paths_list_every_copy,
+  %   tests/ops/test_generate_instances.py::test_the_number_of_copies_must_be_confirmed,
+  %   tests/ops/test_generate_instances.py::test_a_parameter_from_the_loop_variable,
+  %   tests/ops/test_generate_instances.py::test_refused,
+  %   tests/ops/test_generate_instances_review.py::test_instances_gives_each_handle_its_own_instance,
+  %   tests/ops/test_generate_instances_review.py::test_an_escaped_name_is_not_a_dotted_name,
+  %   tests/ops/test_generate_instances_review.py::test_copies_that_differ_get_no_hint
 \item A file is a file on disk. A path is a place in the hierarchy (chapter~\ref{ch:intro}).
 \item An operation checks every argument that is not a name where you call it. It stops with
   an error that starts with the operation and the module or instance, names the argument,

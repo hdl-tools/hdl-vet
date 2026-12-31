@@ -395,12 +395,20 @@ class Vet(_RawOps, _ScopeOps, _PlanOps, _HierOps):
 
     def _instance_info(self, module: str, name: str) -> InstanceInfo:
         info = self._info(module)
-        found = [i for i in info.instances if i.name == name]
+        found = info.matches(name)
         if not found:
+            last = name.rpartition(".")[2]
+            if "." in name and any(i.name == last and i.block is None for i in info.instances):
+                raise VetError(
+                    f"module {short(module)}: {short(last)} is inside a generate block without a name; "
+                    f"name the generate block in the source to reach it"
+                )
             raise VetError(
                 f"module {short(module)} has no instance "
-                f"{short(name)}{_did_you_mean(name, [i.name for i in info.instances])}"
+                f"{short(name)}{_did_you_mean(name, [i.dotted or i.name for i in info.instances])}"
             )
+        if len(found) > 1 and found[0].in_generate and found[0].reach == name:
+            raise VetError(f"module {short(module)}: {short(name)} names more than one instance statement")
         if len(found) > 1:
             raise VetError(f"module {short(module)} has {len(found)} instances named {short(name)}")
         return found[0]

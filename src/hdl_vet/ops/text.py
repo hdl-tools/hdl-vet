@@ -14,8 +14,14 @@ _IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_$]*")
 
 
 def _instance_name(name: str) -> str:
-    """The name of an instance as `Module.info` lists it: an escaped name without its backslash and ending blank."""
-    return name[1:].rstrip() if name.startswith("\\") else name
+    """The name of an instance as `Module.info` lists it: an escaped name without its backslash and ending blank.
+
+    An escaped name with a dot stays escaped, so that it is not read as a dotted name of a generate block.
+    """
+    if not name.startswith("\\"):
+        return name
+    text = name[1:].rstrip()
+    return f"\\{text} " if "." in text else text
 
 
 def _segment(name: str) -> str:

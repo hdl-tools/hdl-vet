@@ -75,6 +75,29 @@ def _in_generate(node: Any) -> bool:
     return False
 
 
+def _generate_blocks(node: Any) -> tuple[str, ...] | None:
+    """The names of the generate blocks around an instantiation, outer first; None when one has no name."""
+    names: list[str] = []
+    child, p = node, node.parent
+    while p is not None:
+        kind, inner = (str(n.kind).rsplit(".", 1)[-1] for n in (p, child))
+        if kind in ("ModuleDeclaration", "InterfaceDeclaration", "ProgramDeclaration"):
+            break
+        if kind == "GenerateBlock":
+            label = p.beginName or p.label
+            if label is None:
+                return None
+            names.append(label.name.valueText)
+        # a body with no `begin` is a block without a name (a conditional nested in a conditional is not one)
+        elif (kind == "LoopGenerate" and inner != "GenerateBlock") or (
+            inner == "HierarchyInstantiation"
+            and kind in ("IfGenerate", "ElseClause", "StandardCaseItem", "DefaultCaseItem")
+        ):
+            return None
+        child, p = p, p.parent
+    return tuple(reversed(names))
+
+
 def _other_names(syn: Any) -> frozenset[str]:
     """Names in the module's own scope besides ports, parameters, nets and instances."""
     sk = pyslang.syntax.SyntaxKind
@@ -639,6 +662,7 @@ class _ModelOps(_DesignHost):
         out: list[InstanceInfo] = []
         first = _first_token(node)
         in_generate = _in_generate(node)
+        block = _generate_blocks(node)
         for hi, site in zip(hier, sites, strict=True):
             out.append(
                 InstanceInfo(
@@ -660,6 +684,7 @@ class _ModelOps(_DesignHost):
                     ports_open=hi.openParen.location.offset,
                     params_open=params_open,
                     in_generate=in_generate,
+                    block=block,
                     is_array=len(hi.decl.dimensions) > 0,
                     conn_directive=None if plain else _conditional_directive(hi, skip_first=False),
                     override_directive=None
