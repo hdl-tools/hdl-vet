@@ -159,6 +159,9 @@ def _calls_of_pure(function: Any) -> set[tuple[int, int]] | None:
                 calls.add(_at(node.subroutine.syntax.prototype))
 
     function.body.visit(see)
+    for argument in function.arguments:  # a default is evaluated at each call that leaves it out (AA10)
+        if argument.defaultValue is not None:
+            argument.defaultValue.visit(see)
     return calls if pure else None
 
 
@@ -211,19 +214,19 @@ def _expression_writes(node: Any, functions: set[str], instances: set[str]) -> b
     name must be in `instances`: a sequence, a property, a `let`, or a function that only returns a value.
     A call of `a.b` is none of these: only a method of `_VALUE_METHODS` does not count (AA9).
     """
-    options: set[tuple[int, int]] = set()  # `option.weight = 2` sets the covergroup, not the design
+    options: set[tuple[int, int, int]] = set()  # `option.weight = 2` sets the covergroup, not the design
     for part in _nodes(node):
         name, kind = type(part).__name__, str(part.kind)
         if name == "CoverageOptionSyntax" and _text(part).split()[0] in ("option", "type_option"):
             options.update(
-                (n.sourceRange.start.offset, n.sourceRange.end.offset)
+                (n.sourceRange.start.buffer.id, n.sourceRange.start.offset, n.sourceRange.end.offset)
                 for n in _nodes(part)
                 if str(n.kind).endswith("AssignmentExpression") and _text(n).split()[0] in ("option", "type_option")
             )
         if _dotted(part) and _last_name(part) in _WRITING_METHODS:  # with or without parentheses
             return True
         if kind.endswith("AssignmentExpression") and (
-            (part.sourceRange.start.offset, part.sourceRange.end.offset) in options
+            (part.sourceRange.start.buffer.id, part.sourceRange.start.offset, part.sourceRange.end.offset) in options
         ):
             continue
         if kind.endswith("AssignmentExpression") or kind.endswith("crementExpression"):

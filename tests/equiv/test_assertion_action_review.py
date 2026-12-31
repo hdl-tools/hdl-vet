@@ -26,6 +26,9 @@ AA9 A covergroup counts as an assertion: a call or a write in its `iff`, its cov
     `sample` function gives "error" as AA7 says. A call written as a member access (`a.first(k)`) is never taken
     for a sequence, property or `let` of the same name. Found in the review of AA7: a covergroup
     `coverpoint d iff (bump(d))`, with `bump` writing a module variable, was "proved" when `bump` was edited.
+AA10 The default value of an argument is part of what a function does: a function whose argument has a default
+     that writes or calls a function that writes counts as AA7 says. Found in the review of AA8: `g()` with
+     `logic b = bump(d)` was taken as a function that only returns a value.
 """
 
 from __future__ import annotations
@@ -206,6 +209,26 @@ COVER = (
 def test_a_call_in_a_covergroup_is_not_dropped(tmp_path):
     """AA9: the worst result would be "proved"."""
     d = Design(tmp_path / "d", {"leaf": COVER, "top": TOP})
+    v = d.vet()
+    d.replace(v, "leaf", b"c = a;", b"c = ~a;")
+    result = v.finish()
+    assert records(result) == [("leaf", "error")], result.report()
+
+
+DEFAULT = (
+    "module leaf (input logic clk, input logic d, output logic hit);\n"
+    "  logic c = 1'b0;\n"
+    "  always_ff @(posedge clk) hit <= c;\n"
+    "  function automatic logic bump(logic a);\n    c = a;\n    return 1'b1;\n  endfunction\n"
+    "  function automatic logic g(logic b = bump(d));\n    return b;\n  endfunction\n"
+    "  a9: assert property (@(posedge clk) g());\n"
+    "endmodule\n"
+)
+
+
+def test_a_default_argument_that_writes_is_read(tmp_path):
+    """AA10: the worst result would be "proved"."""
+    d = Design(tmp_path / "d", {"leaf": DEFAULT, "top": TOP})
     v = d.vet()
     d.replace(v, "leaf", b"c = a;", b"c = ~a;")
     result = v.finish()
