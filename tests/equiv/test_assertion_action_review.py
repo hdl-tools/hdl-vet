@@ -7,6 +7,10 @@ AA3 A call counts as a system task only when its name is one system name (`$disp
 AA4 The system functions that only return a value are harmless inside an action, by their exact name:
     `$sformatf` (which writes nothing) does not stop the comparison, while `$sformat` (which writes its first
     argument) does. Found in the review: a prefix test refused `$sformatf`.
+AA5 An assertion inside a module counts only for that module and the modules above it: an edit in another
+    module, not above it, is compared as the logic says. Found while #50 was reviewed: nodes were told apart by
+    `id()` of pyslang wrappers, which are made anew on each visit, so assertions inside modules were taken for
+    assertions outside every module.
 """
 
 from __future__ import annotations
@@ -63,3 +67,22 @@ def test_sformat_writes_its_first_argument(tmp_path):
     d.replace(v, "leaf", b"s = d;", b"s = ~d;")
     result = v.finish()
     assert records(result) == [("leaf", "error")], result.report()
+
+
+PLAIN = "module plain (input logic a, output logic y);\n  assign y = a;\nendmodule\n"
+BOTH_TOP = (
+    "module top (input logic clk, input logic d, input logic a, output logic hit, output logic y);\n"
+    "  leaf u (.clk(clk), .d(d), .hit(hit));\n"
+    "  plain p (.a(a), .y(y));\n"
+    "endmodule\n"
+)
+
+
+def test_an_assertion_in_another_module_does_not_stop_the_proof(tmp_path):
+    """AA5."""
+    files = {"leaf": leaf('$error("%0d", $unit::bump(s));'), "plain": PLAIN, "top": BOTH_TOP}
+    d = Design(tmp_path / "d", files)
+    v = d.vet()
+    d.replace(v, "plain", b"assign y = a;", b"assign y = ~a;")
+    result = v.finish()
+    assert records(result) == [("plain", "refuted")], result.report()

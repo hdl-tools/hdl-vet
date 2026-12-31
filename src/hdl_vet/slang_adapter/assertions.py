@@ -67,6 +67,24 @@ def _action_writes(action: Any) -> bool:
     return False
 
 
+def _is_module(node: Any) -> bool:
+    return str(node.kind).endswith(".ModuleDeclaration")
+
+
+def _outside(root: Any) -> list[Any]:
+    """The nodes of `root` that are in no module. By a walk of its own: a set of `id`s of nodes would not hold,
+    as the wrapper of a node is made anew by each visit and an `id` is free again when it dies."""
+    found: list[Any] = []
+    todo = [root]
+    while todo:
+        node = todo.pop()
+        if not isinstance(node, pyslang.syntax.SyntaxNode) or _is_module(node):
+            continue
+        found.append(node)
+        todo.extend(reversed(list(node)))
+    return found
+
+
 def acting_assertions(design: Design) -> dict[str, tuple[Path, int]]:
     """For each module with an assertion (`expect` too) whose action writes: the file and line of the first one.
 
@@ -75,10 +93,8 @@ def acting_assertions(design: Design) -> dict[str, tuple[Path, int]]:
     """
     found: dict[str, tuple[Path, int]] = {}
     for tree in design._trees.values():
-        units = [n for n in _nodes(tree.root) if str(n.kind).endswith(".ModuleDeclaration")]
-        inside = {id(n) for unit in units for n in _nodes(unit)}
-        outer = [n for n in _nodes(tree.root) if id(n) not in inside]
-        for module, nodes in [*((u.header.name.valueText, _nodes(u)) for u in units), ("", outer)]:
+        units = [n for n in _nodes(tree.root) if _is_module(n)]
+        for module, nodes in [*((u.header.name.valueText, _nodes(u)) for u in units), ("", _outside(tree.root))]:
             for node in nodes:
                 if module not in found and type(node).__name__ in _STATEMENTS and _action_writes(node.action):
                     at = design._original(node.sourceRange.start)
