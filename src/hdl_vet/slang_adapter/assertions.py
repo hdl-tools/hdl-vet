@@ -15,19 +15,15 @@ _PRINT = frozenset(
     for stem in ("display", "write", "strobe", "monitor", "fdisplay", "fwrite", "fstrobe", "fmonitor")
     for radix in ("", "b", "o", "h")
 ) | {"$error", "$warning", "$info", "$fatal", "$finish", "$stop"}
-# System calls that write an argument.
-_WRITES: tuple[str, ...] = (
-    "$cast",
-    "$sformat",
-    "$swrite",
-    "$value$",
-    "$fscanf",
-    "$sscanf",
-    "$fgets",
-    "$fread",
-    "$ferror",
-)
-_WRITES += ("$readmem", "$random", "$urandom", "$dist_")
+# The system functions that only return a value, by their exact name. Any other one may write (`$sformat`,
+# `$cast`, `$sscanf`, `$value$plusargs`, a tool's own), so it is not on this list.
+_PURE_NAMES = """
+    sformatf time stime realtime clog2 bits size left right low high increment dimensions unpacked_dimensions
+    signed unsigned countones countbits onehot onehot0 isunknown sampled past rose fell stable changed itor rtoi
+    realtobits bitstoreal shortrealtobits bitstoshortreal typename ln log10 exp sqrt pow floor ceil sin cos tan
+    asin acos atan atan2 hypot sinh cosh tanh asinh acosh atanh
+"""
+_PURE = frozenset(f"${name}" for name in _PURE_NAMES.split())
 _PLAIN = frozenset({"EmptyStatementSyntax", "BlockStatementSyntax", "ExpressionStatementSyntax"})
 _STATEMENTS = frozenset({"ConcurrentAssertionStatementSyntax", "ImmediateAssertionStatementSyntax"})
 
@@ -45,7 +41,12 @@ def _text(node: Any) -> str:
 
 
 def _callee(node: Any) -> str:
-    return _text(node.left) if type(node).__name__ == "InvocationExpressionSyntax" else ""
+    """The name that `node` calls, or "". A system call is one system name: `$unit::f` and `$root.top.f` call
+    user functions, and are given a name that is in no list here (AA3)."""
+    if type(node).__name__ != "InvocationExpressionSyntax":
+        return ""
+    name = _text(node.left)
+    return name if type(node.left).__name__ == "SystemNameSyntax" or not name.startswith("$") else f"user {name}"
 
 
 def _action_writes(action: Any) -> bool:
@@ -61,7 +62,7 @@ def _action_writes(action: Any) -> bool:
             return True
         else:
             call = _callee(node)
-            if call and (not call.startswith("$") or call.startswith(_WRITES)):
+            if call and call not in _PRINT | _PURE:
                 return True
     return False
 
