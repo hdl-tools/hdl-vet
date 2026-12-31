@@ -1,10 +1,14 @@
-"""The assertions and covergroups of a design that may write logic, in an action or an expression (#263).
+"""The assertions and covergroups of a design, for the equivalence check.
 
-The reader of Yosys drops the action of an assertion, and the check does not see what a call in one writes.
+The reader of Yosys drops the action of an assertion, and the check does not see what a call in one writes
+(#263). It refuses the concurrent ones, unless they are left out (#50).
 """
 
 from __future__ import annotations
 
+import re
+from collections.abc import Iterator
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -28,12 +32,28 @@ _PURE_NAMES = """
     test$plusargs
 """
 _PURE = frozenset(f"${name}" for name in _PURE_NAMES.split())
+# what `blank_assertions` takes out, with how its text starts and ends (else the offsets are not those of the file)
+_BLANK = {
+    "ConcurrentAssertionStatementSyntax": rb"(?s)(\w+\s*:\s*)?(assert|assume|cover|restrict)\b[^`]*(;|\bend)",
+    "PropertyDeclarationSyntax": rb"(?s)property\b[^`]*\bendproperty(\s*:\s*\w+)?",
+    "SequenceDeclarationSyntax": rb"(?s)sequence\b[^`]*\bendsequence(\s*:\s*\w+)?",
+}
 _PLAIN = frozenset({"EmptyStatementSyntax", "BlockStatementSyntax", "ExpressionStatementSyntax"})
 _STATEMENTS = frozenset({"ConcurrentAssertionStatementSyntax", "ImmediateAssertionStatementSyntax"})
 # the other declarations that are read as an assertion is
 _DECLARED = frozenset({"DefaultDisableDeclarationSyntax", "CovergroupDeclarationSyntax"})
 # the declarations that an assertion reads by name
 _NAMED = frozenset({"PropertyDeclarationSyntax", "SequenceDeclarationSyntax", "LetDeclarationSyntax"})
+
+
+@dataclass
+class Assertions:
+    keep: bool = False  # something in or around an assertion can write, or gets no note: leave nothing out
+    concurrent: bool = False  # there is something that the reader of Yosys refuses
+    # file -> where it declares sequences: the reader refuses one in a module also when told to ignore it
+    sequences: dict[Path, set[int]] = field(default_factory=dict)
+    # module -> the text of each assertion of it, and of what they use by name (SA7)
+    texts: dict[str, list[str]] = field(default_factory=dict)
 
 
 def _nodes(root: Any) -> list[Any]:
@@ -255,6 +275,13 @@ def _declared(node: Any) -> str:
     return str((node.identifier if type(node).__name__ == "LetDeclarationSyntax" else node.name).valueText)
 
 
+def _units(design: Design) -> Iterator[tuple[str, list[Any]]]:
+    """The nodes of each module of each tree; "" for what is outside every module (a package, an interface, a file)."""
+    for tree in design._trees.values():
+        yield from ((u.header.name.valueText, _nodes(u)) for u in _nodes(tree.root) if _is_module(u))
+        yield "", _outside(tree.root)
+
+
 def acting_assertions(design: Design) -> dict[str, tuple[Path, int]]:
     """For each module with an assertion (`expect` too) or a covergroup that may write: the file and line of the
     first one.
@@ -294,3 +321,82 @@ def acting_assertions(design: Design) -> dict[str, tuple[Path, int]]:
                     path = design._buffer_path(at.buffer) or Path("?")
                     found[module] = (path, design._sm.getLineNumber(at))
     return found
+
+
+def assertions(design: Design) -> Assertions:
+    """What the trees of `design` hold, the included files too. Read from the syntax, not from the elaboration."""
+    # `acting_assertions` alone says what writes (SA3, SA5, AA7): a write anywhere keeps everything in
+    found = Assertions(keep=bool(acting_assertions(design)))
+    declared: dict[str, list[Any]] = {}  # the lets, functions, properties and sequences by name
+    reads: dict[str, set[str]] = {}  # module -> the names that its assertions read
+    defaults: dict[str, list[str]] = {}
+    for module, nodes in _units(design):
+        for node in nodes:
+            name, kind = type(node).__name__, str(node.kind).rpartition(".")[2]
+            if name in _NAMED:
+                declared.setdefault(_declared(node), []).append(node)
+            elif name == "FunctionDeclarationSyntax":
+                declared.setdefault(_last_name(node.prototype.name), []).append(node)
+            elif name in ("DefaultDisableDeclarationSyntax", "DefaultClockingReferenceSyntax") or (
+                name == "ClockingDeclarationSyntax" and _text(node).startswith("default ")
+            ):
+                defaults.setdefault(module, []).append(_text(node))
+                reads.setdefault(module, set()).update(_words(node))
+            if name == "CheckerDeclarationSyntax" or kind == "ExpectPropertyStatement":
+                found.keep = True  # not blanked, and a checker's arguments are not read
+            if name not in _STATEMENTS | {"PropertyDeclarationSyntax", "SequenceDeclarationSyntax"}:
+                continue
+            found.concurrent |= name != "ImmediateAssertionStatementSyntax"
+            if name == "SequenceDeclarationSyntax":
+                at = design._original(node.sourceRange.start)
+                path = design._buffer_path(at.buffer) or Path("?")
+                found.sequences.setdefault(path, set()).add(at.offset)
+            found.texts.setdefault(module, []).append(_text(node))
+            reads.setdefault(module, set()).update(_words(node))
+            found.keep |= not module  # SA6: outside every module a change would get no note
+    for module, texts in found.texts.items():
+        seen: set[str] = set()
+        todo = list(reads[module])
+        used: list[str] = defaults.get(module, [])
+        while todo:
+            word = todo.pop()
+            if word not in seen:
+                seen.add(word)
+                for node in declared.get(word, []):
+                    used.append(_text(node))
+                    todo.extend(_words(node))
+        texts.extend(sorted(used))
+    return found
+
+
+def _words(node: Any) -> set[str]:
+    """The identifiers that `node` holds."""
+    words: set[str] = set()
+    node.visit(lambda n: words.add(n.valueText) if isinstance(n, pyslang.parsing.Token) else None)
+    return words
+
+
+def blank_assertions(data: bytes) -> tuple[bytes, int]:
+    """`data` with its concurrent assertions, properties and sequences as blanks, the lines as they were, and the
+    number of sequence declarations that are blank now.
+
+    For a copy that only Yosys reads, after `assertions` said that none of them writes. A file that does not parse
+    by itself stays as it is, and so does text from a macro or with a directive inside: Yosys then refuses it.
+    """
+    # one character for one byte, so that the offsets of the tree are those of `data`
+    tree = pyslang.syntax.SyntaxTree.fromText(re.sub(r"[^\x00-\x7f]", "x", data.decode("latin-1")))
+    if list(tree.diagnostics):
+        return data, 0
+    out = bytearray(data)
+    sequences = 0
+    for node in _nodes(tree.root):
+        name = type(node).__name__
+        if name not in _BLANK:
+            continue
+        start, end = node.sourceRange.start.offset, node.sourceRange.end.offset
+        if re.fullmatch(_BLANK[name], data[start:end]):
+            out[start:end] = re.sub(rb"[^\r\n]", b" ", data[start:end])
+            if name == "ConcurrentAssertionStatementSyntax":
+                out[start] = ord(";")  # an empty statement, where one is needed
+            sequences += name == "SequenceDeclarationSyntax"
+    return bytes(out), sequences

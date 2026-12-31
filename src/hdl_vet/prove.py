@@ -43,7 +43,7 @@ from hdl_vet import equiv, equiv_pin, equiv_wrap
 from hdl_vet.enables import Enable, follow
 from hdl_vet.equiv_trees import Trees
 from hdl_vet.slang_adapter import AdapterError, Design, ModuleInfo
-from hdl_vet.slang_adapter.assertions import acting_assertions
+from hdl_vet.slang_adapter.assertions import Assertions, acting_assertions, assertions
 from hdl_vet.slang_adapter.typeparams import (
     is_default,
     other_type,
@@ -166,6 +166,7 @@ class Proof:
     records: list[Record] = field(default_factory=list)
     enables: list[Enable] = field(default_factory=list)
     outside: list[Outside] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)  # SA2: the modules whose assertions changed
 
 
 def prove(
@@ -203,6 +204,7 @@ def prove(
             reads.setdefault(module, why)
         ways = follow(session, design, [op for op in ops if op.kind in _ENABLED], _pin_proof(session, design, trees))
         memo: dict[str, bool] = {}
+        ignore, changed = _left_out(session, design, trees)
         for module in order:
             wrapped = equiv_wrap.has_interfaces(session, design, module)
             own = list(dict.fromkeys(op.enable for op in by_module[module] if op.kind in _ENABLED))
@@ -242,13 +244,46 @@ def prove(
                     kept,
                     wanted,
                     case,
+                    ignore,
                 )
                 for (params, wanted), case in zip(sets, cases, strict=True)
             ]
             # a wrapped module is never a black box above: its parent is compared with it inside, as before
             if not wrapped and ties and all(record.status == "proved" for record in done[module]):
                 inert[module] = ties  # a module with no enable is not inert: its parent is compared with it inside
-    return Proof([record for module in by_module for record in done[module]], ways.records, spared)
+    notes = [
+        f"equivalence {module}: its assertions changed and were not compared"
+        for module in by_module
+        if module in changed
+    ]
+    return Proof([record for module in by_module for record in done[module]], ways.records, spared, notes)
+
+
+def _left_out(session: Session, design: Design, trees: Trees) -> tuple[bool, set[str]]:
+    """Whether the comparisons leave the assertions out (#50), and then the modules whose assertions differ.
+
+    One answer for the whole design: an assertion anywhere that can write (SA3, SA5) or is declared outside every
+    module (SA6) keeps them all in.
+    """
+    try:
+        if not equiv.available():
+            return False, set()
+        # the plain readings, and those of Yosys (with SYNTHESIS) when the design depends on it
+        found = [assertions(known) for known in (session.baseline, design, *trees.synthesis(design))]
+    except Exception:
+        return False, set()  # not known: the assertions stay, and the reader of Yosys refuses them
+    gold, gate = found[-2:]
+    plain, yosys = _differ(found[0], found[1]), _differ(gold, gate)
+    if any(one.keep for one in found) or not (gold.concurrent or gate.concurrent):
+        return False, plain - yosys  # SA8: what only the plain reading holds is never compared
+    if any(one.sequences for one in found):
+        trees.blank([one.sequences for one in found[0::2]], [one.sequences for one in found[1::2]])
+    return True, plain | yosys
+
+
+def _differ(gold: Assertions, gate: Assertions) -> set[str]:
+    """The modules whose assertions, with what these use, are not the same in two readings."""
+    return {m for m in gold.texts.keys() | gate.texts.keys() if gold.texts.get(m) != gate.texts.get(m)}
 
 
 def _pin_proof(
@@ -358,6 +393,7 @@ def _judge(
     kept: dict[str, Answer],
     wanted: dict[str, str],
     case: equiv_wrap.Case | None = None,  # a module with interface ports: the top is its wrapper
+    ignore_assertions: bool = False,
 ) -> Record:
     labels = list(dict.fromkeys(op.label for op in ops))  # a module with several raw splices has one label
     waivers = list(dict.fromkeys((op.label, op.waiver) for op in ops if op.waiver is not None))
@@ -405,10 +441,13 @@ def _judge(
                     sorted(wanted.items()),  # the full types: one printed name can stand for several (Q3)
                     sorted(tie),
                     sorted(same),
+                    ignore_assertions,
                     {k: sorted(v) for k, v in sorted(more.get("inert", {}).items())},
                 ]
             )
             if key not in kept:
+                if ignore_assertions:
+                    more["ignore_assertions"] = True
                 got = equiv.check(gold, gate, top, params=values, tie=tie, same=same, **more)
                 if got.status == "refuted" or (got.status == "proved" and not got.undefined_seen):  # R3, R5
                     kept[key] = SimpleNamespace(
@@ -425,6 +464,13 @@ def _judge(
             used = {}
             answer = ask()
         status, detail, seen = answer.status, trees.clean(answer.detail), answer.undefined_seen
+        # what the reader of Yosys says of a sequence that is still there names a line of its own source
+        if ignore_assertions and trees.unblanked and status == "error" and "Feature unimplemented" in detail:
+            files = ", ".join(trees.unblanked)
+            detail = (
+                f"the assertions in {files} could not be left out, so the module is not compared: a sequence "
+                "there is from a macro or has a directive inside, or the file does not parse by itself"
+            )
     except Exception as exc:
         status, detail = "error", f"the check could not be run: {type(exc).__name__}: {exc}"
         used = {}

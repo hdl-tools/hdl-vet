@@ -919,6 +919,7 @@ class Session:
                 equivalence=records,
                 enables=found.enables,
                 outside=found.outside,
+                notes=list(found.notes),
             )
 
         files = {p: self._text[p] for p in changed}
@@ -967,6 +968,7 @@ class Session:
             equivalence=records,
             enables=found.enables,
             outside=found.outside,
+            notes=list(found.notes),
         )
 
     def _run_proof(self, proof: Callable[[Session, Design], Proof] | None, design: Design, failed: list[str]) -> Proof:
