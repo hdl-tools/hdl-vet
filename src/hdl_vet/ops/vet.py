@@ -155,7 +155,13 @@ class Vet(_RawOps, _ScopeOps, _PlanOps, _HierOps):
         except ParseLimitError as e:
             raise VetError(f"finish: {e}") from e
         self._cancel(seen[0] if seen else None)
-        return replace(result, notes=self._kept_notes(seen) + self._lint_notes(result))
+        return replace(result, notes=self._all_notes(result, seen))
+
+    def _all_notes(self, result: Result, seen: list[Design]) -> list[str]:
+        """The notes of the operations, of the equivalence check and of the linters."""
+        notes = self._kept_notes(seen)
+        self._kept += [(len(self.notes), text) for text in result.notes]  # the command line prints these too
+        return notes + result.notes + self._lint_notes(result)
 
     def _notes_since(self, first: int) -> list[str]:
         """The notes of the last `finish` or `check` that operations from number `first` of `self.notes` made."""
@@ -206,7 +212,7 @@ class Vet(_RawOps, _ScopeOps, _PlanOps, _HierOps):
             except ParseLimitError as e:
                 raise VetError(f"check: {e}") from e
             self._cancel(seen[0] if seen else None)
-            return replace(result, notes=self._kept_notes(seen) + self._lint_notes(result))
+            return replace(result, notes=self._all_notes(result, seen))
         finally:
             self._dirty, self._all, self._added = dirty, everything, added
             self._seen = self.session.reloads

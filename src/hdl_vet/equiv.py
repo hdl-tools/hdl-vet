@@ -240,10 +240,13 @@ def check(
     tie: Mapping[str, int] | None = None,
     same: Iterable[str] = (),
     inert: Mapping[str, Sequence[str]] | None = None,
+    ignore_assertions: bool = False,
     timeout: float = 300.0,
 ) -> Result:
     """Compare `module` of `gold` (before) with `module` of `gate` (after).
 
+    With `ignore_assertions`, the reader leaves the assertions of both sides out (#50); the caller says so only
+    when none of them can write logic (`hdl_vet.slang_adapter.assertions`).
     Raises TypeError or ValueError only for a wrong call. Every other problem is an answer
     with the status "error".
     """
@@ -283,7 +286,10 @@ def check(
             wrong = _unknown_parameters(gold, gate, module, clean_params)
             if wrong is not None:
                 return done("error", wrong)
-            return _run_child(gold, gate, module, clean_params, clean_tie, clean_same, clean_inert, timeout, done)
+            extra = {"ignore_assertions": True} if ignore_assertions else None
+            return _run_child(
+                gold, gate, module, clean_params, clean_tie, clean_same, clean_inert, timeout, done, extra
+            )
         except OSError as exc:
             return done("error", f"cannot run the check: {exc}")
 
@@ -619,7 +625,12 @@ _MEMORY_PASSES = (
 
 
 def _read_lines(
-    listing: str, module: str, params: Mapping[str, str], same: Sequence[str], hierarchy_json: str
+    listing: str,
+    module: str,
+    params: Mapping[str, str],
+    same: Sequence[str],
+    hierarchy_json: str,
+    ignore_assertions: bool,
 ) -> list[str]:
     """Read one side and make it plain logic: flops and gates, no memories.
 
@@ -630,6 +641,7 @@ def _read_lines(
     """
     flags = " ".join(f"-G {name}={value}" for name, value in params.items())
     keep = " --keep-hierarchy" if same else ""
+    keep += " --ignore-assertions" if ignore_assertions else ""
     lines = [f"read_slang -j 1{keep}{' ' + flags if flags else ''} -f {listing} --top {module}"]
     if same:
         # slang names the copy of a module for each instance `NAME$parent.instance`.
@@ -651,11 +663,11 @@ def _read_lines(
     return lines
 
 
-def ports_script(module: str, params: Mapping[str, str], same: Sequence[str]) -> str:
+def ports_script(module: str, params: Mapping[str, str], same: Sequence[str], ignore_assertions: bool = False) -> str:
     """Read both sides once: write the netlist of each as JSON (for the checks) and as RTLIL (for the proof)."""
     lines: list[str] = []
     for side in ("gold", "gate"):
-        lines += _read_lines(f"{side}.f", module, params, same, f"{side}_h.json")
+        lines += _read_lines(f"{side}.f", module, params, same, f"{side}_h.json", ignore_assertions)
         lines += [f"write_json {side}.json", f"write_rtlil {side}.il", "design -reset"]
     return "\n".join(lines) + "\n"
 
@@ -1399,7 +1411,8 @@ def _decide(spec: Mapping[str, Any]) -> tuple[str, str]:
     params: dict[str, str] = spec["params"]
     same: list[str] = spec["same"]
     inert: dict[str, list[str]] = spec.get("inert", {})
-    code, log = _run_yosys(ports_script(module, params, sorted({*same, *inert})), "ports")
+    script = ports_script(module, params, sorted({*same, *inert}), spec.get("ignore_assertions", False))
+    code, log = _run_yosys(script, "ports")
     if code != 0:
         return "error", _problem(log)
     net = _two_drivers(log)

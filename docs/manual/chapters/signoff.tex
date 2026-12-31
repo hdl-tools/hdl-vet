@@ -230,6 +230,12 @@ module. The rules of a comparison are these:
 \item hdl-vet ties to 0 the enable of every override in the module. It ties to 0 also each
   enable that the module carries up from a child (section~\ref{sec:enable}). A raw splice has
   no enable. A module with raw splices and no enable has no tie: it must be equal as it is.
+\item The check leaves the concurrent assertions out on both sides. These are
+  \code{assert property}, \code{assume property} and \code{cover property}, with their
+  \code{property} and \code{sequence} declarations. It then leaves the immediate
+  assertions out too. When they, or what they use by name, differ between the
+  sides, a note starts with
+  \code{equivalence MODULE:}. It says that the assertions changed and were not compared.
 \item All other edits of the run in the module are part of the edited module. A new input
   must have no effect. A changed connection counts as a change of behaviour.
 \item hdl-vet does not look into a child module when nothing changed in it or below it.

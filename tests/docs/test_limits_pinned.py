@@ -7,9 +7,9 @@ tool cannot drift apart again without a test that fails.
 
 RULES
 
-P1  A `specify` block and a covergroup do not stop the comparison: a harmless edit beside one is
-    "proved". A property with an assertion and a `fork` do: the answer is "error". (The chapter
-    said "error" for all four.)
+P1  A `specify` block, a covergroup and (since #50) a property with an assertion do not stop the
+    comparison: a harmless edit beside one is "proved". A `fork` does: the answer is "error". (The
+    chapter said "error" for all four.)
 P2  A change in the text of a `$display` is not seen: it is "proved". A change of a delay is
     "error", because the reader refuses the delay. A change of the value that an `initial` block
     gives is never "proved". (The chapter said that none of the three is seen.)
@@ -70,7 +70,7 @@ BASE = "module top (input logic clk, input logic a, output logic y);\n  assign y
 CONSTRUCTS = {
     "specify": ("  specify\n    (a => y) = 1;\n  endspecify", "proved"),
     "covergroup": ("  covergroup cg @(posedge clk);\n    coverpoint a;\n  endgroup\n  cg c = new;", "proved"),
-    "property": ("  property p; @(posedge clk) a; endproperty\n  assert property (p);", "error"),
+    "property": ("  property p; @(posedge clk) a; endproperty\n  assert property (p);", "proved"),
     "fork": ("  initial begin\n    fork\n      #1;\n    join\n  end", "error"),
 }
 

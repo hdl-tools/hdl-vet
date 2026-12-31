@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from hdl_vet import equiv
 from hdl_vet.slang_adapter import AdapterError, Design
+from hdl_vet.slang_adapter.assertions import blank_assertions
 from hdl_vet.slang_adapter.typeparams import (
     cannot_compare,
     define_types,
@@ -51,6 +52,7 @@ class Trees:
         self._copies = 0
         self._named: str | None = None
         self._synth: tuple[Design, ...] | None = None
+        self.unblanked: list[str] = []  # the files whose sequence declarations `blank` could not take out
         self._defaults: dict[str, dict[str, tuple[str, str]]] = {}
 
     def digest(self) -> str:
@@ -109,6 +111,32 @@ class Trees:
         if self._pair is None:
             self._pair = (self._write("gold", False), self._write("gate", True))
         return self._pair
+
+    def blank(self, gold: Sequence[dict[Path, set[int]]], gate: Sequence[dict[Path, set[int]]]) -> None:
+        """Take the assertions out of the written copies of both sides (#50); never of the user's files.
+
+        `gold` and `gate` say for each reading of a side where each file declares sequences.
+        """
+        self.sources()
+        root, unblanked = self._session.layout_root.resolve(), set()
+        for side, readings in (("gold", gold), ("gate", gate)):
+            folder = (self._folder / side).resolve()
+            declared: dict[str, set[int]] = {}
+            for reading in readings:
+                for path, places in reading.items():
+                    real = path.resolve()  # a reading of Yosys is of a copy
+                    base = folder if real.is_relative_to(folder) else root
+                    name = real.relative_to(base).as_posix() if real.is_relative_to(base) else path.name
+                    declared.setdefault(name, set()).update(places)
+            for path in folder.rglob("*"):
+                if path.is_file():
+                    data, blanked = blank_assertions(path.read_bytes())
+                    path.write_bytes(data)
+                    name = path.relative_to(folder).as_posix()
+                    if blanked >= len(declared.get(name, ())):
+                        declared.pop(name, None)
+            unblanked |= set(declared)
+        self.unblanked = sorted(unblanked)
 
     def wrapped(self, gold: str, gate: str) -> tuple[equiv.Source, equiv.Source]:
         """Both sides with one more file at the end of the list: the text `gold` and the text `gate`."""
