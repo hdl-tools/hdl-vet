@@ -98,6 +98,11 @@ Items that say so were not checked by a test.
     %   tests/equiv/test_assertions_left_out.py::test_an_assertion_that_writes_logic_is_not_left_out,
     %   tests/equiv/test_assertions_left_out_review.py::test_a_write_in_a_condition_is_not_dropped,
     %   tests/equiv/test_assertions_left_out_review.py::test_a_property_outside_a_module_keeps_everything
+  \item The note about changed assertions follows the declarations of the module itself. Three
+    kinds of parameter can change what an assertion says with no note. These are one that a
+    parent sets, one of a package, and one that only decides whether an assertion is there.
+    A declaration that holds two parameters gives the note for a change of either one.
+    % pinned: tests/equiv/test_assertion_notes.py::test_a_parameter_only_an_assertion_uses_is_noted
   \item A module with a type parameter at another type than its default is compared at
     that type. A type parameter in the body of the module, or with its default in
     a macro or with no default, gives \code{error}. Two types are the same when they match

@@ -334,7 +334,7 @@ def assertions(design: Design) -> Assertions:
     for module, nodes in _units(design):
         for node in nodes:
             name, kind = type(node).__name__, str(node.kind).rpartition(".")[2]
-            if name == "ParameterDeclarationSyntax":
+            if name in ("ParameterDeclarationSyntax", "TypeParameterDeclarationSyntax"):
                 for declarator in node.declarators:
                     params.setdefault((module, declarator.name.valueText), []).append(node)
             if name in _NAMED:
