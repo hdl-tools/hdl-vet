@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import tempfile
 from collections.abc import Mapping, Sequence
@@ -46,6 +47,28 @@ def filelist_text(session: Session, here: Path, added: Sequence[str] = (), prefi
     return "\n".join(lines) + "\n"
 
 
+def _filelist_place(session: Session) -> Path:
+    """The path of the file list in the output tree."""
+    path = session.filelist_path
+    return path.relative_to(session.layout_root) if within(path, session.layout_root) else Path(path.name)
+
+
+def _refuse_unfaithful(session: Session, added: Sequence[str]) -> None:
+    """Refuse what a tool would read other than written: a list line has no quoting (#254)."""
+    fl = session.filelist
+    here = (session.layout_root / _filelist_place(session)).parent
+    paths = [*fl.files, *(session.layout_root / name for name in added)]
+    written = [("path", _rel(p, here), r"""[\s"'$]""") for p in paths]
+    written += [("include directory", _rel(d, here), r"""[\s"'$+]""") for d in fl.incdirs]
+    written += [("define", n if v is None else f"{n}={v}", r"""[\s"'$]""") for n, v in fl.defines.items()]
+    for kind, text, unsafe in written:
+        if re.search(unsafe, text):
+            raise OutputError(
+                f"refusing to write: the {kind} {text!r} holds a blank, a quote, `$` or (in an include "
+                "directory) `+`, and tools read such a file list differently"
+            )
+
+
 def _sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -66,8 +89,7 @@ def write_sources(session: Session, files: Mapping[Path, bytes], added: Mapping[
         to.write_bytes(data)
     for inc in session.filelist.incdirs:
         (dest / inc.relative_to(root)).mkdir(parents=True, exist_ok=True)
-    fl_path = session.filelist_path
-    fl_rel = fl_path.relative_to(root) if within(fl_path, root) else Path(fl_path.name)
+    fl_rel = _filelist_place(session)
     (dest / fl_rel).parent.mkdir(parents=True, exist_ok=True)
     (dest / fl_rel).write_bytes(filelist_text(session, (root / fl_rel).parent, list(added)).encode())
     return fl_rel
@@ -96,6 +118,7 @@ def write_tree(
             if any(target.iterdir()) and not force:
                 raise OutputError(f"{out}: exists and is not empty (use --force to replace it)")
 
+        _refuse_unfaithful(session, list(result.added))
         target.parent.mkdir(parents=True, exist_ok=True)
         tmp = Path(tempfile.mkdtemp(prefix=".hdl-vet-", dir=target.parent))
         fl_rel = write_sources(session, result.files, result.added, tmp)
