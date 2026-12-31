@@ -43,6 +43,7 @@ from hdl_vet import equiv, equiv_pin, equiv_wrap
 from hdl_vet.enables import Enable, follow
 from hdl_vet.equiv_trees import Trees
 from hdl_vet.slang_adapter import AdapterError, Design, ModuleInfo
+from hdl_vet.slang_adapter.assertions import acting_assertions
 from hdl_vet.slang_adapter.typeparams import (
     is_default,
     other_type,
@@ -198,6 +199,8 @@ def prove(
         kept = answers if answers is not None else {}
         for module, why in trees.cannot(design, list(by_module)).items():
             reads.setdefault(module, why)
+        for module, why in _acting(session, design, trees, list(by_module)).items():
+            reads.setdefault(module, why)
         ways = follow(session, design, [op for op in ops if op.kind in _ENABLED], _pin_proof(session, design, trees))
         memo: dict[str, bool] = {}
         for module in order:
@@ -261,6 +264,8 @@ def _pin_proof(
         try:
             if not equiv.available() or _read_from_outside(session, design, [parent]):
                 return None
+            if _acting(session, design, trees, [parent]):  # #263: an action can drive the pin
+                return None
             if trees.cannot(design, [parent]):  # S2, S3: the proof reads the parent at its default types, as hdl-vet
                 return None
             # E16, E17: Yosys reads other text than a simulator does; a define value with a macro use may be `__FILE__`
@@ -284,6 +289,36 @@ def _pin_proof(
             return None
 
     return proof
+
+
+def _acting(session: Session, design: Design, trees: Trees, modules: Sequence[str]) -> dict[str, str]:
+    """For each module of `modules` that reads an assertion whose action writes, on either side: why (#263).
+
+    The reader of Yosys drops the action, so such a module is never proved and never refuted. A module reads its
+    own assertions, those of every module below it, and those outside every module.
+    """
+    found: dict[str, str] = {}
+    try:
+        # the input design first: its line numbers are those of the user's files (no header line)
+        for known in (session.baseline, design, *trees.synthesis(design)):
+            acting = acting_assertions(known)
+            if not acting:
+                continue
+            paths = {path: snap.module for path, snap in known.snapshot().items()}
+            for module in modules:
+                mine = tuple(f"{path}." for path, name in paths.items() if name == module)
+                for name in [module, *(n for p, n in paths.items() if p.startswith(mine)), ""]:
+                    if name in acting:
+                        file, line = acting[name]
+                        root = session.layout_root  # a reading of Yosys is of a copy: `clean` names its file
+                        inside = file.is_relative_to(root)
+                        where = file.relative_to(root).as_posix() if inside else trees.clean(file.as_posix())
+                        why = f"the check does not read what the assertion writes at {where}:{line}"
+                        found.setdefault(module, why)
+                        break
+    except Exception as exc:
+        return dict.fromkeys(modules, f"the assertions of the design could not be read: {exc}")
+    return found
 
 
 def _children(design: Design, module: str) -> set[str]:
