@@ -143,3 +143,136 @@ A saved session holds no \code{"cancelled"}. \code{vet.notes} is the list of not
   \code{"group"} when a group is open, and \code{None} in all other cases. The command
   line uses it to refuse a script that leaves a block open.
 \end{entry}
+
+\section{Bus indices of a design from hdl-bag}
+\label{sec:bag}
+
+A script can ask which slave port of a bus a slave is connected to. The class
+\code{hdl_vet.bag.Bag} reads this from the design that the session was started on. You
+build it with \code{Bag(vet)}. It reads only, and it queues no edit. The edits of the
+script do not change its answers. hdl-vet does not import hdl-bag.
+% pinned: tests/core/test_bag.py::test_the_helper_reads_the_start_and_queues_nothing
+
+A bus is an instance \code{u_<bus>} of a module with an integer parameter \code{NoSlaves},
+as the bus templates of hdl-bag have. Its slave ports are the output ports whose name starts
+with \code{m_}. A continuous assignment beside the instance takes an element of the net on
+such a port.
+The index of the element is a constant, and the left side is a named signal. Other ports,
+such as those for the masters, give no index.
+% pinned: tests/core/test_bag_review.py::test_a_master_is_not_a_slave,
+% pinned: tests/core/test_bag_review.py::test_an_instance_without_no_slaves_is_not_a_bus
+
+Such a port gives an index only when its outer range is \code{[NoSlaves-1:0]}.
+% pinned: tests/core/test_bag_review.py::test_an_m_port_of_another_width_gives_no_index
+
+Every read of a net on an \code{m_} port must be such a plain assignment. The connection
+to the port is the only other use. Any other read makes the bus unreadable, for example
+one in an \code{always} block, in a condition or through \code{u_aon.m_psel}. Then
+\code{bag.buses()} does not list the bus, and \code{slave_index} refuses its slaves.
+% pinned: tests/core/test_bag_review.py::test_a_read_that_is_not_a_tap_refuses_the_bus,
+% pinned: tests/core/test_bag_review.py::test_the_connection_itself_is_not_a_tap
+
+The helper counts these reads in the whole design. A nested module, a program, a checker
+or a port expression of a module header counts too.
+% pinned: tests/core/test_bag_review.py::test_a_read_anywhere_in_the_design_counts
+A bus net that is also a port of its module makes the bus unreadable. A hierarchical
+name from another module does the same.
+% pinned: tests/core/test_bag_review.py::test_a_bus_net_that_is_a_port_makes_the_bus_unreadable,
+% pinned: tests/core/test_bag_review.py::test_a_hierarchical_read_from_another_module_makes_the_bus_unreadable
+The left side of the assignment must be declared directly in the module of the instance.
+A left side in a generate block makes the bus unreadable.
+% pinned: tests/core/test_bag_review.py::test_a_tap_in_a_generate_block_is_not_the_slave
+The left side must also be a variable, not a net such as a \code{wire}. Nothing else
+in the design can write it, and \code{force} counts as a write.
+% pinned: tests/core/test_bag_review.py::test_a_left_side_with_another_writer_is_not_a_tap
+The header of the module of the instance has no port of the form \code{.name(expr)}.
+% pinned: tests/core/test_bag_review.py::test_a_named_header_port_makes_the_bus_unreadable
+That module also has no \code{specify} block, because a timing check in it can write a signal.
+% pinned: tests/core/test_bag_review.py::test_a_specify_block_makes_the_bus_unreadable
+The bus is also unreadable when such a net is a port of its module, or when another module
+reads it by a hierarchical name.
+% pinned: tests/core/test_bag_review.py::test_a_bus_net_that_is_a_port_makes_the_bus_unreadable,
+% pinned: tests/core/test_bag_review.py::test_a_hierarchical_read_from_another_module_makes_the_bus_unreadable
+
+The helper reads the constant by its value, also when it has a size.
+% pinned: tests/core/test_bag_review.py::test_a_sized_constant_index_is_read_by_its_value
+The index is a position only when the instance connects the whole net by name. The net
+and the port must have the same outer packed range \code{[N-1:0]}. Otherwise
+\code{bag.buses()} does not list the bus, and \code{slave_index} refuses its slaves.
+% pinned: tests/core/test_bag_review.py::test_a_select_that_is_not_a_position_is_refused,
+% pinned: tests/core/test_bag_review.py::test_a_port_with_a_low_bound_is_refused
+
+\begin{itemize}
+\item \code{bag.buses()} gives the sorted names of the buses.
+% pinned: tests/core/test_bag.py::test_the_buses_are_found
+\item \code{bag.bus_path(bus)} gives the hierarchical path of the instance of the bus.
+% pinned: tests/core/test_bag.py::test_the_buses_are_found
+\item \code{bag.slave_index(slave, bus=None)} gives the index of the slave port.
+% pinned: tests/core/test_bag.py::test_a_slave_index_is_read_from_the_design,
+% pinned: tests/core/test_bag.py::test_the_indices_match_the_port_map_of_hdl_bag
+\end{itemize}
+
+The name of the left side has one of these forms:
+\begin{itemize}
+\item \code{<slave>_<protocol>_<signal>}
+\item \code{<bus>_2_<slave>_<signal>}
+\item \code{<bus>_2_<slave>_<protocol>_<signal>}
+\item \code{<bus>_<adapter>_2_<slave>_<signal>}
+\item \code{<bus>_<adapter>_2_<slave>_<protocol>_<signal>}
+\end{itemize}
+The signal is the name of the \code{m\_} port without \code{m\_} and without the \code{\_o}
+of hdl-bag, for example \code{psel}. The protocol
+is \code{ahb}, \code{apb}, \code{apb3}, \code{apb4}, \code{axi} or \code{axil}.
+% pinned: tests/core/test_bag_review.py::test_a_prefix_of_a_slave_name_is_not_the_slave,
+% pinned: tests/core/test_bag_review.py::test_a_bridge_name_with_one_reading_is_found,
+% pinned: tests/core/test_bag_review.py::test_the_plain_form_needs_its_protocol_part
+
+A name is read in every one of these forms. A name with more than one reading names no
+slave. Every slave that it could name is refused on that bus. For example,
+\code{ahb_bus_2_br_ahb_psel} can name \code{br_ahb} or \code{br}.
+% pinned: tests/core/test_bag_review.py::test_a_name_with_two_readings_names_no_slave,
+% pinned: tests/core/test_bag_review.py::test_an_ambiguous_name_refuses_the_slave_it_could_name
+
+Every such name of a bus must have at least one reading, or the bus is unreadable. A name
+that starts with \code{unused\_} is a sink of hdl-bag and needs none. A form that the
+helper does not know therefore makes the bus unreadable.
+% pinned: tests/core/test_bag_review.py::test_a_tap_with_no_reading_makes_the_bus_unreadable,
+% pinned: tests/core/test_bag_review.py::test_an_unused_sink_needs_no_reading,
+% pinned: tests/core/test_bag_review.py::test_the_signal_part_is_the_port_name
+
+hdl-bag lets a user change the templates of these names. The helper does not read the
+templates, so it knows only the forms above.
+
+The index is the bus port whose signal in the wrapper has the name of the slave. hdl-bag
+connects the slave outside the wrapper. The helper does not check what the outside does
+with that signal.
+% pinned: tests/core/test_bag.py::test_a_slave_index_is_read_from_the_design
+
+A bus takes its name from its instance, without the \code{u_}.
+hdl-bag names an
+instance after the bus, unless the specification sets another RTL name. So
+\code{bag.buses()} can give a name that differs from the bus of the specification.
+
+The helper does not know other forms of names. For example, it does not find a name
+such as \code{psel_apb4_timer}, or a member of an interface.
+% pinned: tests/core/test_bag.py::test_what_is_not_found_is_refused
+
+One unreadable bus also has an effect on calls without \code{bus}. The slave could be on
+that bus too, so \code{slave_index} then refuses every slave. Give \code{bus} to ask
+about a bus that can be read.
+% pinned: tests/core/test_bag_review.py::test_without_the_bus_an_unreadable_bus_refuses
+
+\code{BagError} is a subclass of \code{VetError}. Its message starts with \code{bag: }.
+The helper raises it in these cases:
+\begin{itemize}
+\item It finds no such bus or slave.
+% pinned: tests/core/test_bag.py::test_what_is_not_found_is_refused
+\item The slave is on more than one bus, and you give no \code{bus}.
+% pinned: tests/core/test_bag.py::test_a_slave_on_two_buses_needs_the_bus
+\item A select for the slave is not a position, as above.
+% pinned: tests/core/test_bag_review.py::test_a_select_that_is_not_a_position_is_refused
+\item The signals of the slave name two indices.
+% pinned: tests/core/test_bag.py::test_two_indices_for_one_slave_are_refused
+\item You ask for the path of a bus that has more than one instance.
+% pinned: tests/core/test_bag.py::test_the_path_of_a_bus_with_two_instances_is_refused
+\end{itemize}
