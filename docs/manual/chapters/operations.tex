@@ -661,7 +661,13 @@ before it changes anything.
   \begin{itemize}
   \item a path that is the top alone, does not start at the top module, or names an
     instance that does not exist
-  \item a segment with an index, instances in generate blocks and instance arrays
+  \item an instance array on the path, or a module on the path that has one
+  \item a generate block without a name on the path, or a path that ends at a block
+  \item two statements of one name, such as both branches of an \code{if} with one block
+    name
+  \item a generate statement of a module on the path that has no elaborated copy
+  \item a \code{name}, \code{signal} or parameter that a generate block around the
+    instance declares or imports
   \item a \code{signal} that is an interface port
   \item a signal with unpacked dimensions
   \item a module on the path that the design instantiates more than once
@@ -672,6 +678,12 @@ before it changes anything.
   \code{all_instances=True}. It always refuses an output, because several copies then
   drive one net. With \code{all_instances=True}, the operation connects every instance of
   each module on the path. Each of these instances must be in a module of the path.
+\item[Generate blocks] The path can go through generate blocks that have a name, as the
+  design names them: \code{top.m.g\_if.u}, or \code{top.m.g\_lp[1].u} for a step of a
+  loop. The operation edits the one statement of the instance, so it connects every copy.
+  A loop with more than one copy needs \code{all\_instances=True}.
+  % pinned: tests/ops/test_punch_generate.py::test_an_input_through_a_named_if_block,
+  %   tests/ops/test_punch_generate.py::test_a_step_of_a_loop_needs_all_instances
 \item[Again] A second identical call skips every piece. If a path is partly
   punched, the operation completes it. If the output signal has the same name as an
   existing output port of $M_n$, the operation does not edit $M_n$.

@@ -263,6 +263,24 @@ class _SnapshotOps(_DesignHost):
     def elaborated_instance_count(self) -> int:
         return len(self._instances())
 
+    def declared_in_blocks(self, path: str, name: str) -> bool:
+        """True when a generate block around the instance at `path` declares or imports `name`."""
+        sk = pyslang.ast.SymbolKind
+        parts = path.split(".")
+        for k in range(len(parts) - 1, 0, -1):
+            scope = self._comp.getRoot().lookupName(".".join(parts[:k]))
+            if scope is None or scope.kind not in (sk.GenerateBlock, sk.GenerateBlockArray):
+                return False  # the instance that holds the blocks
+            if scope.kind == sk.GenerateBlockArray:
+                continue
+            if scope.find(name) is not None:
+                return True
+            for m in scope:
+                imported = m.kind in (sk.WildcardImport, sk.ExplicitImport) and m.package is not None
+                if imported and m.package.find(name) is not None:
+                    return True
+        return False
+
     def snapshot(self) -> dict[str, InstanceSnap]:
         if self._snap is None:
             self._snap = self._build_snapshot()
