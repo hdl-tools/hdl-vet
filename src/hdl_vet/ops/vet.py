@@ -49,6 +49,7 @@ _PAIR = {
     "add_assign": ("assign", 1),
     "remove_assign": ("assign", -1),
     "add_port": ("port", 1),
+    "add_interface_port": ("port", 1),
     "remove_port": ("port", -1),
     "add_param": ("param", 1),
     "remove_param": ("param", -1),

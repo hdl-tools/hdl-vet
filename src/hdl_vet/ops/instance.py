@@ -199,13 +199,25 @@ class Instance:
         names = {*host.param_kinds, *host.other_names}
         v._refuse_conditional("connect", self._mod, str(expr))
         v._refuse_member("connect", self._mod, inst.module, port)
+        logic = not is_wiring(str(expr), names, {*host.resolved(), *v._added.get(host.name, {})})
+        if logic:
+            # a port that the input design lacks, tied to a bare interface instance or interface port of the
+            # host: wiring, not compared until logic uses it (#60, decision 18)
+            base = v.session.baseline_snapshot()
+            words = tokens(str(expr))
+            # `bus_if bus` reads like a variable port in the syntax, so the compiler says what it is
+            new = len(words) == 1 and all(p in base and port not in base[p].ports for p in paths)
+            if new and port in v.session.loaded.interface_ports(inst.module):
+                ifaces = v.session.loaded.interfaces()
+                bare = {i.name for i in host.instances if i.module in ifaces}
+                logic = words[0] not in bare | v.session.loaded.interface_ports(host.name)
         v._logic_commit(
             self._plan_connect(inst, im, paths, port, expr, was),
             f"connect {self.target}",
             self._mod,
             f"connect {self.target}.{port}",
             waiver,
-            not is_wiring(str(expr), names, {*host.resolved(), *v._added.get(host.name, {})}),
+            logic,
         )
 
     def _plan_connect(

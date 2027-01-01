@@ -54,18 +54,34 @@ def _ev_add_file(session: Session, a: tuple[Any, ...], design: Design) -> str | 
     return f"add_file {name}: none of its modules is instantiated"
 
 
-def _ev_add_port(session: Session, a: tuple[Any, ...], design: Design) -> str | None:
+def _ev_add_port(session: Session, a: tuple[Any, ...], design: Design, op: str = "add_port") -> str | None:
     mod, name, decl, width = a
     m = _module_of(design, mod)
     if m is None:
-        return _MISSING.format(f"add_port {mod} {name}")
+        return _MISSING.format(f"{op} {mod} {name}")
     port = next((p for p in m.ports if p.name == name), None)
     if port is None:
-        return f"add_port {mod} {name}: port not found in the final design"
+        return f"{op} {mod} {name}: port not found in the final design"
     text = session.text(m.path)[port.start : port.end].decode("utf-8", errors="replace")
     if not _same(text, decl):
-        return f"add_port {mod} {name}: expected {short(decl)}, found {short(text)}"
-    return _width_failure(f"add_port {mod} {name}", design, mod, name, width)
+        return f"{op} {mod} {name}: expected {short(decl)}, found {short(text)}"
+    return _width_failure(f"{op} {mod} {name}", design, mod, name, width)
+
+
+def _ev_add_interface_port(session: Session, a: tuple[Any, ...], design: Design) -> str | None:
+    found = _ev_add_port(session, a, design, "add_interface_port")
+    if found is not None:
+        return found
+    mod, name = a[0], a[1]
+    # the top has no parent, so it counts as unconnected too
+    bare = [p for p, s in sorted(design.snapshot().items()) if s.module == mod and not s.connections.get(name)]
+    if bare:
+        return f"add_interface_port {mod} {name}: the port has no connection in {', '.join(bare)}"
+    kind = "interface " + a[2].rpartition(" ")[0]  # `bus_if.mp bus`: "interface bus_if.mp"
+    other = [p for p, s in sorted(design.snapshot().items()) if s.module == mod and s.port_types.get(name) != kind]
+    if other:
+        return f"add_interface_port {mod} {name}: the port is not {short(kind)} in {', '.join(other)}"
+    return None
 
 
 def _ev_add_param(session: Session, a: tuple[Any, ...], design: Design) -> str | None:
@@ -261,6 +277,7 @@ def _ev_replace_module(session: Session, a: tuple[Any, ...], design: Design) -> 
 _EVALUATORS: dict[str, tuple[Callable[[Session, tuple[Any, ...], Design], str | None], int]] = {
     "add_file": (_ev_add_file, 2),
     "add_port": (_ev_add_port, 4),
+    "add_interface_port": (_ev_add_interface_port, 4),
     "add_param": (_ev_add_param, 4),
     "add_wire": (_ev_add_wire, 4),
     "add_assign": (_ev_add_assign, 3),

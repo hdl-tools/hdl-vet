@@ -136,6 +136,46 @@ class Module:
         v._refuse_conditional("add_port", mod, type, True)
         v._commit(v._plan_add_port(mod, name, decl, info, paths, _judged_width(width)))
 
+    def add_interface_port(self, name: str, interface: str, modport: str | None = None) -> None:
+        v, mod, op = self.vet, self._name, "add_interface_port"
+        v._refuse_scope(op, mod)
+        words = [("name", name), ("interface", interface)] + ([] if modport is None else [("modport", modport)])
+        for arg, word in words:
+            if not (isinstance(word, str) and is_simple_identifier(word)):
+                raise VetError(
+                    f"{op} {mod}: {arg} {short(word)} is not a simple identifier (or is a SystemVerilog keyword)"
+                )
+        paths = self._confirm_instances(op)
+        v._refresh_instances()
+        info = v._info(mod, [("ports", mod)])
+        if any("." not in p for p in paths):
+            raise VetError(f"{op} {mod}: it is the top module, which has no parent to connect the port")
+        for host, inst in v._instances_of(mod):
+            if any(c.port is None or c.port == "*" for c in inst.connections):
+                raise VetError(
+                    f"{op} {mod}: instance {short(inst.name)} in module {short(host)} uses positional or .* "
+                    f"connections, so the port could not be connected or removed there"
+                )
+        design = v.session.loaded
+        if interface not in design.interfaces():
+            raise VetError(f"{op} {mod}: the design has no interface {short(interface)}")
+        if modport is not None and modport not in design.modports(interface):
+            raise VetError(f"{op} {mod}: interface {short(interface)} has no modport {short(modport)}")
+        v._refuse_member(op, mod, interface, None)
+        directive = None if modport is None else design.conditional_modport(interface, modport)
+        if directive is not None:
+            raise VetError(
+                f"{op} {mod}: modport {short(modport)} of interface {short(interface)} is declared inside "
+                f"{directive}, so another configuration may not have it. Use a raw splice."
+            )
+        if design.shadows(mod, interface):
+            raise VetError(
+                f"{op} {mod}: in module {short(mod)} the name {short(interface)} is not the interface: "
+                f"a declaration or an import of that name hides it"
+            )
+        decl = f"{interface}{'' if modport is None else '.' + modport} {name}"
+        v._commit(v._plan_add_port(mod, name, decl, info, paths, op=op))
+
     def add_param(self, name: str, default: object, type: str = "int") -> None:
         v, mod = self.vet, self._name
         v._refuse_scope("add_param", mod)
