@@ -96,7 +96,8 @@ class _HierOps(_VetHost):
                 iname = _unsegment(seg)
                 if blocks:
                     info = self._info(mods[-1])
-                    if not any(i.name == iname and i.block == tuple(blocks) for i in info.instances):
+                    # a numbered block (genblk1) is refused: its number moves with an edit (item d)
+                    if not any(i.name == iname and i.block == tuple(blocks) and not i.numbered for i in info.instances):
                         raise VetError(_unnamed(op, short(nxt)))
                     iname = ".".join((*blocks, iname))
                 names.append(iname)
@@ -283,7 +284,9 @@ class _HierOps(_VetHost):
                 key = _instance_name(_segment(iname))
                 if k < len(parts) - 1:
                     blocks = tuple(_bare(s) for s in parts[k:-1])
-                    if not any(i.name == iname and i.block == blocks for i in self._info(host).instances):
+                    if not any(
+                        i.name == iname and i.block == blocks and not i.numbered for i in self._info(host).instances
+                    ):
                         raise VetError(_unnamed(op, p))
                     key = ".".join((*blocks, iname))
                     copies.append((host, p))

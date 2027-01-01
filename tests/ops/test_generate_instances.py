@@ -17,7 +17,8 @@ GI3 `instance(name, copies=N)`: the number of elaborated copies under one copy o
     number found.
 GI4 New text may use the loop variable (`.d(din[i])`, `#(.ID(i))`).
 GI5 Refused, each with a message that starts with the operation and the target:
-    - an instance in a generate block without a name (`genblk1`): the message says to name the block;
+    - an instance in a generate block without a name reached by its plain name: the message gives the name
+      that the elaborated design has (`genblk1.u_x`, phase 9 item (d), tests/ops/test_unnamed_blocks.py);
     - a dotted name that matches more than one statement (an `if`/`else` that use one block name);
     - an instance with no elaborated copy (an `if` that is false, a loop of no step);
     - an instance array, and an instance inside a generate block that is reached by its plain name
@@ -130,8 +131,8 @@ ARRAY = "  leaf u_x [3:0] (.d(din), .q(q));\n"
 @pytest.mark.parametrize(
     "body,name,words",
     [
-        (UNNAMED, "genblk1.u_x", "name the generate block"),
-        (UNNAMED, "u_x", "name the generate block"),
+        (UNNAMED, "genblk1.u_x", "copies"),
+        (UNNAMED, "u_x", "genblk1.u_x"),
         (IF_ELSE, "g.u_x", "more than one"),
         (NONE, "g_off.u_x", "no elaborated copy"),
         (LOOP, "u_x", "g_lane.u_x"),

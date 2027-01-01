@@ -20,7 +20,7 @@ Where: `src/hdl_vet/ops/common.py`
 
 The first module of each instance is the one of the design that the session started from. Putting it back is no change. So the expectation is not made, and the earlier ones go.
 
-Where: `src/hdl_vet/ops/instance.py`
+Where: `src/hdl_vet/ops/replace_module.py`
 
 ### D3: remove_port cancels a port that this run added
 

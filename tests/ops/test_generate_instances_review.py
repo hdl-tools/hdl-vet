@@ -16,7 +16,7 @@ GI9 Every handle of one instance has one key, whatever spelling made it (`instan
 GI10 The checks an operation leaves and the ones a later `remove_port`, `remove_param` or `replace_module` retires
     use that same key, so no false failure and no false "cancelled".
 GI11 No message, target or path holds a made-up name for an unnamed generate block (`<unnamed>`); such an
-    instance is refused with the hint to name the block.
+    instance reached by its plain name is refused with the name of the elaborated design (`genblk1.u_x`).
 GI12 The manual states that plain dotted text names the generate instance first: a script that named an escaped
     `\\g.u_x ` without its backslash now reaches the generate instance when there is one.
 """
@@ -168,4 +168,4 @@ def test_no_made_up_name_leaks(tmp_path):
             call()
         messages.append(str(caught.value))
     assert not any("<unnamed>" in m for m in messages), messages
-    assert "name the generate block" in messages[0] and "name the generate block" in messages[2], messages
+    assert "genblk1.u_x" in messages[0] and "genblk1.u_x" in messages[2], messages  # item (d)

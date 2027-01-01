@@ -1154,9 +1154,16 @@ or with a raw splice.
   % pinned: tests/ops/test_ops_review.py::test_instance_operations_under_generate_or_arrays_say_so,
   %   tests/ops/test_ops.py::test_connect_refuses_positional_wildcard_and_macro_instances
 \item instances in generate blocks, except for connections and parameter values of an
-  instance in a named block (chapter~\ref{ch:operations})
+  instance that a block name reaches (chapter~\ref{ch:operations})
   % pinned: tests/ops/test_generate_instances.py::test_refused,
   %   tests/ops/test_ops_review.py::test_instance_operations_under_generate_or_arrays_say_so
+\item an old number of a block without a name. The number in \code{genblk2} is the place of
+  the block among the generate constructs of its scope. An edit that adds a construct in front of
+  it changes the number. Each call reads the names of the design as it is at that call. hdl-vet
+  refuses a number that differs from the input design. After an edit of such an instance, make other
+  changes of the generate constructs in another run, or the sign-off fails.
+  % pinned: tests/ops/test_unnamed_blocks_limits.py::test_a_construct_added_in_front_changes_the_number,
+  %   tests/ops/test_unnamed_blocks.py::test_a_rewrite_that_keeps_the_names_fails_the_sign_off
 \item hierarchical paths through an instance array or through a generate block without a
   name
   % pinned: tests/ops/test_hier.py::test_generate_blocks_and_arrays_on_the_path_are_refused,
