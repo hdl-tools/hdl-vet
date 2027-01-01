@@ -20,7 +20,7 @@ from hdl_vet.ops.text import (
 )
 from hdl_vet.paths import same_file
 from hdl_vet.session import SessionError
-from hdl_vet.slang_adapter import AdapterError, InstanceInfo, ModuleInfo, driven_bases
+from hdl_vet.slang_adapter import AdapterError, InstanceInfo, ModuleInfo, driven_bases, value_head_identifiers
 
 
 class _PlanOps(_VetHost):
@@ -172,6 +172,18 @@ class _PlanOps(_VetHost):
                     f"{op} {mod}: {what} is declared inside {directive}, so another configuration may not have it; "
                     f"the text written here lies outside that directive. Use a raw splice."
                 )
+
+    def _refuse_shadowed(self, who: str, mod: str, expr: str, paths: list[str], names: set[str]) -> None:
+        """Refuse a name of `names` that a generate block around a copy declares too: `expr` binds to that one."""
+        design = self.session.loaded
+        for name in sorted(value_head_identifiers(expr) & names):
+            for path in paths:
+                block = design.declaring_block(path, name)
+                if block is not None:
+                    raise VetError(
+                        f"{who}: the generate block {block} declares {short(name)}, and module {short(mod)} "
+                        f"has a {short(name)} too; in the block the name means the block's one"
+                    )
 
     def _refresh_all_dirty(self) -> None:
         """Re-load when anything this Vet edited since the last load is still waiting."""

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 
@@ -26,7 +25,15 @@ from hdl_vet.ops.text import (
     _segment,
     _type_key,
 )
-from hdl_vet.slang_adapter import AdapterError, ConnInfo, InstanceInfo, ModuleInfo, driven_bases, is_wiring, tokens
+from hdl_vet.slang_adapter import (
+    AdapterError,
+    ConnInfo,
+    InstanceInfo,
+    ModuleInfo,
+    driven_bases,
+    is_wiring,
+    tokens,
+)
 
 if TYPE_CHECKING:
     from hdl_vet.ops.vet import Vet
@@ -78,19 +85,18 @@ class Instance:
         swapped = v._swapped.get((self._mod, self._name), ())
         out = []
         for base in v.module_paths(self._mod):
-            for p in self._under(base, inst, snap):
+            for p in self._under(base, inst):
                 found = snap.get(p)
                 if found is not None and (found.module == inst.module or found.module in swapped):
                     out.append(p)
         return sorted(out)
 
-    def _under(self, base: str, inst: InstanceInfo, snap: dict[str, Any]) -> list[str]:
+    def _under(self, base: str, inst: InstanceInfo) -> list[str]:
         """The paths that the statement can have under the module copy `base`: one per generate loop step."""
         if not inst.block:
             return [f"{base}.{_segment(inst.name)}"]
-        blocks = "".join(re.escape(f".{_segment(b)}") + r"(\[-?\d+\])?" for b in inst.block)
-        pattern = re.compile(re.escape(base) + blocks + re.escape(f".{_segment(inst.name)}"))
-        return [p for p in snap if pattern.fullmatch(p)]
+        # from the elaborated design: a path alone does not say whether a step is a block or an instance
+        return self.vet.session.baseline.generate_copies(base, inst.block, inst.name)
 
     def allow_changes_below(self) -> None:
         """Permit (not require) any structural change strictly below this instance."""
@@ -118,7 +124,7 @@ class Instance:
         paths = self.paths
         inst = self.vet._instance_info(self._mod, self._name)
         if inst.in_generate:
-            found = [sum(p in paths for p in self._under(base, inst, self.vet._snap())) for base in owners]
+            found = [sum(p in paths for p in self._under(base, inst)) for base in owners]
             if not any(found):
                 raise VetError(f"{op} {self.target}: the instance has no elaborated copy")
             counts = tuple(sorted(set(found)))
@@ -206,7 +212,10 @@ class Instance:
         names = {*host.param_kinds, *host.other_names}
         v._refuse_conditional("connect", self._mod, str(expr))
         v._refuse_member("connect", self._mod, inst.module, port)
-        logic = not is_wiring(str(expr), names, {*host.resolved(), *v._added.get(host.name, {})})
+        known = {*host.resolved(), *v._added.get(host.name, {})}
+        if inst.in_generate:
+            v._refuse_shadowed(f"connect {self.target}", self._mod, str(expr), paths, names | known)
+        logic = not is_wiring(str(expr), names, known)
         if logic:
             # a port that the input design lacks, tied to a bare interface instance or interface port of the
             # host: wiring, not compared until logic uses it (#60, decision 18)

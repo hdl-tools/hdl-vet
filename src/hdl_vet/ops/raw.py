@@ -147,14 +147,16 @@ class _RawOps(_VetHost):
             after = apply_splices(before, [Splice(key, w.start, w.end, w.text) for w in parts])
         except SpliceError:
             return undo  # the queue refuses an overlap
-        if not touches_define(before, [(w.start, w.end) for w in parts]) and equivalent_bytes(before, after):
+        if not touches_define(before, [(w.start, w.end) for w in parts]) and equivalent_bytes(
+            self.session.loaded, key, before, after
+        ):
             waiting.append(entry)  # blanks and comments, also together with the ones that wait
             return undo
         inside = [w for w in parts if len(w.modules) == 1]
         if len(around) == 1:
             why = unconfined_reason(before[start:end], text)
         elif touches_define(before, [(start, end)]) or not equivalent_bytes(
-            before, apply_splices(before, [Splice(key, start, end, text)])
+            self.session.loaded, key, before, apply_splices(before, [Splice(key, start, end, text)])
         ):
             why = "the range is not inside the text of one module (it is at file level, or over more than one module)"
         else:

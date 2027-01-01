@@ -44,10 +44,13 @@ Items that say so were not checked by a test.
     splice touched. Nothing compares such a module.
     % pinned: tests/ops/test_raw_splice.py::test_a_waived_splice_outside_the_modules_is_not_compared
   \item A splice that changes only blanks and comments leaves no mark. hdl-vet decides this
-    from the syntax tree and from the tokens. A file that does not parse on its own, for
-    example because of an unknown macro, is never judged as blanks and comments.
+    from the syntax tree and from the tokens. It reads the file as the load does, with its
+    headers and the defines of the filelist. A file that still does not read is never judged
+    as blanks and comments. A header is read alone, not in the files that include it. So a
+    header that uses a macro of its includer is never blanks and comments.
     % pinned: tests/ops/test_raw_splice.py::test_blanks_and_comments_need_nothing,
-    %   tests/ops/test_stated_limits_stage6.py::test_a_comment_in_a_file_with_a_macro_of_a_header_marks_the_module
+    %   tests/ops/test_comment_in_context.py::test_a_comment_in_a_file_with_a_header_beside_it_needs_nothing,
+    %   tests/ops/test_comment_in_context.py::test_a_comment_in_a_header_that_needs_its_includer_needs_a_waiver
   \item The limits of the engine hold (section~\ref{sec:equiv}). For example, a splice
     that adds a flop on another clock is \code{refuted}.
     % pinned: tests/equiv/test_stated_limits_stage9.py::test_a_splice_that_adds_a_clock_is_refuted
@@ -178,10 +181,6 @@ Items that say so were not checked by a test.
     %   tests/ops/test_stated_limits_splice.py::test_the_same_change_in_the_branch_with_synthesis_is_refuted,
     %   tests/ops/test_parent_types_review.py::test_a_value_that_yosys_reads_in_another_way_is_an_error,
     %   tests/ops/test_parent_types_review.py::test_an_instance_that_only_yosys_reads_is_an_error
-  \item A file that cannot be read by itself, for example because it uses a macro of a
-    header, is never blanks and comments only. A comment added there marks the module.
-    % pinned: tests/ops/test_stated_limits_stage6.py::test_a_comment_in_a_file_with_a_macro_of_a_header_marks_the_module,
-    %   tests/ops/test_stated_limits_stage6.py::test_the_same_comment_in_a_file_that_can_be_read_by_itself_needs_nothing
   \item A proof costs time. A harmless splice in the top module of a large generated design
     takes about a minute.
     % pinned: none (a design too large to run)
@@ -1141,8 +1140,10 @@ or with a raw splice.
   instance in a named block (chapter~\ref{ch:operations})
   % pinned: tests/ops/test_generate_instances.py::test_refused,
   %   tests/ops/test_ops_review.py::test_instance_operations_under_generate_or_arrays_say_so
-\item hierarchical paths with an index
-  % pinned: tests/ops/test_hier.py::test_generate_blocks_and_arrays_on_the_path_are_refused
+\item hierarchical paths through an instance array or through a generate block without a
+  name
+  % pinned: tests/ops/test_hier.py::test_generate_blocks_and_arrays_on_the_path_are_refused,
+  %   tests/ops/test_punch_generate.py::test_an_unnamed_block_says_to_name_it
 \item connection lists with positional or \code{.*} connections, and parameter lists
   with positional overrides
   % pinned: tests/ops/test_ops.py::test_connect_refuses_positional_wildcard_and_macro_instances,

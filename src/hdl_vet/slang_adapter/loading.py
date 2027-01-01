@@ -14,7 +14,7 @@ import pyslang
 from hdl_vet.filelist import Filelist
 from hdl_vet.paths import Spelling, same_file
 from hdl_vet.slang_adapter.records import AdapterError, ParseLimitError
-from hdl_vet.slang_adapter.text import _BOM, _key, _read
+from hdl_vet.slang_adapter.text import _BOM, _key, _raw_tokens, _read
 
 # ADR-0013 D1
 _ALWAYS_WARN = ("ImplicitNet", "PortWidthTruncate", "PortWidthExpand", "WidthTruncate", "EmptyInputPortConn")
@@ -443,3 +443,31 @@ class _Loader:
         sh.dirty = False
         self.cache.parsed += 1
         return tree
+
+
+def equivalent_bytes(design: Any, path: Path, a: bytes, b: bytes) -> bool:
+    """True when two texts of the file `path` differ only in blanks and comments; False when in doubt.
+
+    The tokens of the two texts read without the preprocessor must be equal (the tree leaves out a `define, and the
+    body of a macro that the file does not use), and so must the syntax trees, each read as the load of `design`
+    reads the file: with its headers and the defines of the filelist. A read that fails is "in doubt".
+    """
+    if a == b:
+        return True
+    try:
+        tokens_a, tokens_b = (_raw_tokens(x.decode("utf-8", errors="surrogateescape")) for x in (a, b))
+        if tokens_a is None or tokens_a != tokens_b:
+            return False
+        # a SourceManager of its own: a failed include lookup must not stay in the one that loads share
+        shared = _Shared(design._fl, None)
+        cache = LoadCache(reuse=False)
+        cache.includes, cache.paths = dict(design._cache.includes), dict(design._cache.paths)
+        trees = []
+        for text in (a, b):
+            loader = _Loader(design._fl, {**design._hbytes, path: text}, shared, cache)
+            trees.append(loader.tree(path, shared.bag))
+        if any(d.isError() for tree in trees for d in tree.diagnostics):
+            return False
+        return bool(trees[0].root.isEquivalentTo(trees[1].root))
+    except Exception:
+        return False
