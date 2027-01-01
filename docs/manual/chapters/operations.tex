@@ -182,6 +182,8 @@ Operation & Edits the text of & \code{was} & Second run \\
   \item a conditional directive in the list
   \item a name that something else already uses, or a port of that name with a different
     declaration (a drift error)
+  \item a name that the module, or a module below it, reads from a package, from
+    \code{\$unit} or from above (a drift error)
   \item a name that is not a plain identifier, such as \code{"a b"}, or is a keyword,
     such as \code{"wire"}
   \item a name that begins with a backslash, or is not a \code{str}
@@ -285,6 +287,8 @@ Operation & Edits the text of & \code{was} & Second run \\
   \item a conditional directive in the list
   \item a name that another parameter in the body, or something else, already uses (a
     drift error)
+  \item a name that the module, or a module below it, reads from a package, from
+    \code{\$unit} or from above (a drift error)
   \item a name that is not a plain identifier, such as \code{"a b"}, or is a keyword,
     such as \code{"module"}
   \item a name that begins with a backslash, or is not a \code{str}
@@ -339,6 +343,8 @@ Operation & Edits the text of & \code{was} & Second run \\
     block comment
   \item a name that something else uses, or a net of that name with another type (a drift
     error)
+  \item a name that the module, or a module below it, reads from a package, from
+    \code{\$unit} or from above (a drift error)
   \end{itemize}
 \item[Again] hdl-vet skips the operation when the module has a net or variable of that name
   with the same type and range.
@@ -442,6 +448,8 @@ the change has no effect when you switch it off (chapter~\ref{ch:signoff}).
   \item an \code{enable} that is not an input port of the module, or is wider than one bit
   \item an \code{enable} that the input design has as a port already
   \item a \code{keep} that is not a plain identifier, or that the module uses already
+  \item a \code{keep} that the module, or a module below it, reads from a package, from
+    \code{\$unit} or from above
   \item an empty \code{value}
   \item a \code{value} that is not one expression. Examples are a comma at the top level, an
     unbalanced bracket, a second statement and a comment.
@@ -553,6 +561,8 @@ shows an enable that is not off.
   \item a \code{cell} with an interface port, a non-ANSI port list or a port list that comes
     from a macro
   \item a \code{name} that is not a plain identifier, or that the module uses already
+  \item a \code{name} that the module, or a module below it, reads from a package, from
+    \code{\$unit} or from above
   \item a \code{data_in}, \code{data_out} or \code{enable_pin} that is not a port of the
     cell, or has the wrong direction
   \item two of the three pins that name the same pin of the cell, or an \code{enable_pin}
@@ -650,6 +660,8 @@ before it changes anything.
   \item a \code{signal} that is an interface port
   \item a signal with unpacked dimensions
   \item a module on the path that the design instantiates more than once
+  \item a \code{name} that a module on the path, or one below it, reads from a package,
+    from \code{\$unit} or from above
   \end{itemize}
   For such a module, the operation refuses an input unless you give
   \code{all_instances=True}. It always refuses an output, because several copies then

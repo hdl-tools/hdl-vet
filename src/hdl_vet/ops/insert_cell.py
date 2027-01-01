@@ -162,6 +162,7 @@ def _run(
     v._refuse_member(_OP, mod, cell, *given, kind="parameter")
     if (other := v._other_use(info, name, "instance")) is not None:
         raise fail(f"the name {short(name)} is already used by {other}")
+    v._refuse_capture(f"{_OP} {mod}", mod, name)
     v._refuse_disabled(_OP, mod, info, name)
     found = _find_driver(module, info, net, fail, _OP)
     widths = {w for (w,) in _widths(module, info, [net], fail, _OP)}
@@ -197,6 +198,7 @@ def _run(
     if found.kind == "instance":
         v._mark("conns", mod, found.instance)
     v._mark("conns", mod, name)
+    v._mark("instances", mod)
     v._checks = [moves.get(id(c), c) for c in v._checks]  # cannot refuse
     for p in where:
         v.session.permit("instance-added", p, "*", below=True)  # what the cell holds

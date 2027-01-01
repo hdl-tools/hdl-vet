@@ -130,6 +130,7 @@ class Module:
             raise VetError(f"add_port {mod}: {short(name)} is not a simple identifier (or is a SystemVerilog keyword)")
         paths = self._confirm_instances("add_port")
         decl = f"{direction:<6} {type}{_range(width)} {name}"
+        v._refresh_instances()
         info = v._info(mod, [("ports", mod)])
         v._refuse_conditional("add_port", mod, str(width or ""))
         v._refuse_conditional("add_port", mod, type, True)
@@ -163,6 +164,7 @@ class Module:
         if not is_simple_identifier(name):
             raise VetError(f"add_param {mod}: {short(name)} is not a simple identifier (or is a SystemVerilog keyword)")
         paths = self._confirm_instances("add_param")
+        v._refresh_instances()
         info = v._info(mod, [("params", mod)])
         v._refuse_conditional("add_param", mod, str(default))
         v._refuse_conditional("add_param", mod, type, True)
@@ -177,6 +179,7 @@ class Module:
         if not is_simple_identifier(name):
             raise VetError(f"add_wire {mod}: {short(name)} is not a simple identifier (or is a SystemVerilog keyword)")
         type_text = f"{type}{_range(width)}"
+        v._refresh_instances()
         info = v._info(mod)
         v._refuse_conditional("add_wire", mod, str(width or ""))
         v._refuse_conditional("add_wire", mod, type, True)
@@ -199,6 +202,7 @@ class Module:
                 v._record("add_wire", mod, "skipped")
                 return
             raise DriftError(f"add_wire {mod}: {short(name)} was already added with a different type")
+        v._refuse_capture(f"add_wire {mod}", mod, name)
         v._refuse_disabled("add_wire", mod, info, name)
         data = v.session.text(info.path)
         nl = data.find(b"\n", info.header_end)
