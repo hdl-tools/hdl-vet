@@ -61,6 +61,7 @@ The package `slang_adapter` is the only place that imports `pyslang`:
 | `closure.py` | what a net drives through the combinational logic of a module, and which names of a value can be followed |
 | `childbody.py` | what the body of a child reads outside itself, and what reaches into it from outside |
 | `loops.py` | what a net drives through the modules above its module, for the loop check |
+| `pure.py` | which function calls read only their arguments, so the loop walk follows them |
 | `hierrefs.py` | hierarchical references, the drivers and the constants of a signal |
 | `ifaces.py` | the interface ports of the instances of a module, for the wrapper of the check |
 | `facts.py` | for each instance, the signals that have no driver |

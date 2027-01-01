@@ -287,6 +287,7 @@ class HierRef:
     host: str  # path of the instance whose module (or one of its port connections) holds the name
     module: str  # that module
     target: str  # the resolved path of the signal, task or function
+    signal: bool = True  # False: it names a parameter, or a function in the value of one (LF3)
 
 
 @dataclass(frozen=True)
