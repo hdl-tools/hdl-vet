@@ -61,6 +61,8 @@ class Design(
         self._included = included
         self._diags: list[Diag] | None = None
         self._analysis: Any = None
+        self._body_cache: dict[str, Any] = {}
+        self._by_path: dict[str, Any] | None = None
         self._unused: list[Diag] | None = None
         self._spans: list[tuple[Path, int, int, str]] | None = None
         self._snap: dict[str, InstanceSnap] | None = None
