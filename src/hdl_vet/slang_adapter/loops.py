@@ -16,6 +16,7 @@ from hdl_vet.slang_adapter.closure import (
     _register_events,
 )
 from hdl_vet.slang_adapter.host import _DesignHost
+from hdl_vet.slang_adapter.pure import _unfollowed_call
 
 _INTERFACE = pyslang.ast.DefinitionKind.Interface
 
@@ -26,12 +27,12 @@ def _is_input(port: Any) -> bool:
 
 
 def _cannot_follow(scope: Any) -> bool:
-    """Whether the logic of `scope` holds a call of the design, a black box or a checker."""
-    sk, ek = pyslang.ast.SymbolKind, pyslang.ast.ExpressionKind
+    """Whether the logic of `scope` holds a call that is not followed, a black box or a checker."""
+    sk = pyslang.ast.SymbolKind
     found: list[Any] = []
 
     def look(n: Any) -> None:
-        if getattr(n, "kind", None) == ek.Call and not n.isSystemCall:
+        if _unfollowed_call(n):
             found.append(n)
 
     for m in scope:
@@ -64,7 +65,8 @@ class _LoopOps(_DesignHost):
         design reaches. The walk starts at the ports of every instance of `module` that the parent can see, follows
         the logic of each parent with the same rules, goes up, and enters again only the instances above the one it
         started in. A top-level port ends it. It reaches every port when it cannot follow: a parent that holds a
-        call, a black box, an `alias` or a `force`, an interface that the parent only passes on, a port that is not
+        call that may read more than its arguments,
+        a black box, an `alias` or a `force`, an interface that the parent only passes on, a port that is not
         a plain name, or a hierarchical name that goes past a port of the module or leaves a parent.
         """
         inner = self.combinational_closure(module, net)
@@ -96,6 +98,8 @@ class _LoopOps(_DesignHost):
         above = {p for m in mine for p in instances if m != p and _below(m, {p})}
         interfaces = {p for p, s in instances.items() if s.body.definition.definitionKind == _INTERFACE}
         for ref in self.hierarchical_refs():
+            if not ref.signal:
+                continue
             owner = max((p for p in instances if _below(ref.target, {p})), key=len, default="")
             if owner == ref.host or (owner in interfaces and owner.rpartition(".")[0] == ref.host):
                 continue

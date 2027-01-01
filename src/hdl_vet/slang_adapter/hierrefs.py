@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Sequence
+from functools import partial
 from typing import Any
 
 import pyslang
@@ -406,24 +407,29 @@ class _HierRefOps(_AnalysedOps):
         for inst in self._instances():
             host, module, body = str(inst.hierarchicalPath), inst.body.definition.name, inst.body
 
-            def add(node: Any, host: str = host, module: str = module, body: Any = body) -> None:
+            def add(node: Any, fixed: bool = False, host: str = host, module: str = module, body: Any = body) -> None:
+                signal = True
                 if node.kind == ek.HierarchicalValue:
                     target = str(node.symbol.hierarchicalPath)
+                    signal = node.symbol.kind not in (sk.Parameter, sk.EnumValue)
                 elif node.isSystemCall:
                     return
                 else:  # a call; one of its own module's subroutines, or a package's, is not hierarchical
                     target = str(node.subroutine.hierarchicalPath)
                     if "." not in target or target.rpartition(".")[0] == host:
                         return
+                    signal = not fixed  # a constant function reads no signal
                 head = _HEAD_RE.match(str(node.syntax))
                 port = None if head is None else body.find(head.group(1))
                 if port is not None and port.kind == sk.InterfacePort:
                     return
-                out.append(HierRef(host, module, target))
+                out.append(HierRef(host, module, target, signal))
 
             table = {ek.HierarchicalValue: add, ek.Call: add}
+            value = partial(add, fixed=True)  # inside the value of a parameter
+            fixed = {ek.HierarchicalValue: value, ek.Call: value}
 
-            def walk(scope: Any, table: dict[Any, Any] = table) -> None:
+            def walk(scope: Any, table: dict[Any, Any] = table, fixed: dict[Any, Any] = fixed) -> None:
                 for member in scope:
                     if member.kind == sk.Instance:
                         for conn in member.portConnections:
@@ -432,7 +438,7 @@ class _HierRefOps(_AnalysedOps):
                     elif member.kind in (sk.InstanceArray, sk.GenerateBlock, sk.GenerateBlockArray):
                         walk(member)
                     else:
-                        member.visit(lookup_table=table)
+                        member.visit(lookup_table=fixed if member.kind == sk.Parameter else table)
 
             walk(inst.body)
         return out
