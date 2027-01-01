@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from hdl_vet.listedit import edit_list, remove_all
 from hdl_vet.ops import args
+from hdl_vet.ops.checks import _keeps_constructs
 from hdl_vet.ops.common import DriftError, VetError, _Check, _Plan, cut, short
 from hdl_vet.ops.raw import _check_waiver
 from hdl_vet.ops.text import (
@@ -50,7 +51,7 @@ class Instance:
 
     @property
     def name(self) -> str:
-        return self._name.lstrip("\0")  # the key of an unnamed generate block (`InstanceInfo.reach`)
+        return self._name.lstrip("\0")  # the key when a block name is not known (`InstanceInfo.reach`)
 
     @property
     def target(self) -> str:
@@ -143,7 +144,7 @@ class Instance:
             raise VetError(f"{op} {self.target}: the instance comes from a macro and cannot be edited")
         if inst.in_generate and not (generate_ok and inst.dotted == self._name):
             if inst.dotted is None:
-                why = " without a name; name the generate block in the source to reach it"
+                why = " whose name the elaborated design does not give"
             elif generate_ok:
                 why = f"; name it {short(inst.dotted)}"
             else:
@@ -184,6 +185,7 @@ class Instance:
 
     # --- operations
 
+    @_keeps_constructs
     def connect(self, port: str, expr: object, was: object | None = None, *, waiver: str | None = None) -> None:
         """Connect `port` to `expr`. An expression with logic in it needs a proof or a waiver (see `is_wiring`)."""
         v = self.vet
@@ -286,6 +288,7 @@ class Instance:
         base = self.vet.session.baseline_snapshot()
         return bool(paths) and all(p in base and base[p].connections.get(port) == "" for p in paths)
 
+    @_keeps_constructs
     def disconnect(self, port: str, was: object | None = None) -> None:
         v = self.vet
         v._refuse_scope("disconnect", self._mod)
@@ -325,6 +328,7 @@ class Instance:
         v._set_check(_Check(("conn", self._mod, self._name, port), "conn", (self._mod, self._name, port, None)))
         v._record("disconnect", self.target, "applied")
 
+    @_keeps_constructs
     def set_param(self, name: str, value: object, was: object | None = None, *, waiver: str | None = None) -> None:
         """Give the parameter `name` of the child another value. It needs a proof or a waiver."""
         v = self.vet

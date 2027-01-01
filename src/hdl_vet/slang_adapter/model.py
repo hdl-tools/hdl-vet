@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -75,8 +77,16 @@ def _in_generate(node: Any) -> bool:
     return False
 
 
-def _generate_blocks(node: Any) -> tuple[str, ...] | None:
-    """The names of the generate blocks around an instantiation, outer first; None when one has no name."""
+def _at(syntax: Any) -> tuple[int, int]:
+    start = syntax.sourceRange.start
+    return start.buffer.id, start.offset
+
+
+def _generate_blocks(node: Any, given: Callable[[Any], str | None]) -> tuple[str, ...] | None:
+    """The names of the generate blocks around an instantiation, outer first.
+
+    `given` gives the name of the elaborated design to a block without one; None when it knows none.
+    """
     names: list[str] = []
     child, p = node, node.parent
     while p is not None:
@@ -85,15 +95,20 @@ def _generate_blocks(node: Any) -> tuple[str, ...] | None:
             break
         if kind == "GenerateBlock":
             label = p.beginName or p.label
-            if label is None:
+            loop = str(p.parent.kind).endswith(".LoopGenerate")  # the name of a loop body is that of the loop
+            name = given(p.parent if loop else p) if label is None else label.name.valueText
+            if name is None:
                 return None
-            names.append(label.name.valueText)
+            names.append(name)
         # a body with no `begin` is a block without a name (a conditional nested in a conditional is not one)
         elif (kind == "LoopGenerate" and inner != "GenerateBlock") or (
             inner == "HierarchyInstantiation"
             and kind in ("IfGenerate", "ElseClause", "StandardCaseItem", "DefaultCaseItem")
         ):
-            return None
+            name = given(p if kind == "LoopGenerate" else child)
+            if name is None:
+                return None
+            names.append(name)
         child, p = p, p.parent
     return tuple(reversed(names))
 
@@ -226,6 +241,13 @@ def _generate_names(syn: Any) -> tuple[frozenset[str], frozenset[str]]:
         if mem.kind in (sk.IfGenerate, sk.LoopGenerate, sk.CaseGenerate, sk.GenerateRegion):
             mem.visit(scan)
     return frozenset(decls), frozenset(assigned)
+
+
+def _generate_text(syn: Any) -> str:
+    """The generate constructs of a module, in order, without comments."""
+    sk = pyslang.syntax.SyntaxKind
+    kinds = (sk.IfGenerate, sk.LoopGenerate, sk.CaseGenerate, sk.GenerateRegion, sk.GenerateBlock)
+    return "\n".join(_clean_text(mem) for mem in syn.members if mem.kind in kinds)
 
 
 def _has_macro_tokens(node: Any, sm: Any) -> bool:
@@ -448,10 +470,15 @@ class _ModelOps(_DesignHost):
         plain = self._plain(syn)
         has_macros = False if plain else _has_macro_tokens(syn, self._sm)
 
+        elaborated = cache(lambda: self._block_names(name))  # read only for a block without a name
+
+        def given(block: Any) -> str | None:
+            return elaborated().get(_at(block))
+
         def visit(node: Any) -> None:
             if node.kind == sk.HierarchyInstantiation:
                 check(_first_token(node), f"instantiation of {node.type.valueText!r}")
-                instances.extend(self._instances_of(node, path))
+                instances.extend(self._instances_of(node, path, given))
 
         syn.visit(visit)
         decls, assigns = self._body_items(syn, param_kinds, hdr.parameters is None, path)
@@ -487,6 +514,7 @@ class _ModelOps(_DesignHost):
             disabled_names={} if plain else _disabled_names(syn),
             generate_decls=gen_decls,
             generate_assigned=gen_assigned,
+            generate_text=_generate_text(syn),
             disabled_macro=None if plain else _disabled_macro(syn),
         )
 
@@ -652,7 +680,28 @@ class _ModelOps(_DesignHost):
             )
         return ports, None
 
-    def _instances_of(self, node: Any, mod_path: Path) -> list[InstanceInfo]:
+    def _block_names(self, module: str) -> dict[tuple[int, int], str | None]:
+        """The name (`genblk2`) that the elaborated design gives each generate block, by the place of its text.
+
+        The block of a loop is the loop. None: two copies of the module give one place two names.
+        """
+        sk = pyslang.ast.SymbolKind
+        found: dict[tuple[int, int], str | None] = {}
+        try:
+            scopes = list(self._canonical_bodies(module).values())
+        except AdapterError:  # not elaborated under the top
+            return found
+        while scopes:
+            for m in scopes.pop():
+                if m.kind not in (sk.GenerateBlock, sk.GenerateBlockArray) or m.syntax is None:
+                    continue
+                name = str(m.externalName)
+                key = _at(m.syntax)
+                found[key] = name if found.get(key, name) == name else None
+                scopes.extend([m] if m.kind == sk.GenerateBlock else [p for p in m if p.kind == sk.GenerateBlock])
+        return found
+
+    def _instances_of(self, node: Any, mod_path: Path, given: Callable[[Any], str | None]) -> list[InstanceInfo]:
         sk = pyslang.syntax.SyntaxKind
         if node.type.valueText in self._udp_names():  # a user-defined primitive is not a module
             return []
@@ -685,7 +734,13 @@ class _ModelOps(_DesignHost):
         out: list[InstanceInfo] = []
         first = _first_token(node)
         in_generate = _in_generate(node)
-        block = _generate_blocks(node)
+        asked: list[Any] = []  # the blocks without a name around the statement
+
+        def noted(unnamed: Any) -> str | None:
+            asked.append(unnamed)
+            return given(unnamed)
+
+        block = _generate_blocks(node, noted)
         for hi, site in zip(hier, sites, strict=True):
             out.append(
                 InstanceInfo(
@@ -708,6 +763,7 @@ class _ModelOps(_DesignHost):
                     params_open=params_open,
                     in_generate=in_generate,
                     block=block,
+                    numbered=bool(asked),
                     is_array=len(hi.decl.dimensions) > 0,
                     conn_directive=None if plain else _conditional_directive(hi, skip_first=False),
                     override_directive=None

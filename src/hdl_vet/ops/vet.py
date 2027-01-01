@@ -405,24 +405,27 @@ class Vet(_RawOps, _ScopeOps, _PlanOps, _HierOps):
         found = info.matches(name)
         if not found:
             last = name.rpartition(".")[2]
-            if "." in name and any(i.name == last and i.block is None for i in info.instances):
+            by_block = [short(i.dotted) for i in info.instances if i.in_generate and i.name == last and i.dotted]
+            if "." in name and by_block:
                 raise VetError(
-                    f"module {short(module)}: {short(last)} is inside a generate block without a name; "
-                    f"name the generate block in the source to reach it"
+                    f"module {short(module)}: no generate block of that name holds {short(last)}; "
+                    f"name it {' or '.join(dict.fromkeys(by_block))}"
                 )
             raise VetError(
                 f"module {short(module)} has no instance "
                 f"{short(name)}{_did_you_mean(name, [i.dotted or i.name for i in info.instances])}"
             )
-        if len(found) > 1 and found[0].in_generate and found[0].block is None:
-            raise VetError(
-                f"module {short(module)}: {short(found[0].name)} is inside a generate block without a name; "
-                f"name the generate block in the source to reach it"
-            )
         if len(found) > 1 and found[0].in_generate and found[0].dotted == name:
             raise VetError(f"module {short(module)}: {short(name)} names more than one instance statement")
         if len(found) > 1:
-            raise VetError(f"module {short(module)} has {len(found)} instances named {short(name)}")
+            by_block = [short(i.dotted) for i in found if i.in_generate and i.dotted not in (None, name)]
+            hint = f"; name one: {', '.join(by_block)}" if by_block else ""
+            raise VetError(f"module {short(module)} has {len(found)} instances named {short(name)}{hint}")
+        if found[0].in_generate:
+            # the paths and the copies come from the input design, by the same name
+            changed = info.renumbered(self.session.baseline.module(module), found[0].name)
+            if changed is not None:
+                raise VetError(f"module {short(module)}: {changed}; edit the instance in another run")
         return found[0]
 
     def _queue(self, path: Path, splices: list[tuple[int, int, bytes]]) -> None:

@@ -131,18 +131,19 @@ class InstanceInfo:
     override_directive: str | None = None  # ... inside the parameter value list
     attr_start: int = -1  # offset of the `(*` before the instantiation; -1 when it has none or a macro is in it
 
-    block: tuple[str, ...] | None = ()  # the generate blocks around it, outer first; None: one has no name
+    block: tuple[str, ...] | None = ()  # the generate blocks around it, outer first; None: a name is not known
+    numbered: bool = False  # one of them has no name in the source, so its name is a number
 
     @property
     def dotted(self) -> str | None:
-        """The name by its generate blocks (`g_a.u`); the plain name outside one; None when it has no such name."""
+        """The name by its generate blocks (`g.u`, `genblk1.u`); the plain name outside one; None: not known."""
         return None if self.block is None else ".".join((*self.block, self.name))
 
     @property
     def reach(self) -> str:
         """The one key of this instance: `ModuleInfo.matches` gives it alone for this text.
 
-        A block without a name gives `\\0name`, which no script writes; show a key without the `\\0`.
+        A block of no known name gives `\\0name`, which no script writes; show a key without the `\\0`.
         """
         if self.in_generate:
             return self.dotted or f"\0{self.name}"
@@ -192,6 +193,7 @@ class ModuleInfo:
     disabled_macro: str | None = None  # the directive of the first disabled text that holds a macro usage or an include
     generate_decls: frozenset[str] = frozenset()  # nets and variables declared inside generate constructs
     generate_assigned: frozenset[str] = frozenset()  # base names assigned inside generate constructs
+    generate_text: str = ""  # the generate constructs themselves, without comments
 
     def resolved(self) -> frozenset[str]:
         """The names that this module resolves to a net, a variable, a port or a parameter."""
@@ -219,6 +221,20 @@ class ModuleInfo:
             [i for i in self.instances if i.in_generate and i.reach == name]
             or [i for i in self.instances if not i.in_generate and i.name == text]
             or [i for i in self.instances if i.name == text]
+        )
+
+    def renumbered(self, before: ModuleInfo, name: str) -> str | None:
+        """How the numbered blocks of the generate instances `name` differ from those in `before`; None: not.
+
+        A number is a place among the constructs of the scope, so only equal names mean the same statement.
+        """
+        old, new = ([i for i in m.instances if i.in_generate and i.name == name] for m in (before, self))
+        if not any(i.numbered for i in (*old, *new)) or [i.dotted for i in old] == [i.dotted for i in new]:
+            return None
+        was, now = (", ".join(str(i.dotted) for i in found) or "none" for found in (old, new))
+        return (
+            f"the numbers of the generate blocks that hold {name!r} changed in this run: "
+            f"{was} in the input design, {now} now"
         )
 
     def instance(self, name: str) -> InstanceInfo:

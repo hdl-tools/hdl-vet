@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from functools import wraps
 from pathlib import Path
 from typing import Any
 
 from hdl_vet.archive import need_dict, need_list, need_str
 from hdl_vet.lint_adapters import ADAPTERS
-from hdl_vet.ops.common import OpRecord, _Check, short
+from hdl_vet.ops.common import OpRecord, VetError, _Check, short
 from hdl_vet.ops.text import _same
 from hdl_vet.session import Session
 from hdl_vet.slang_adapter import AdapterError, Design, ModuleInfo, driven_bases, tokens
@@ -44,6 +45,55 @@ def _width_failure(label: str, design: Design, mod: str, name: str, width: str |
     if bad:
         found.append(f"the width {short(width)} is 0 or less in {', '.join(bad)}")
     return f"{label}: {'; '.join(found)}" if found else None
+
+
+def _renumbered(session: Session, design: Design, mod: str, name: str) -> str | None:
+    """For an edit of the instance `name`: its block name may mean another statement in the final design."""
+    m = _module_of(design, mod)
+    found = [] if m is None else m.matches(name)
+    if m is None or len(found) != 1 or not found[0].in_generate:
+        return None
+    return m.renumbered(session.baseline.module(mod), found[0].name)
+
+
+def _keeps_constructs(edit: Callable[..., None]) -> Callable[..., None]:
+    """For an edit of `Instance`: after one in a block without a name, the generate constructs stay as they are.
+
+    A number does not follow its statement. So the sign-off holds the constructs as the last such edit (or a
+    later edit of an instance) left them. A change between two edits is not taken into that record.
+    """
+
+    @wraps(edit)
+    def guarded(self: Any, *args: Any, **kwargs: Any) -> None:
+        v, mod = self.vet, self._mod
+        key = ("generate", mod)
+        have = next((c for c in v._checks if c.key == key), None)
+        try:
+            inst = v._instance_info(mod, self._name)
+        except VetError:
+            inst = None  # the edit refuses with its own words
+        if inst is None or not inst.in_generate or not (inst.numbered or have):
+            return edit(self, *args, **kwargs)
+        v.session.refresh()
+        changed = have is not None and have.args[1] != v.session.loaded.module(mod).generate_text
+        done = len(v.log)
+        edit(self, *args, **kwargs)
+        if not changed and any(r.status != "skipped" for r in v.log[done:]):
+            v.session.refresh()
+            v._set_check(_Check(key, "generate", (mod, v.session.loaded.module(mod).generate_text)))
+
+    return guarded
+
+
+def _ev_generate(session: Session, a: tuple[Any, ...], design: Design) -> str | None:
+    mod, text = a
+    m = _module_of(design, mod)
+    if m is None or m.generate_text != text:
+        return (
+            f"module {mod}: its generate constructs changed after an edit of an instance in a block without "
+            f"a name; a number does not follow its statement, so make that change in another run"
+        )
+    return None
 
 
 def _ev_add_file(session: Session, a: tuple[Any, ...], design: Design) -> str | None:
@@ -238,6 +288,9 @@ def _ev_conn(session: Session, a: tuple[Any, ...], design: Design) -> str | None
     """`text` is the expression a `connect` wants; None: a `disconnect` wants no connection."""
     mod, name, port, text = a
     op = "disconnect" if text is None else "connect"
+    changed = _renumbered(session, design, mod, name)
+    if changed is not None:
+        return f"{op} {mod}.{name} {port}: {changed}"
     try:
         inst = design.module(mod).instance(name)
     except AdapterError:
@@ -253,6 +306,9 @@ def _ev_conn(session: Session, a: tuple[Any, ...], design: Design) -> str | None
 
 def _ev_set_param(session: Session, a: tuple[Any, ...], design: Design) -> str | None:
     mod, iname, name, text = a
+    changed = _renumbered(session, design, mod, iname)
+    if changed is not None:
+        return f"set_param {mod}.{iname} {name}: {changed}"
     try:
         found = design.module(mod).instance(iname).param_override(name).value
     except AdapterError:
@@ -293,6 +349,7 @@ _EVALUATORS: dict[str, tuple[Callable[[Session, tuple[Any, ...], Design], str | 
     "conn": (_ev_conn, 4),
     "param": (_ev_set_param, 4),
     "replace_module": (_ev_replace_module, 3),
+    "generate": (_ev_generate, 2),
 }
 
 
