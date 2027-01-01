@@ -445,7 +445,8 @@ def _directive_lines(data: bytes) -> list[tuple[int, int, bool]] | None:
 
 
 def touches_define(data: bytes, ranges: list[tuple[int, int]]) -> bool:
-    """True when one of the byte ranges meets a `define: its line, with the lines that a backslash continues.
+    """True when one of the byte ranges meets a `define: its line, with the lines that a backslash continues, or the
+    line break that ends it (a blank or a comment put there would join the next line to the body).
 
     True when in doubt (the file does not lex).
     """
@@ -453,7 +454,7 @@ def touches_define(data: bytes, ranges: list[tuple[int, int]]) -> bool:
         lines = _directive_lines(data)
         if lines is None:
             return True
-        return any(d and s < stop and e > offset for offset, stop, d in lines for s, e in ranges)
+        return any(d and s <= stop and e > offset for offset, stop, d in lines for s, e in ranges)
     except Exception:
         return True
 
