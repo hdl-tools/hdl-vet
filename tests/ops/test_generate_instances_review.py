@@ -7,8 +7,9 @@ GI6 `Module.instances()` gives each handle the name that reaches it: the dotted 
     reached `top.u_x`, the second edit was skipped, and the run ended ok.
 GI7 An escaped name (`\\g.u_x `) names the instance whose name is that text, never a generate instance; the
     plain dotted text (`g.u_x`) names the generate instance.
-GI8 When the number of copies differs between the elaborations of the enclosing module, the refusal says so and
-    does not suggest a value for `copies`: no value can be right.
+GI8 When the number of copies differs between the elaborations of the enclosing module, a single number is
+    refused: the refusal gives the numbers and the tuple to pass as `copies` (decision 26 of 2027-01-01,
+    tests/ops/test_varying_copies.py).
 GI9 Every handle of one instance has one key, whatever spelling made it (`instance("a.b")` and
     `instance("\\a.b ")` for an escaped `\\a.b `): the edit of one handle is seen by the next operation of the
     other, as on main. Found in the second review: two `connect` calls through two handles wrote `.e(...)` twice.
@@ -92,7 +93,7 @@ TWO = (
 )
 
 
-def test_copies_that_differ_get_no_hint(tmp_path):
+def test_copies_that_differ_get_the_tuple(tmp_path):
     """GI8."""
     v = Design(tmp_path / "d", {"leaf": LEAF, "mid": MID, "top": TWO}).vet()
     for copies in (2, 3):
@@ -101,7 +102,7 @@ def test_copies_that_differ_get_no_hint(tmp_path):
         message = str(caught.value)
         assert message.startswith("set_param mid.g.u_x: "), message
         assert "2" in message and "3" in message, message
-        assert "copies=" not in message, message
+        assert "copies=(2, 3)" in message, message
 
 
 LEAF3 = (

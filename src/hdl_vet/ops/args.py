@@ -99,6 +99,20 @@ def count(label: str, arg: str, v: object, *, none: bool = False) -> None:
         raise _no(label, arg, "an int" + (" or None" if none else ""), v)
 
 
+def copies(label: str, v: object) -> tuple[int, ...]:
+    """The numbers of copies of an instance: an int of 1 or more, or a tuple of different ints, smallest first."""
+    if _is_int(v) and v >= 1:  # type: ignore[operator]
+        return (v,)  # type: ignore[return-value]
+    if isinstance(v, tuple) and all(_is_int(n) and n >= 0 for n in v) and list(v) == sorted(set(v)) and any(v):
+        return v
+    raise _no(
+        label,
+        "copies",
+        "an int of 1 or more, or a tuple of different numbers of 0 or more, smallest first, not all 0",
+        v,
+    )
+
+
 def flag(label: str, arg: str, v: object) -> None:
     if not isinstance(v, bool):
         raise _no(label, arg, "True or False", v)
