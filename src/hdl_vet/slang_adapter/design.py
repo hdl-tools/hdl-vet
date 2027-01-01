@@ -49,6 +49,7 @@ class Design(
         included: set[Path],
     ) -> None:
         self._fl = fl
+        self._cache = loader.cache
         self._real = shared.real  # only ever gains keys
         self._hbytes = shared.hbytes  # a header's bytes never change once registered
         self._boms = loader.boms  # this load's own

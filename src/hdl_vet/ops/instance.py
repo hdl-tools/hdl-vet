@@ -25,7 +25,15 @@ from hdl_vet.ops.text import (
     _segment,
     _type_key,
 )
-from hdl_vet.slang_adapter import AdapterError, ConnInfo, InstanceInfo, ModuleInfo, driven_bases, is_wiring, tokens
+from hdl_vet.slang_adapter import (
+    AdapterError,
+    ConnInfo,
+    InstanceInfo,
+    ModuleInfo,
+    driven_bases,
+    is_wiring,
+    tokens,
+)
 
 if TYPE_CHECKING:
     from hdl_vet.ops.vet import Vet
@@ -197,7 +205,10 @@ class Instance:
         names = {*host.param_kinds, *host.other_names}
         v._refuse_conditional("connect", self._mod, str(expr))
         v._refuse_member("connect", self._mod, inst.module, port)
-        logic = not is_wiring(str(expr), names, {*host.resolved(), *v._added.get(host.name, {})})
+        known = {*host.resolved(), *v._added.get(host.name, {})}
+        if inst.in_generate:
+            v._refuse_shadowed(f"connect {self.target}", self._mod, str(expr), paths, names | known)
+        logic = not is_wiring(str(expr), names, known)
         if logic:
             # a port that the input design lacks, tied to a bare interface instance or interface port of the
             # host: wiring, not compared until logic uses it (#60, decision 18)
