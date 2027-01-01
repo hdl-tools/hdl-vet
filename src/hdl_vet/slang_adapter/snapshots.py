@@ -263,6 +263,22 @@ class _SnapshotOps(_DesignHost):
     def elaborated_instance_count(self) -> int:
         return len(self._instances())
 
+    def generate_copies(self, base: str, blocks: tuple[str, ...], name: str) -> list[str]:
+        """The paths of the instances `name` in the generate blocks `blocks` of the instance at `base`.
+
+        Every step is a generate block (each entry of a loop), so nothing below an instance is reached.
+        """
+        sk = pyslang.ast.SymbolKind
+        if self._by_path is None:
+            self._by_path = {str(s.hierarchicalPath): s for s in self._instances()}
+        scopes = [self._by_path[base].body]
+        for block in blocks:
+            found = [m for scope in scopes for m in scope if m.name == block]
+            scopes = [m for m in found if m.kind == sk.GenerateBlock]
+            scopes += [e for m in found if m.kind == sk.GenerateBlockArray for e in m.entries]
+            scopes = [s for s in scopes if not s.isUninstantiated]
+        return [str(m.hierarchicalPath) for scope in scopes for m in scope if m.kind == sk.Instance and m.name == name]
+
     def declaring_block(self, path: str, name: str) -> str | None:
         """The generate block around the instance at `path` that declares or imports `name`, by path; else None.
 
