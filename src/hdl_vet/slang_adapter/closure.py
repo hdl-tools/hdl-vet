@@ -17,6 +17,7 @@ from hdl_vet.slang_adapter.childbody import (
     _shared_targets,
 )
 from hdl_vet.slang_adapter.host import _DesignHost
+from hdl_vet.slang_adapter.pure import _hides, _unfollowed_call
 from hdl_vet.slang_adapter.records import AdapterError
 from hdl_vet.slang_adapter.text import _first_token
 
@@ -90,18 +91,6 @@ def _modport_pins(inst: Any) -> list[tuple[Any, bool, frozenset[str]]] | None:
         reads = any(m.direction != ad.Out for m in members)
         pins.append((conn, reads, frozenset(str(m.name) for m in members if m.direction != ad.In)))
     return None if pins and _passes_on(inst.body) else pins
-
-
-def _hides(t: Any) -> bool:
-    """Whether the type `t` is a class or holds a virtual interface."""
-    t = t.canonicalType
-    if t.isClass or t.isVirtualInterface:
-        return True
-    if t.isUnpackedArray:
-        return _hides(t.arrayElementType)
-    sk = pyslang.ast.SymbolKind
-    fields = t if t.kind in (sk.UnpackedStructType, sk.UnpackedUnionType) else ()
-    return any(_hides(f.type) for f in fields if f.kind == sk.Field)
 
 
 class _Body(NamedTuple):
@@ -345,8 +334,9 @@ class _ClosureOps(_DesignHost):
         not followed. The result is the union over every elaborated body of `module`.
 
         A name declared below a node (a signal local to a generate block, a `for` block too) is
-        that node, also without a path. A driver that calls a function or a task of the design
-        reads every name: the subroutine is not entered (a system call is no such call). So does a
+        that node, also without a path. A call of a function that reads only its arguments reads
+        what the arguments read (`_reads_arguments_only`). A driver that calls any other function
+        or a task of the design reads every name (a system call is no such call). So does a
         driver that lies in a child. A hierarchical read in the module whose
         target is in no node (`u0.x`, `top.w`) reads every name.
 
@@ -615,7 +605,7 @@ class _ClosureOps(_DesignHost):
                         if head not in nodes:
                             head = node_of(str(n.symbol.hierarchicalPath))[0]
                         out.update([head] if head in nodes else names)
-                    elif kind == ek.Call and not n.isSystemCall:
+                    elif _unfollowed_call(n):
                         out.update(names)
 
                 node.visit(go)

@@ -13,8 +13,9 @@ PL2 A child of the parent, a sibling of the module or another module, is not ent
 PL3 A value is refused with "loop" when the walk reaches an input, inout or `ref` port of the module that the value
     reads, also directly, in any instance. The value reads such a port also through the nets of the module.
 PL4 A top-level port ends the walk: what is outside the top is not seen.
-PL5 The walk fails closed: what it cannot follow in a parent (a call, a dotted or scoped name, a black box, an
-    `alias` or a `force`) counts as reaching every port of the module.
+PL5 The walk fails closed: what it cannot follow in a parent (a call of a function that reads more than its
+    arguments, a dotted or scoped name, a black box, an `alias` or a `force`) counts as reaching every port of the
+    module. A call of a function that reads only its arguments is followed (LF1 of test_loop_fallbacks.py).
 PL6 A value that reads a port the walk does not reach is taken and proved.
 PL7 The same check holds for `replace_expr` and for the `connect` of `insert_cell_on_net`.
 PL8 Every refusal starts with the operation and the module.
@@ -65,7 +66,7 @@ NO_LOOP = (
 )
 CALL = (
     "module top (input logic [7:0] x, input logic [7:0] q, output logic [7:0] y);\n"
-    "  function automatic logic [7:0] f(input logic [7:0] i);\n    return i;\n  endfunction\n"
+    "  function automatic logic [7:0] f(input logic [7:0] i);\n    return i ^ y;\n  endfunction\n"
     "  logic [7:0] w;\n  assign w = f(q);\n  m u0 (.x(x), .z(w), .y(y));\nendmodule\n"
 )
 
@@ -128,7 +129,7 @@ def test_a_value_that_reads_the_port_through_a_net(tmp_path):
 
 
 def test_a_call_in_the_parent_reaches_every_port(tmp_path):
-    """PL5: `f(q)` in the parent is not entered."""
+    """PL5: `f(q)` reads `y` in its body, so it is not followed."""
     _, m = vet_of(tmp_path, CALL)
     loop(lambda: m.override_net("t", "z", enable="test_en"))
 

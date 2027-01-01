@@ -913,7 +913,8 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   refused.
 
   A port of the top ends the walk. What the walk cannot follow in a parent counts
-  as reaching every port of the module. Examples are a call, a dotted name and a black box.
+  as reaching every port of the module. Examples are some calls, some dotted names and a
+  black box.
 
   This refuses much in a parent with a wide child, such as a crossbar. Every input of that
   child drives every output of it.
@@ -927,8 +928,16 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   or reset passes on the set or reset signal. It ends the walk for its data only when its
   reset values are constants.
 
+  hdl-vet follows a call of a function that reads only its arguments. The result then reads
+  what the arguments read. Such a function is \code{automatic} and has only inputs without a
+  default. It has no static local. Its body names only its own variables, parameters and
+  enum values. It calls only such functions, of its own scope or of a package.
+
+  In a parent, a dotted name that names a parameter does not count. The same is true for a
+  function that a parameter value calls. Neither one carries a signal.
+
   Some reads count as reading every name of the module, because the walk does not enter
-  them. They are a call of a function or a task of the design, and a hierarchical name that
+  them. They are a task, any other function of the design, and a hierarchical name that
   points out of the module. A read of a package variable or of a static property of a
   class counts the same way. A value that reads such a net is refused, also when no loop is
   there.
@@ -982,6 +991,14 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   %   tests/ops/test_interface_members_review.py::test_override_net_refuses_a_path_that_names_no_signal_of_the_module,
   %   tests/ops/test_interface_members_review.py::test_a_member_written_from_outside_carries_the_loop,
   %   tests/ops/test_interface_members.py::test_a_port_on_an_element_of_an_array_is_refused
+\item \textbf{A loop that the walk only assumes.} The walk does not enter a child. It
+  counts a struct or a generate block as one name. It reads a whole \code{always\_comb} as
+  the driver of each name that the block writes. So a value can be refused as a loop that
+  the design does not have.
+  % pinned: tests/ops/test_loop_fallbacks_limits.py::test_a_child_that_is_not_entered_makes_a_loop,
+  %   tests/ops/test_loop_fallbacks_limits.py::test_a_struct_is_one_name,
+  %   tests/ops/test_loop_fallbacks_limits.py::test_a_generate_block_is_one_name,
+  %   tests/ops/test_loop_fallbacks_limits.py::test_a_whole_always_comb_drives_each_name
 \item \textbf{A rare answer of not the same.} The check compares the children that it does
   not look into. A child can have two equal chains of logic without names. When the
   chains are long and their two lines change places, the check can take the cells in another
