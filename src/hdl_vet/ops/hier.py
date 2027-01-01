@@ -182,7 +182,7 @@ class _HierOps(_VetHost):
 
     def _refuse_block_name(self, op: str, path: str, name: str) -> None:
         """Refuse a name that a generate block around `path` declares: the new text would mean that one."""
-        if self.session.loaded.declared_in_blocks(path, name):
+        if self.session.loaded.declaring_block(path, name) is not None:
             raise VetError(
                 f"{op}: a generate block around {path} declares {short(name)}, so the connection there would "
                 f"not mean the {short(name)} of the module"

@@ -47,6 +47,10 @@ change. Each entry has the same points:
     is 1. hdl-vet refuses the operation when the number differs, and the message gives the
     number.
   \item The new text can use the loop variable, for example \code{.d(din[i])}.
+  \item A generate block around the instance can declare or import a name that the module
+    has too. \apiname{Instance.connect} refuses new text with such a name, because in the
+    block it means the name of the block.
+    % pinned: tests/ops/test_connect_shadow.py::test_a_name_that_the_block_shadows_is_refused
   \item \apiname{Module.instances} gives each handle the name by block. It takes no
     \code{copies=}, so hdl-vet refuses an operation on a handle with more than one copy.
   \item An escaped name, such as \code{\textbackslash g.u\_x}, means the instance with that

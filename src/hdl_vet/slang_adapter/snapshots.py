@@ -263,23 +263,28 @@ class _SnapshotOps(_DesignHost):
     def elaborated_instance_count(self) -> int:
         return len(self._instances())
 
-    def declared_in_blocks(self, path: str, name: str) -> bool:
-        """True when a generate block around the instance at `path` declares or imports `name`."""
+    def declaring_block(self, path: str, name: str) -> str | None:
+        """The generate block around the instance at `path` that declares or imports `name`, by path; else None.
+
+        The step of a loop holds its genvar, so the genvar counts.
+        """
         sk = pyslang.ast.SymbolKind
         parts = path.split(".")
         for k in range(len(parts) - 1, 0, -1):
-            scope = self._comp.getRoot().lookupName(".".join(parts[:k]))
+            prefix = ".".join(parts[:k])
+            scope = self._comp.getRoot().lookupName(prefix)
             if scope is None or scope.kind not in (sk.GenerateBlock, sk.GenerateBlockArray):
-                return False  # the instance that holds the blocks
+                return None  # the instance that holds the blocks
             if scope.kind == sk.GenerateBlockArray:
                 continue
             if scope.find(name) is not None:
-                return True
+                return prefix
             for m in scope:
-                imported = m.kind in (sk.WildcardImport, sk.ExplicitImport) and m.package is not None
-                if imported and m.package.find(name) is not None:
-                    return True
-        return False
+                if m.kind == sk.ExplicitImport and m.importName == name:
+                    return prefix
+                if m.kind == sk.WildcardImport and m.package is not None and m.package.find(name) is not None:
+                    return prefix
+        return None
 
     def snapshot(self) -> dict[str, InstanceSnap]:
         if self._snap is None:
