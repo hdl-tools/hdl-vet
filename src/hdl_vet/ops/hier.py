@@ -33,6 +33,39 @@ def _named(op: str) -> Iterator[None]:
         raise type(e)(f"{op}: {e}") from e
 
 
+def _reach(iname: str) -> str:
+    """The key of `Module.instance` for a name of `_walk_path`: a dot means it is qualified by its blocks."""
+    return iname if "." in iname else _instance_name(_segment(iname))
+
+
+def _bare(seg: str) -> str:
+    """The name in a path segment: no loop index, and an escaped name without its spelling."""
+    return _unsegment(seg if seg.startswith("\\") else seg.split("[")[0])
+
+
+def _has_index(seg: str) -> bool:
+    return "[" in seg and not seg.startswith("\\")
+
+
+# an escaped name without a dot, as a whole path segment (a loop index may follow)
+_ESCAPED = re.compile(r"(^|\.)\\([^\s.]+) (?=\.|\[|$)")
+_DOTTED = re.compile(r"(^|\.)\\\S*\.\S* ")
+
+
+def _respell(to: str) -> str:
+    """`to` as the design spells it: a needless escape is dropped (PG11)."""
+    return _ESCAPED.sub(lambda m: m[1] + _segment(m[2]), to)
+
+
+def _unnamed(op: str, path: str) -> str:
+    if _DOTTED.search(path):
+        return f"{op}: {path} has a name that holds a dot, which cannot be written in a dotted path"
+    return (
+        f"{op}: {path} is inside a generate block without a name; name the block in the source "
+        f"(`begin : name` instead of genblk1) to reach it"
+    )
+
+
 class _HierOps(_VetHost):
     """`Vet.punch_port`, `propagate_param` and their helpers."""
 
@@ -54,43 +87,62 @@ class _HierOps(_VetHost):
         mods = [snap[path].module]
         paths = [path]
         names: list[str] = []
+        blocks: list[str] = []  # the generate blocks between `paths[-1]` and `path`
         for seg in segs[1:]:
-            if "[" in seg or "]" in seg:
-                raise VetError(
-                    f"{op}: {short(seg)} in {short(to)}: generate blocks and instance arrays are not supported"
-                )
             nxt = f"{path}.{seg}"
-            if nxt not in snap:
-                try:
-                    info = self.session.loaded.module(mods[-1])
-                except AdapterError as e:
-                    raise VetError(str(e)) from e
-                hit = next((i for i in info.instances if i.name == _unsegment(seg)), None)
-                if hit is not None and hit.is_array:
-                    raise VetError(
-                        f"{op}: {short(seg)} in module {short(mods[-1])} is an instance array, which is not supported"
-                    )
-                if hit is not None and hit.in_generate:
-                    raise VetError(
-                        f"{op}: {short(seg)} in module {short(mods[-1])} is inside a generate block, "
-                        f"which is not supported"
-                    )
-                if hit is not None:
-                    raise VetError(
-                        f"{op}: instance {short(seg)} of module {short(mods[-1])} is not elaborated under the top"
-                    )
+            if nxt in snap:
+                if _has_index(seg):
+                    raise VetError(f"{op}: {short(seg)} in {short(to)}: instance arrays are not supported")
+                iname = _unsegment(seg)
+                if blocks:
+                    info = self._info(mods[-1])
+                    if not any(i.name == iname and i.block == tuple(blocks) for i in info.instances):
+                        raise VetError(_unnamed(op, short(nxt)))
+                    iname = ".".join((*blocks, iname))
+                names.append(iname)
+                path = nxt
+                paths.append(path)
+                mods.append(snap[path].module)
+                blocks = []
+                continue
+            try:
+                info = self.session.loaded.module(mods[-1])
+            except AdapterError as e:
+                raise VetError(str(e)) from e
+            bare = _bare(seg)
+            hit = next((i for i in info.instances if i.name == bare), None)
+            if hit is not None and hit.is_array:
                 raise VetError(
-                    f"{op}: module {short(mods[-1])} has no instance {short(seg)}"
-                    f"{_did_you_mean(seg, [i.name for i in info.instances])}"
+                    f"{op}: {short(seg)} in module {short(mods[-1])} is an instance array, which is not supported"
                 )
-            names.append(_unsegment(seg))
-            path = nxt
-            paths.append(path)
-            mods.append(snap[path].module)
+            if any(k.startswith(f"{nxt}.") for k in snap):  # a generate block, as the design names it
+                blocks.append(bare)
+                path = nxt
+                continue
+            if hit is not None and hit.in_generate:
+                how = f"name it {short(hit.dotted)}" if hit.dotted else "name the block in the source to reach it"
+                raise VetError(f"{op}: {short(seg)} in module {short(mods[-1])} is inside a generate block; {how}")
+            if hit is not None:
+                raise VetError(
+                    f"{op}: instance {short(seg)} of module {short(mods[-1])} is not elaborated under the top"
+                )
+            if bare in info.other_names or any(bare in (i.block or ()) for i in info.instances):
+                raise VetError(
+                    f"{op}: {short(seg)} is a generate block or other name of module {short(mods[-1])} with no "
+                    f"elaborated instance there (a step of a loop is written as g[0])"
+                )
+            raise VetError(
+                f"{op}: module {short(mods[-1])} has no instance {short(seg)}"
+                f"{_did_you_mean(seg, [i.dotted or i.name for i in info.instances])}"
+            )
+        if blocks:
+            raise VetError(
+                f"{op}: {short(to)} ends at a generate block of module {short(mods[-1])}; name an instance inside it"
+            )
         if len(set(mods)) != len(mods):
             raise VetError(f"{op}: a module appears twice on the path {short(to)}")
         for parent, iname in zip(mods, names, strict=False):
-            if (parent, _instance_name(_segment(iname))) in self._swapped:
+            if (parent, _reach(iname)) in self._swapped:
                 raise VetError(
                     f"{op}: instance {short(iname)} of module {short(parent)} was replaced by "
                     f"replace_module in this run, "
@@ -104,6 +156,37 @@ class _HierOps(_VetHost):
         self._sync()
         wanted = set(mods)
         self._refresh_if([k for k in self._dirty if k[1] in wanted])
+
+    def _refuse_unconnected(self, op: str, mods: list[str], targets: dict[tuple[str, str], str]) -> None:
+        """Refuse a statement of a module below the top that the new port would not be connected in.
+
+        An instance array, and a generate statement that has no elaborated copy: another parameterisation
+        would leave its port unconnected.
+        """
+        for host, flagged in self._generate_copies().items():
+            for name, module, in_generate in flagged:
+                if module not in mods[1:]:
+                    continue
+                if in_generate and all(
+                    (host, i.reach) in targets
+                    for i in self._info(host).instances
+                    if i.in_generate and i.name == name and i.module == module
+                ):
+                    continue
+                what = "inside a generate block" if in_generate else "an instance array"
+                raise VetError(
+                    f"{op}: instance {short(name)} of module {short(module)} in module {short(host)} is "
+                    f"{what} with no connection to make (an instance array, or a branch that is not elaborated): "
+                    f"a new port could stay unconnected under another parameterisation"
+                )
+
+    def _refuse_block_name(self, op: str, path: str, name: str) -> None:
+        """Refuse a name that a generate block around `path` declares: the new text would mean that one."""
+        if self.session.loaded.declaring_block(path, name) is not None:
+            raise VetError(
+                f"{op}: a generate block around {path} declares {short(name)}, so the connection there would "
+                f"not mean the {short(name)} of the module"
+            )
 
     def _is_interface(self, mod: str, port: str) -> bool:
         snap = self._snap()
@@ -156,7 +239,7 @@ class _HierOps(_VetHost):
         args.width(op, width)
         args.type_text(op, "type", type, none=True)
         args.flag(op, "all_instances", all_instances)
-        to, walked = self._scoped_walk(op, to)
+        to, walked = self._scoped_walk(op, _respell(str(to)))
         if direction not in ("input", "output"):
             raise VetError(f"{op}: direction must be 'input' or 'output', not {short(direction)}")
         if not is_simple_identifier(name):
@@ -180,25 +263,39 @@ class _HierOps(_VetHost):
                     f"({', '.join(where)}) and a new port "
                     f"changes every instance; pass all_instances=True to connect them all"
                 )
-        targets: dict[tuple[str, str], str] = {}
+        targets: dict[tuple[str, str], str] = {}  # (module, the reach key of the statement) -> the child
+        copies: list[tuple[str, str]] = []  # the elaborated (module, path) of each instance in a generate block
         for m in mods[1:]:
             for p in self.module_paths(m):
-                parent, _, iname = p.rpartition(".")
-                if parent not in snap or "[" in iname:
+                parts = p.split(".")
+                k = max((k for k in range(1, len(parts)) if ".".join(parts[:k]) in snap), default=0)
+                if k == 0 or _has_index(parts[-1]):
                     raise VetError(f"{op}: {p} is inside a generate block or an instance array, which is not supported")
-                if snap[parent].module not in mods:
+                parent = ".".join(parts[:k])
+                host = snap[parent].module
+                if host not in mods:
                     raise VetError(
-                        f"{op}: {p} is an instance of {short(m)} in module {short(snap[parent].module)}, "
+                        f"{op}: {p} is an instance of {short(m)} in module {short(host)}, "
                         f"which is not on the path to {short(to)}, so it would have no {short(name)} to connect"
                     )
-                # `iname` comes from a snapshot path, so an escaped name arrives spelled as
-                # SystemVerilog writes it. The model names it without that (#54).
-                targets[(snap[parent].module, _unsegment(iname))] = m
+                # a snapshot path spells an escaped name as SystemVerilog writes it; the model does not (#54)
+                iname = _unsegment(parts[-1])
+                key = _instance_name(_segment(iname))
+                if k < len(parts) - 1:
+                    blocks = tuple(_bare(s) for s in parts[k:-1])
+                    if not any(i.name == iname and i.block == blocks for i in self._info(host).instances):
+                        raise VetError(_unnamed(op, p))
+                    key = ".".join((*blocks, iname))
+                    copies.append((host, p))
+                targets[(host, key)] = m
         sig = signal if signal is not None else (name if out else None)
         self._refresh_instances()
         self._refresh_for(mods)
         # After the refresh, so a copy added by an earlier raw splice is seen.
-        self._refuse_generate_copies(op, mods[1:])
+        self._refuse_unconnected(op, mods, targets)
+        for host, p in copies:
+            expr = signal if (host == mods[0] and not out and signal is not None) else name
+            self._refuse_block_name(op, p, expr)
         # an assign to an existing port needs its drivers: they depend on everything queued
         if out and sig != name and any(p.name == name for p in self._info(mods[-1]).ports):
             self._refresh()
@@ -220,7 +317,10 @@ class _HierOps(_VetHost):
                         raise VetError(
                             f"{op} {name}: cannot analyse {short(name)} in module {short(mods[i])}: {e}"
                         ) from e
-                    if any(d.instance != inames[i] for d in drivers):
+                    # a driver names its instance without the blocks, so two statements of one name cannot be told
+                    plain = inames[i].rpartition(".")[2]
+                    twin = sum(x.name == plain for x in infos[mods[i]].instances) > 1
+                    if any(d.instance != plain or twin for d in drivers):
                         raise VetError(
                             f"{op} {name}: module {short(mods[i])} already has output port "
                             f"{short(name)}, which is driven "
@@ -266,16 +366,15 @@ class _HierOps(_VetHost):
             self._refuse_conditional(op, mods[-1] if out else mods[0], signal)
         if out or signal is None:  # the first module's own port is what its instance connects
             self._refuse_member(op, name, mods[0], name)
-        for (host, iname), child in sorted(targets.items()):
+        for (host, reach), child in sorted(targets.items()):
             self._refuse_member(op, name, child, name)  # a port the module already has is connected here
-            reach = _instance_name(_segment(iname))  # never the dotted name of a generate instance
             handle = Instance(self, host, reach)  # type: ignore[arg-type]  # self is a Vet: this is one of its mixins
-            inst = self._instance_info(host, reach)
             with _named(op):
-                handle._refuse_connection_list("connect", inst)
+                inst = self._instance_info(host, reach)
+                handle._refuse_connection_list("connect", inst, generate_ok=True)
             where = handle.paths
             if not where:
-                raise VetError(f"{op}: {host}.{iname} is not elaborated under the top at a known path")
+                raise VetError(f"{op}: {host}.{handle.name} is not elaborated under the top at a known path")
             expr = signal if (host == mods[0] and not out and signal is not None) else name
             with _named(op):
                 plans.append(handle._plan_connect(inst, infos[child], where, name, expr, None))
@@ -284,7 +383,7 @@ class _HierOps(_VetHost):
     def propagate_param(self, name: str, to: str, *, default: object | None = None) -> None:
         op = "propagate_param"
         args.value(op, "default", default, none=True)
-        to, walked = self._scoped_walk(op, to)
+        to, walked = self._scoped_walk(op, _respell(str(to)))
         mods, paths, inames = walked or self._walk_path(op, to)
         n = len(mods) - 1
         for m in mods[:-1]:
@@ -320,14 +419,9 @@ class _HierOps(_VetHost):
         def passes_on(j: int) -> bool:
             if infos[mods[j]].param_kinds.get(name) != "value":
                 return False
-            ov = next(
-                (
-                    o
-                    for o in self._instance_info(mods[j], _instance_name(_segment(inames[j]))).param_overrides
-                    if o.name == name
-                ),
-                None,
-            )
+            with _named(op):
+                inst = self._instance_info(mods[j], _reach(inames[j]))
+            ov = next((o for o in inst.param_overrides if o.name == name), None)
             return ov is not None and tokens(ov.value) == [name]
 
         # M(k)..M(n-1) already carry the parameter down; the rest of the path needs it
@@ -347,10 +441,13 @@ class _HierOps(_VetHost):
                     )
             handles: list[tuple[Instance, InstanceInfo]] = []
             for i in range(k):
-                reach = _instance_name(_segment(inames[i]))
+                reach = _reach(inames[i])
                 handle = Instance(self, mods[i], reach)  # type: ignore[arg-type]  # self is a Vet: this is one of its mixins
-                inst = self._instance_info(mods[i], reach)
-                handle._guard_overrides(op, inst)
+                with _named(op):
+                    inst = self._instance_info(mods[i], reach)
+                    handle._guard_overrides(op, inst, generate_ok=True)
+                if inst.in_generate:
+                    self._refuse_block_name(op, paths[i + 1], name)
                 handles.append((handle, inst))
             cur = next((o for o in handles[-1][1].param_overrides if o.name == name), None)
             declared = next((p for p in infos[mods[k]].params if p.name == name), None)

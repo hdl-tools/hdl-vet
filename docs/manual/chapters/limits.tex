@@ -1140,8 +1140,10 @@ or with a raw splice.
   instance in a named block (chapter~\ref{ch:operations})
   % pinned: tests/ops/test_generate_instances.py::test_refused,
   %   tests/ops/test_ops_review.py::test_instance_operations_under_generate_or_arrays_say_so
-\item hierarchical paths with an index
-  % pinned: tests/ops/test_hier.py::test_generate_blocks_and_arrays_on_the_path_are_refused
+\item hierarchical paths through an instance array or through a generate block without a
+  name
+  % pinned: tests/ops/test_hier.py::test_generate_blocks_and_arrays_on_the_path_are_refused,
+  %   tests/ops/test_punch_generate.py::test_an_unnamed_block_says_to_name_it
 \item connection lists with positional or \code{.*} connections, and parameter lists
   with positional overrides
   % pinned: tests/ops/test_ops.py::test_connect_refuses_positional_wildcard_and_macro_instances,
