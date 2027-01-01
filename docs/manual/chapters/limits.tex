@@ -1182,6 +1182,9 @@ or with a raw splice.
 \item \apiname{Module.add_interface_port} does not choose the parameters of the interface.
   The connection decides them.
   % pinned: tests/docs/test_manual.py::test_api_tex_lists_the_scripting_api
+\item \apiname{Module.add_interface_port} does not check every instance. An instance in a
+  generate branch that the run does not elaborate can stay without a connection.
+  % pinned: tests/docs/test_limits_pinned.py::test_an_instance_in_a_branch_not_elaborated_is_not_checked
 \item a module that is named \code{\_\_hdlvet\_probe}. The tool uses that name to ask the
   compiler for the ports of a module. \apiname{Instance.replace_module} refuses such a module
   as the old or the new one.

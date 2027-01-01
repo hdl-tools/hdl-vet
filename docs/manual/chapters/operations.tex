@@ -208,7 +208,12 @@ Operation & Edits the text of & \code{was} & Second run \\
   \item a \code{modport} that the interface does not have
   \item a module with a non-ANSI port list, or with none
   \item a header with a macro
-  \item a conditional directive in the list, or round the interface
+  \item a conditional directive in the list, round the interface or round the \code{modport}
+  \item an \code{interface} name that a typedef, an import or another declaration hides in
+    the module
+  \item an instance of the module that connects by position or by \code{.*}
+  \item the top module
+  \item a name that the module reads from outside itself, as for \apiname{Module.add_port}
   \item a name that something else already uses, or a port of that name with a different
     declaration (a drift error)
   \item a \code{name}, \code{interface} or \code{modport} that is not a plain identifier,

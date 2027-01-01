@@ -329,6 +329,22 @@ class _ModelOps(_DesignHost):
         members = getattr(getattr(definition, "syntax", None), "members", ())
         return frozenset(i.name.valueText for m in members if m.kind == kind for i in m.items if hasattr(i, "name"))
 
+    def conditional_modport(self, interface: str, modport: str) -> str | None:
+        """The directive that makes the modport `modport` of `interface` conditional, from the syntax."""
+        definition = self._comp.tryGetDefinition(interface, self._comp.getRoot()).definition
+        syntax = getattr(definition, "syntax", None)
+        for m in getattr(syntax, "members", ()):
+            if m.kind == pyslang.syntax.SyntaxKind.ModportDeclaration:
+                for item in m.items:
+                    if hasattr(item, "name") and item.name.valueText == modport:
+                        return self._label_at(item.name.location, syntax, True)
+        return None
+
+    def shadows(self, module: str, name: str) -> bool:
+        """True when `name`, looked up in `module`, is something of its scope: a typedef, an import, a signal."""
+        bodies = self._bodies_below(module)
+        return any(str(b.definition.name) == module and b.lookupName(name) is not None for b in bodies)
+
     def interface_ports(self, name: str) -> frozenset[str]:
         """Names of the ports of module `name` that the compiler resolved to an interface (with or without a modport).
 

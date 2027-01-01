@@ -144,6 +144,14 @@ def test_without_yosys_the_port_and_its_connection_need_no_waiver(tmp_path, no_y
     clean(vet.finish())
 
 
+def test_without_yosys_a_port_with_no_modport_needs_no_waiver(tmp_path, no_yosys):
+    """The syntax reads `bus_if bus` like a data port; the compiler says it is an interface port."""
+    vet = simple(tmp_path)
+    vet.module("leaf").add_interface_port("bus", "bus_if")
+    vet.module("top").instance("u").connect("bus", "b")
+    clean(vet.finish())
+
+
 def test_a_new_connection_of_an_existing_interface_port_is_logic(tmp_path, no_yosys):
     leaf = "module leaf (input logic a, output logic y, bus_if.mp bus);\n  assign y = a & bus.v;\nendmodule\n"
     top = TOP.replace("  bus_if b ();\n", "  bus_if b ();\n  bus_if c ();\n  assign c.v = 1'b0;\n").replace(

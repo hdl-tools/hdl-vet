@@ -77,6 +77,10 @@ def _ev_add_interface_port(session: Session, a: tuple[Any, ...], design: Design)
     bare = [p for p, s in sorted(design.snapshot().items()) if s.module == mod and not s.connections.get(name)]
     if bare:
         return f"add_interface_port {mod} {name}: the port has no connection in {', '.join(bare)}"
+    kind = "interface " + a[2].rpartition(" ")[0]  # `bus_if.mp bus`: "interface bus_if.mp"
+    other = [p for p, s in sorted(design.snapshot().items()) if s.module == mod and s.port_types.get(name) != kind]
+    if other:
+        return f"add_interface_port {mod} {name}: the port is not {short(kind)} in {', '.join(other)}"
     return None
 
 
