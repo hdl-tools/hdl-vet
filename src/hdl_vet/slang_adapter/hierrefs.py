@@ -8,8 +8,8 @@ from typing import Any
 
 import pyslang
 
+from hdl_vet.slang_adapter.analysed import _AnalysedOps
 from hdl_vet.slang_adapter.facts import InstanceFacts, _generated, instance_facts
-from hdl_vet.slang_adapter.host import _DesignHost
 from hdl_vet.slang_adapter.model import _DIRECTIVES
 from hdl_vet.slang_adapter.pkgchain import package_gives
 from hdl_vet.slang_adapter.records import AdapterError, BindRef, Driver, DriverDetail, HierRef, InstanceSite
@@ -152,22 +152,8 @@ def _guard_name(trivia: list[Any], i: int) -> str | None:
     return None
 
 
-class _HierRefOps(_DesignHost):
+class _HierRefOps(_AnalysedOps):
     """`drivers_in`, `drivers_of`, `hierarchical_refs` and `instance_sites`."""
-
-    def _canonical_bodies(self, module: str) -> dict[str, Any]:
-        """The canonical body of every distinct parameterisation of `module`, by hierarchical path."""
-        bodies: dict[str, Any] = {}
-
-        def one(sym: Any) -> None:
-            if sym.body.definition.name == module:
-                body = sym.canonicalBody or sym.body
-                bodies.setdefault(str(body.hierarchicalPath), body)
-
-        self._visit_instances(one)
-        if not bodies:
-            raise AdapterError(f"module {module!r} is not elaborated under the top")
-        return bodies
 
     def drivers_in(self, module: str, name: str, hints: Sequence[str] = ()) -> list[Driver]:
         """Drivers of module-level `name` over every elaborated instance of `module`.
@@ -179,7 +165,7 @@ class _HierRefOps(_DesignHost):
         """
         out: list[Driver] = []
         self._analyze()  # the canonical bodies are known only after the analysis
-        for body in self._canonical_bodies(module).values():
+        for body in self._analysed_bodies(module).values():
             sym = body.find(name)
             if sym is None:
                 raise AdapterError(f"module {module!r} has no member {name!r}")
@@ -349,7 +335,7 @@ class _HierRefOps(_DesignHost):
         kinds = {sk.ContinuousAssign: "assign", sk.ProceduralBlock: "process", sk.Instance: "instance"}
         out: list[tuple[int, list[DriverDetail]]] = []
         self._analyze()  # the canonical bodies are known only after the analysis
-        for body in self._canonical_bodies(module).values():
+        for body in self._analysed_bodies(module).values():
             sym = body.find(name)
             if sym is None:
                 raise AdapterError(f"module {module!r} has no member {name!r}")
@@ -404,16 +390,6 @@ class _HierRefOps(_DesignHost):
                     if len(args) == 1 and not args[0].bad and args[0].type.isIntegral:
                         found[name] = int(args[0].type.bitWidth)
         return out
-
-    def drivers_of(self, hier_path: str) -> list[Driver]:
-        symbol = self._comp.getRoot().lookupName(hier_path)
-        if symbol is None:
-            raise AdapterError(f"no such hierarchical name: {hier_path}")
-        try:
-            drivers = self._analyze().getDrivers(symbol)
-        except TypeError as e:
-            raise AdapterError(f"{hier_path}: not a net or variable, so it has no drivers") from e
-        return [Driver(bool(d.isInputPort)) for d in drivers]
 
     def hierarchical_refs(self) -> list[HierRef]:
         """Every hierarchical name in the elaborated design, once per instance that holds it.

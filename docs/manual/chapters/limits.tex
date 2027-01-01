@@ -329,6 +329,11 @@ Items that say so were not checked by a test.
   see a driver that such a signal loses later.
   % pinned: tests/core/test_lost_driver_paths_review.py::test_a_driver_through_a_port_of_an_instance_without_a_body_of_its_own_is_not_seen,
   %   tests/ops/test_stated_limits_audit.py::test_a_driver_that_such_a_signal_loses_later_is_not_seen
+\item \textbf{A member of an interface instance that is like a sibling.} The compiler can
+  analyse one body for two instances of an interface in one scope. A question on a member
+  of one of them is then answered from the instance that it analysed. A member of the other
+  instance that nothing drives is not seen.
+  % pinned: tests/core/test_shared_bodies_limits.py::test_an_undriven_member_of_a_sibling_interface_is_not_seen
 \item \textbf{An inout port of a new instance.} The driver of an inout port can stand on
   the other side of the connection. The sign-off does not report an inout port of a new
   instance that has no driver. It reports an inout port that lost its driver inside an
@@ -781,6 +786,10 @@ undefined values. A waiver is the way to go on when the check cannot judge.
   member that the module drives is also written outside its instance. The record can also be
   \code{error} for an instance below a module that passes its interface port on.
   % pinned: tests/ops/test_interface_wrap_review.py::test_a_member_written_outside_the_module_is_an_error
+\item \textbf{A pin on a sibling interface instance.} A pin can be connected to an interface
+  instance that is like a sibling. hdl-vet cannot always tell the directions of the members
+  of such a pin. The check then says why, and the record is \code{error}.
+  % pinned: tests/core/test_shared_bodies_limits.py::test_the_shape_of_a_pin_on_a_sibling_interface_is_not_always_told
 \item \textbf{One interface instance on two ports.} The record is \code{error} when two ports of
   one instance of the module are connected to the same interface instance.
   % pinned: tests/ops/test_interface_wrap_review.py::test_two_ports_on_one_interface_instance_are_an_error
