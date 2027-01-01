@@ -56,6 +56,7 @@ The package `slang_adapter` is the only place that imports `pyslang`:
 | `snapshots.py` | the structure of the design, for the comparison of the sign-off |
 | `diagnostics.py` | diagnostics, drivers, signals that are undriven or unused |
 | `pkgchain.py` | how a package gives a name through its imports and exports |
+| `analysed.py` | the bodies that the driver analysis looked at, which answer for their copies below a shared parent |
 | `closure.py` | what a net drives through the combinational logic of a module, and which names of a value can be followed |
 | `childbody.py` | what the body of a child reads outside itself, and what reaches into it from outside |
 | `loops.py` | what a net drives through the modules above its module, for the loop check |

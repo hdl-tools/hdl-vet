@@ -475,7 +475,7 @@ class _ClosureOps(_DesignHost):
 
         def coerced_ports(inst: Any) -> frozenset[str]:
             """The input ports of `inst` that have a driver inside it, or for which that cannot be told (PL10)."""
-            body = inst.canonicalBody or inst.body
+            body = self._body(inst)
             key = str(body.hierarchicalPath)
             if key not in inner:
                 # a child of `inst` that drives its own input leaves no driver on the signal of `inst`
@@ -532,7 +532,7 @@ class _ClosureOps(_DesignHost):
                 upward[path] = set()
                 inst, top = everywhere[path], _instance_of(everywhere[path])
                 if top in everywhere:  # a port of the top is not driven (PL4)
-                    body = everywhere[top].canonicalBody or everywhere[top].body
+                    body = self._body(everywhere[top])
                     key = str(body.hierarchicalPath)
                     twin = next((c for c in _children(body) if str(c.hierarchicalPath) == key + path[len(top) :]), None)
                     blind = twin is None or _black_box(body)
@@ -571,8 +571,8 @@ class _ClosureOps(_DesignHost):
         opaque = any(subtree(s)[1] for s in instances)
 
         walks: dict[str, _Body] = {}
-        for key, body in self._canonical_bodies(module).items():
-            same = [s for s in instances if str((s.canonicalBody or s.body).hierarchicalPath) == key]
+        for key, body in self._analysed_bodies(module).items():
+            same = [s for s in instances if str(self._body(s).hierarchicalPath) == key]
             inside = {key, *(str(s.hierarchicalPath) for s in same)}
             nodes: dict[str, list[Any]] = {}
             for m in body:
