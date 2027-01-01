@@ -10,9 +10,7 @@ L8  Operations that cancel each other. `punch_port` undone with `remove_port` in
     "cancelled", with no look at the design between them. `set_param` and `connect` back to the
     first value stay "applied". A raw splice that writes a removed wire again after the pair
     leaves the pair "cancelled", and the sign-off fails.
-L9  A file that cannot be read by itself. A comment added to a file that uses a macro of a header
-    marks its module: with no Yosys and no waiver it is refused, as a change of logic is. The
-    same comment in a file that can be read by itself needs nothing.
+L9  (Closed in phase 9: a file is read with its headers, tests/ops/test_comment_in_context.py.)
 L10 An `interface class` in a module made a raw splice in it outside the modules, until #251.
     Since #251 the splice is inside, as in a module without it: with a waiver it is "waived".
 L11 A type parameter at another type than its default. Until #50 the engine was not asked for such a
@@ -120,46 +118,6 @@ def test_a_raw_splice_after_a_pair_leaves_the_pair_cancelled(tmp_path):
     assert [str(c) for c in result.failed_checks] == [
         "remove_wire top w2: the declaration is still there in the final design"
     ]
-
-
-# --- L9: a file that cannot be read by itself -----------------------------------------------------
-
-DEFS = b"`define ONE 1'b1\n"
-USES = (
-    '`include "defs.svh"\n'
-    "module top (input logic a, output logic y, output logic z);\n"
-    "  plain u (.a(a), .y(z));\n"
-    "  assign y = a & `ONE;\n"
-    "endmodule\n"
-)
-PLAIN = "module plain (input logic a, output logic y);\n  assign y = a;\nendmodule\n"
-
-
-@pytest.fixture
-def header(tmp_path) -> Design:
-    design = Design(tmp_path / "design", {"plain": PLAIN, "top": USES})
-    (design.root / "rtl" / "defs.svh").write_bytes(DEFS)
-    return design
-
-
-def test_a_comment_in_a_file_with_a_macro_of_a_header_marks_the_module(header):
-    vet = header.vet()
-    assert vet.design.diagnostics() == []
-    with pytest.raises(VetError) as caught:
-        header.replace(vet, "top", b"  assign y", b"  // a note\n  assign y")
-    message = str(caught.value)
-    assert message.startswith("splice top.sv: the equivalence check needs Yosys"), message
-    header.replace(vet, "top", b"  assign y", b"  // a note\n  assign y", waiver=WHY)
-    result = vet.finish()
-    assert [(r.module, r.status) for r in result.equivalence] == [("top", "waived")]
-
-
-def test_the_same_comment_in_a_file_that_can_be_read_by_itself_needs_nothing(header):
-    vet = header.vet()
-    header.replace(vet, "plain", b"  assign y", b"  // a note\n  assign y")
-    result = vet.finish()
-    assert result.ok, result.report()
-    assert result.equivalence == [] and result.outside == []
 
 
 # --- L10: an interface class ----------------------------------------------------------------------

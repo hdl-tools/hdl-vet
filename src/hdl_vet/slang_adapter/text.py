@@ -151,25 +151,6 @@ def _raw_tokens(text: str) -> list[str] | None:
         out.append(tok.rawText)
 
 
-def equivalent_bytes(a: bytes, b: bytes) -> bool:
-    """True when two files differ only in blanks and comments; False when in doubt.
-
-    The syntax trees must be equivalent (`syntax_equivalent`), and so must the tokens of the two files read
-    without the preprocessor: the tree leaves out a `define, and the body of a macro that the file does not use.
-    A file that does not parse on its own (an unknown macro, an include that is not found) is "in doubt".
-    """
-    if a == b:
-        return True
-    try:
-        left, right = (x.decode("utf-8", errors="surrogateescape") for x in (a, b))
-        tokens_a, tokens_b = _raw_tokens(left), _raw_tokens(right)
-        if tokens_a is None or tokens_a != tokens_b:
-            return False
-        return syntax_equivalent(left, right)
-    except Exception:
-        return False
-
-
 _OPEN_CLOSE = {
     "module": "endmodule",
     "macromodule": "endmodule",

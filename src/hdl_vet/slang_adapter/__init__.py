@@ -26,7 +26,7 @@ from hdl_vet.slang_adapter.api import (
 from hdl_vet.slang_adapter.design import Design
 from hdl_vet.slang_adapter.diagnostics import driven_bases
 from hdl_vet.slang_adapter.facts import InstanceFacts
-from hdl_vet.slang_adapter.loading import LoadCache
+from hdl_vet.slang_adapter.loading import LoadCache, equivalent_bytes
 from hdl_vet.slang_adapter.loading import _Loader as _Loader
 from hdl_vet.slang_adapter.records import (
     AdapterError,
@@ -49,7 +49,6 @@ from hdl_vet.slang_adapter.records import (
 )
 from hdl_vet.slang_adapter.text import (
     confined,
-    equivalent_bytes,
     is_simple_identifier,
     meets_directive,
     splice_stays,
