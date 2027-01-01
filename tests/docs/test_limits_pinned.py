@@ -198,3 +198,21 @@ def test_the_spelling_without_the_backslash_is_refused(tmp_path):
         vet.punch_port("pp", "input", to="top.u/esc")
     assert str(e.value).startswith("punch_port"), str(e.value)
     assert vet.log == []
+
+
+def test_an_instance_in_a_branch_not_elaborated_is_not_checked(tmp_path, monkeypatch):
+    monkeypatch.setattr(equiv, "available", lambda: False)
+    top = (
+        "module top (input logic a, output logic y);\n  bus_if b ();\n  assign b.v = a;\n"
+        "  leaf u (.a(a), .y(y));\n  if (0) begin : g\n    leaf v (.a(a), .y());\n  end\nendmodule\n"
+    )
+    files = {
+        "ifc.sv": "interface bus_if;\n  logic v;\nendinterface\n",
+        "leaf.sv": "module leaf (input logic a, output logic y);\n  assign y = a;\nendmodule\n",
+        "top.sv": top,
+    }
+    vet = vet_of(tmp_path, files)
+    vet.module("leaf").add_interface_port("bus", "bus_if")
+    vet.module("top").instance("u").connect("bus", "b")
+    result = vet.finish()
+    assert result.ok, result.report()

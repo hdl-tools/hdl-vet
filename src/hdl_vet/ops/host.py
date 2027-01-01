@@ -57,7 +57,14 @@ class _VetHost:
         ) -> _Plan: ...
 
         def _plan_add_port(
-            self, mod: str, name: str, decl: str, info: ModuleInfo, paths: list[str], width: str | None = None
+            self,
+            mod: str,
+            name: str,
+            decl: str,
+            info: ModuleInfo,
+            paths: list[str],
+            width: str | None = None,
+            op: str = "add_port",
         ) -> _Plan: ...
 
         def _plan_assign(
