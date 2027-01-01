@@ -77,15 +77,18 @@ class Module:
 
     # --- selectors
 
-    def instance(self, name: str, copies: int = 1) -> Instance:
-        """The instance `name`; inside a named generate block `block.name`, with its number of `copies`."""
+    def instance(self, name: str, copies: int | tuple[int, ...] = 1) -> Instance:
+        """The instance `name`; inside a named generate block `block.name`, with its number of `copies`.
+
+        When the number differs between the copies of the module, `copies` is the tuple of the numbers.
+        """
         args.name(f"instance {self._name}", "name", name)
-        args.count(f"instance {self._name}", "copies", copies)
+        counts = args.copies(f"instance {self._name}", copies)
         name = _instance_name(name)
         info = self.vet._instance_info(self._name, name)
         if not info.in_generate:
             name = info.reach  # one key, whatever the spelling; a generate instance by plain name is refused later
-        return Instance(self.vet, self._name, name, self._instances, copies)
+        return Instance(self.vet, self._name, name, self._instances, counts)
 
     def instances(self, module: str | None = None, name: str | None = None, *, count: int) -> list[Instance]:
         label = f"instances {self._name}"
