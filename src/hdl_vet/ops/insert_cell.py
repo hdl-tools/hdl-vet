@@ -32,6 +32,7 @@ from hdl_vet.ops.text import _did_you_mean, _norm, _same, _segment
 from hdl_vet.slang_adapter import (
     AdapterError,
     ModuleInfo,
+    NotAnalysed,
     has_unrooted_path,
     is_simple_identifier,
     tokens,
@@ -225,6 +226,8 @@ def _refuse_loop(module: Module, net: str, keep: str, pins: dict[str, str], fail
     """A connection must not read the net, which the cell drives: directly, or through other nets of the module."""
     try:
         closure = module.vet.session.loaded.loop_closure(module.name, net)
+    except NotAnalysed as e:  # no answer is no "no loop"
+        raise fail(f"cannot analyse {short(net)}: {e}") from e
     except AdapterError:
         closure = frozenset()  # a missing net is refused by the run with its own message
     for pin, expr in pins.items():

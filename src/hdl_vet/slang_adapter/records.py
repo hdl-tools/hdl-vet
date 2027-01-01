@@ -10,6 +10,10 @@ class AdapterError(Exception):
     """Raised when a design cannot be loaded or a query cannot be answered."""
 
 
+class NotAnalysed(AdapterError):
+    """Raised for a question on the drivers below a body that the driver analysis did not look at."""
+
+
 class ParseLimitError(AdapterError):
     """Raised when a text is nested past the limit of the parser of pyslang, which throws instead of a diagnostic."""
 

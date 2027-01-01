@@ -78,7 +78,7 @@ class _LoopOps(_DesignHost):
             ports |= found or set()
         every = every or self._bypassed(mine, instances)
         if every:
-            for b in (instances[p].canonicalBody or instances[p].body for p in mine):
+            for b in (self._body(instances[p]) for p in mine):
                 for port in b.portList:
                     ports |= _port_names(port) or {str(p) for p in self._bodies_of(module, b).names}
         outer: set[str] = set()
@@ -124,7 +124,7 @@ class _LoopOps(_DesignHost):
             if above not in instances:  # a port of the top
                 return True
             parent = instances[above]
-            data = self._bodies_of(parent.body.definition.name, parent.canonicalBody or parent.body)
+            data = self._bodies_of(parent.body.definition.name, self._body(parent))
             key = str(data.body.hierarchicalPath)
             twin = next((c for c in _children(data.body) if str(c.hierarchicalPath) == key + path[len(above) :]), None)
             if twin is None:
@@ -153,7 +153,7 @@ class _LoopOps(_DesignHost):
         while todo:
             path = todo.pop()
             inst = instances[path]
-            data = self._bodies_of(inst.body.definition.name, inst.canonicalBody or inst.body)
+            data = self._bodies_of(inst.body.definition.name, self._body(inst))
             key = str(data.body.hierarchicalPath)
             if not data.blind:
                 data.blind.append(_cannot_follow(data.body))

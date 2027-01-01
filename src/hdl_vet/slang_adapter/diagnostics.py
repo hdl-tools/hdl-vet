@@ -9,7 +9,7 @@ from typing import Any
 
 import pyslang
 
-from hdl_vet.slang_adapter.host import _DesignHost
+from hdl_vet.slang_adapter.analysed import _AnalysedOps
 from hdl_vet.slang_adapter.records import Diag
 from hdl_vet.slang_adapter.text import _IDENT_TOKEN, is_simple_identifier, tokens
 
@@ -86,7 +86,7 @@ def driven_bases(text: object) -> list[str]:
     return out
 
 
-class _DiagnosticsOps(_DesignHost):
+class _DiagnosticsOps(_AnalysedOps):
     """Diagnostics, `driven_bits`, `dangling`, `unused` and `defined_in`."""
 
     # --- diagnostics -------------------------------------------------------
@@ -155,17 +155,8 @@ class _DiagnosticsOps(_DesignHost):
         module is not elaborated or has no such signal. slang reports a signal with no
         driver at all, but is silent when only some of its bits lose theirs.
         """
-        wanted = {m for m, _ in signals}
-        bodies: dict[str, dict[str, Any]] = {m: {} for m in wanted}
-
-        def one(sym: Any) -> None:
-            name = sym.body.definition.name
-            if name in wanted:
-                body = sym.canonicalBody or sym.body
-                bodies[name].setdefault(str(body.hierarchicalPath), body)
-
         analysis = self._analyze()  # first: the canonical bodies are known only after the analysis
-        self._visit_instances(one)
+        bodies = {m: self._module_bodies(m) for m in {m for m, _ in signals}}
         out: dict[tuple[str, str], dict[str, tuple[tuple[int, int], ...]] | None] = {}
         for module, name in signals:
             found: dict[str, tuple[tuple[int, int], ...]] = {}
@@ -202,14 +193,7 @@ class _DiagnosticsOps(_DesignHost):
         """
         try:
             analysis = self._analyze()  # first: the canonical bodies are known only after the analysis
-            bodies: dict[str, Any] = {}
-
-            def one(sym: Any) -> None:
-                if sym.body.definition.name == module:
-                    body = sym.canonicalBody or sym.body
-                    bodies.setdefault(str(body.hierarchicalPath), body)
-
-            self._visit_instances(one)
+            bodies = self._module_bodies(module)
             if not bodies:
                 return None
             raw = [*self._comp.getAllDiagnostics(), *analysis.getDiagnostics()]

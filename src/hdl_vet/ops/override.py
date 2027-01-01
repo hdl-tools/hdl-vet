@@ -30,6 +30,7 @@ from hdl_vet.slang_adapter import (
     ConnInfo,
     DeclInfo,
     ModuleInfo,
+    NotAnalysed,
     PortInfo,
     check_expression,
     driven_bases,
@@ -109,6 +110,8 @@ def refuse_loop(module: Module, op: str, net: str, text: str) -> None:
         )
     try:
         closure = module.vet.session.loaded.loop_closure(module.name, net)
+    except NotAnalysed as e:  # no answer is no "no loop"
+        raise VetError(f"{op} {module.name}: cannot analyse {short(net)}: {e}") from e
     except AdapterError:
         closure = frozenset()  # a missing net is refused by the run with its own message
     if hit := min(closure & value_head_identifiers(text), default=None):

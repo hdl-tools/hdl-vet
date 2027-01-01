@@ -286,7 +286,7 @@ class _IfaceOps(_DesignHost):
             below = [s for s in everyone if str(s.hierarchicalPath).startswith(path + ".")]
             unwritten: set[str] = set()
             for sym in (top, *below):
-                found = _unwritten(sym, self._analyze())
+                found = _unwritten(self._view(sym), self._analyze())
                 if found is None:
                     return True
                 unwritten |= found
@@ -299,7 +299,7 @@ class _IfaceOps(_DesignHost):
         out: dict[str, Shape | str] = {}
         for sym in self._instances():
             if sym.body.definition.name == module:
-                shape = _shape_of(sym, self._analyze)
+                shape = _shape_of(self._view(sym), self._analyze)
                 if shape is not None:
                     out[str(sym.hierarchicalPath)] = shape
         return out
