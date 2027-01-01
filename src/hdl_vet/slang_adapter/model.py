@@ -322,6 +322,13 @@ class _ModelOps(_DesignHost):
             d.name for d in self._comp.getDefinitions() if getattr(d, "definitionKind", None) == dk.Interface
         )
 
+    def modports(self, interface: str) -> frozenset[str]:
+        """Names of the modports the interface `interface` declares, from the syntax of its definition."""
+        definition = self._comp.tryGetDefinition(interface, self._comp.getRoot()).definition
+        kind = pyslang.syntax.SyntaxKind.ModportDeclaration
+        members = getattr(getattr(definition, "syntax", None), "members", ())
+        return frozenset(i.name.valueText for m in members if m.kind == kind for i in m.items if hasattr(i, "name"))
+
     def interface_ports(self, name: str) -> frozenset[str]:
         """Names of the ports of module `name` that the compiler resolved to an interface (with or without a modport).
 

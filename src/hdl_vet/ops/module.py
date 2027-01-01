@@ -135,6 +135,26 @@ class Module:
         v._refuse_conditional("add_port", mod, type, True)
         v._commit(v._plan_add_port(mod, name, decl, info, paths, _judged_width(width)))
 
+    def add_interface_port(self, name: str, interface: str, modport: str | None = None) -> None:
+        v, mod, op = self.vet, self._name, "add_interface_port"
+        v._refuse_scope(op, mod)
+        words = [("name", name), ("interface", interface)] + ([] if modport is None else [("modport", modport)])
+        for arg, word in words:
+            if not (isinstance(word, str) and is_simple_identifier(word)):
+                raise VetError(
+                    f"{op} {mod}: {arg} {short(word)} is not a simple identifier (or is a SystemVerilog keyword)"
+                )
+        paths = self._confirm_instances(op)
+        info = v._info(mod, [("ports", mod)])
+        design = v.session.loaded
+        if interface not in design.interfaces():
+            raise VetError(f"{op} {mod}: the design has no interface {short(interface)}")
+        if modport is not None and modport not in design.modports(interface):
+            raise VetError(f"{op} {mod}: interface {short(interface)} has no modport {short(modport)}")
+        v._refuse_member(op, mod, interface, None)
+        decl = f"{interface}{'' if modport is None else '.' + modport} {name}"
+        v._commit(v._plan_add_port(mod, name, decl, info, paths, op=op))
+
     def add_param(self, name: str, default: object, type: str = "int") -> None:
         v, mod = self.vet, self._name
         v._refuse_scope("add_param", mod)

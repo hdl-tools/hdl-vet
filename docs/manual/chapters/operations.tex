@@ -122,6 +122,7 @@ The later sections give the details.
 Operation & Edits the text of & \code{was} & Second run \\
 \midrule
 \apiname{Module.add_port} & the module & none & skipped \\
+\apiname{Module.add_interface_port} & the module & none & skipped \\
 \apiname{Module.add_param} & the module & none & skipped \\
 \apiname{Module.add_wire} & the module & none & skipped \\
 \apiname{Module.add_assign} & the module & none & skipped \\
@@ -193,6 +194,35 @@ Operation & Edits the text of & \code{was} & Second run \\
   The operation does not connect a new input port in the instances of the module.
   Connect it with \apiname{Instance.connect}. If you do not, the sign-off reports a new
   diagnostic.
+\end{entry}
+
+\begin{entry}{\sig{Module.add_interface_port}}
+\item[Writes] The operation writes a port whose type is an interface at the end of the ANSI
+  port list. The text is \code{interface.modport name}, or \code{interface name} without a
+  \code{modport}. It places the text as \apiname{Module.add_port} does.
+\item[Refused] hdl-vet refuses the operation in these cases:
+  \begin{itemize}
+  \item an \code{interface} that is not an interface of the design, for example a module
+  \item a \code{modport} that the interface does not have
+  \item a module with a non-ANSI port list, or with none
+  \item a header with a macro
+  \item a conditional directive in the list, or round the interface
+  \item a name that something else already uses, or a port of that name with a different
+    declaration (a drift error)
+  \item a \code{name}, \code{interface} or \code{modport} that is not a plain identifier,
+    is a keyword or is not a \code{str}
+  \end{itemize}
+\item[Again] hdl-vet skips the operation when the module has a port of that name with the
+  same interface and modport.
+\item[Example] The example design has no interface. Two calls add and connect a port. The
+  first is \code{add\_interface\_port("bus", "bus\_if", modport="mp")} on the module.
+  The second is \code{connect("bus", "b")} on each instance of the module. There
+  \code{b} is an instance of the interface, or an interface port of the parent.
+
+  The new port and such a connection are wiring, so the sign-off does not compare them.
+  A new connection of an interface port that the input design has is logic.
+  The sign-off fails for an instance that has no connection, and names it.
+  \apiname{Module.remove_port} takes the port and its connections away again.
 \end{entry}
 
 \begin{entry}{\sig{Instance.connect}}

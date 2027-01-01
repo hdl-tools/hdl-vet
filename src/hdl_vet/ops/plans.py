@@ -251,32 +251,40 @@ class _PlanOps(_VetHost):
             self._record(plan.op, plan.target, "applied", plan.check.key if plan.check else None)
 
     def _plan_add_port(
-        self, mod: str, name: str, decl: str, info: ModuleInfo, paths: list[str], width: str | None = None
+        self,
+        mod: str,
+        name: str,
+        decl: str,
+        info: ModuleInfo,
+        paths: list[str],
+        width: str | None = None,
+        op: str = "add_port",
     ) -> _Plan:
+        """`op`: "add_port" or "add_interface_port"; it names the refusals, the record and the post-condition."""
         if info.port_list_kind != "ansi":
             what = "a non-ANSI" if info.port_list_kind == "nonansi" else "no"
-            raise VetError(f"add_port {mod}: the module has {what} port list; only ANSI port lists can be extended")
+            raise VetError(f"{op} {mod}: the module has {what} port list; only ANSI port lists can be extended")
         if info.header_has_macros:
-            raise VetError(f"add_port {mod}: the module header contains macros, so it cannot be edited safely")
+            raise VetError(f"{op} {mod}: the module header contains macros, so it cannot be edited safely")
         data = self.session.text(info.path)
         existing = next((p for p in info.ports if p.name == name), None)
         if existing is not None:
             found = data[existing.start : existing.end].decode("utf-8", errors="replace")
             if _same(found, decl):
-                return _Plan("add_port", mod, skip=True)
-            raise DriftError(f"add_port {mod}: port {short(name)} exists as {short(found)}, not {short(decl)}")
+                return _Plan(op, mod, skip=True)
+            raise DriftError(f"{op} {mod}: port {short(name)} exists as {short(found)}, not {short(decl)}")
         other = self._other_use(info, name, "port")
         if other is not None:
-            raise DriftError(f"add_port {mod}: the name {short(name)} is already used by {other}")
+            raise DriftError(f"{op} {mod}: the name {short(name)} is already used by {other}")
         added = self._added.get(mod, {}).get(name)
         if added is not None:
             if added == ("port", _norm(decl)):
-                return _Plan("add_port", mod, skip=True)
-            raise DriftError(f"add_port {mod}: port {short(name)} was already added with a different declaration")
-        _refuse_directive(f"add_port {mod}", "port", info.ports_directive)
-        self._refuse_disabled("add_port", mod, info, name)
+                return _Plan(op, mod, skip=True)
+            raise DriftError(f"{op} {mod}: port {short(name)} was already added with a different declaration")
+        _refuse_directive(f"{op} {mod}", "port", info.ports_directive)
+        self._refuse_disabled(op, mod, info, name)
         if info.ports_close is None:
-            raise VetError(f"add_port {mod}: cannot find the end of the port list")
+            raise VetError(f"{op} {mod}: cannot find the end of the port list")
         eol = _eol(data)
         item = decl.encode()
         if not info.ports:
@@ -289,7 +297,7 @@ class _PlanOps(_VetHost):
         had = any(name in base[p].ports for p in paths if p in base)
         removed = set(self.session.expected_at("port-removed", name))
         return _Plan(
-            "add_port",
+            op,
             mod,
             path=info.path,
             splices=splices,
@@ -298,7 +306,7 @@ class _PlanOps(_VetHost):
             expects=[("port-added", p, name) for p in paths if not had],
             cancels=[("port-removed", p, name) for p in paths if p in removed],
             permits=[("connection-changed", p, name) for p in paths],
-            check=_Check(("port", mod, name), "add_port", (mod, name, decl, width)),
+            check=_Check(("port", mod, name), op, (mod, name, decl, width)),
         )
 
     def _plan_add_param(
