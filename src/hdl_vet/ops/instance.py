@@ -41,12 +41,14 @@ def _deep_equal(a: str | None, b: str | None) -> bool:
 
 
 class Instance:
-    def __init__(self, vet: Vet, module: str, name: str, instances: int | None = None, copies: int = 1) -> None:
+    def __init__(
+        self, vet: Vet, module: str, name: str, instances: int | None = None, copies: tuple[int, ...] = (1,)
+    ) -> None:
         self.vet = vet
         self._mod = module
         self._name = _instance_name(name)
         self._instances = instances  # the confirmed number of copies of the enclosing module
-        self._copies = copies  # ... and of this instance under one copy of it (a generate block)
+        self._copies = copies  # ... and the distinct numbers of this instance under one copy (a generate block)
 
     @property
     def name(self) -> str:
@@ -119,20 +121,25 @@ class Instance:
             found = [sum(p in paths for p in self._under(base, inst, self.vet._snap())) for base in owners]
             if not any(found):
                 raise VetError(f"{op} {self.target}: the instance has no elaborated copy")
-            if len(set(found)) > 1:
-                number = " and ".join(str(n) for n in sorted(set(found)))
+            counts = tuple(sorted(set(found)))
+            if counts != self._copies:
+                given = self._copies[0] if len(self._copies) == 1 else self._copies
+                if len(counts) == 1:
+                    raise VetError(
+                        f"{op} {self.target}: the instance has {counts[0]} cop{'y' if counts[0] == 1 else 'ies'} "
+                        f"under one copy of module "
+                        f"{short(self._mod)}, not {given}; an edit changes every copy, so pass the number as "
+                        f"copies= to instance() to confirm"
+                    )
                 raise VetError(
-                    f"{op} {self.target}: the copies of module {short(self._mod)} hold {number} copies of the "
-                    f"instance; hdl-vet edits it only when the number is the same in each, so it cannot be edited"
+                    f"{op} {self.target}: the copies of module {short(self._mod)} hold "
+                    f"{', '.join(map(str, counts[:-1]))} and {counts[-1]} copies of the instance, not {given}; "
+                    f"an edit changes every "
+                    f"copy, so pass copies={counts} to instance() to confirm"
                 )
-            if found[0] != self._copies:
-                raise VetError(
-                    f"{op} {self.target}: the instance has {found[0]} copies under one copy of module "
-                    f"{short(self._mod)}, not {self._copies}; an edit changes every copy, so pass the number as "
-                    f"copies= to instance() to confirm"
-                )
-        elif self._copies != 1:
-            raise VetError(f"{op} {self.target}: the instance has 1 copy, not {self._copies}")
+        elif self._copies != (1,):
+            given = self._copies[0] if len(self._copies) == 1 else self._copies
+            raise VetError(f"{op} {self.target}: the instance has 1 copy, not {given}")
         if not paths:
             raise VetError(f"{op} {self.target}: the instance is not elaborated under the top at a known path")
         return paths
