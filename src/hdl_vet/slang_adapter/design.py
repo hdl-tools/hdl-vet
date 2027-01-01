@@ -68,6 +68,10 @@ class Design(
         self._instance_cache: tuple[Any, ...] | None = None
         self._facts: dict[str, Any] | None = None
         self._walks: dict[str, dict[str, Any]] = {}
+        self._read_cache: dict[tuple[str, int, int], dict[str, set[tuple[str, bool]]]] = {}
+        self._scope_cache: dict[str, tuple[set[str], dict[str, set[tuple[str, bool]]]]] = {}
+        self._below_cache: dict[str, list[Any]] = {}
+        self._paths_cache: list[tuple[str, Any]] | None = None
         self._inner: dict[str, frozenset[str]] = {}
         self._reads: dict[str, tuple[set[str], bool]] = {}
         self._entered: set[str] | None = None

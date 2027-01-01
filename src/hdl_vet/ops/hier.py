@@ -195,6 +195,7 @@ class _HierOps(_VetHost):
                 # SystemVerilog writes it. The model names it without that (#54).
                 targets[(snap[parent].module, _unsegment(iname))] = m
         sig = signal if signal is not None else (name if out else None)
+        self._refresh_instances()
         self._refresh_for(mods)
         # After the refresh, so a copy added by an earlier raw splice is seen.
         self._refuse_generate_copies(op, mods[1:])
@@ -293,6 +294,7 @@ class _HierOps(_VetHost):
                     f"{op} {name}: module {short(m)} is elaborated {len(where)} times ({', '.join(where)}) "
                     f"and the parameter would be added to every copy"
                 )
+        self._refresh_instances()
         self._refresh_for(mods)
         infos = {m: self._info(m) for m in mods}
         dest = infos[mods[-1]]

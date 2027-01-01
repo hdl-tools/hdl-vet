@@ -32,6 +32,10 @@ class _DesignHost:
         _trees: dict[Path, Any]
         _udps: frozenset[str] | None
         _walks: dict[str, dict[str, Any]]
+        _read_cache: dict[tuple[str, int, int], dict[str, set[tuple[str, bool]]]]
+        _scope_cache: dict[str, tuple[set[str], dict[str, set[tuple[str, bool]]]]]
+        _below_cache: dict[str, list[Any]]
+        _paths_cache: list[tuple[str, Any]] | None
         _inner: dict[str, frozenset[str]]
         _reads: dict[str, tuple[set[str], bool]]
         _entered: set[str] | None
