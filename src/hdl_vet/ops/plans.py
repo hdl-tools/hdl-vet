@@ -209,6 +209,28 @@ class _PlanOps(_VetHost):
             return f"a {added[0]} added earlier by this script"
         return None
 
+    def _refresh_instances(self) -> None:
+        """Re-load when a queued edit can change which modules are instantiated, before a name is judged.
+
+        `instances`: insert_cell_on_net. `overrides`: set_param and replace_module.
+        """
+        self._sync()
+        if any(k[0] in ("instances", "overrides") for k in self._dirty):
+            self._refresh()
+            self._sync()
+
+    def _refuse_capture(self, who: str, mod: str, name: str) -> None:
+        """Refuse a new declaration `name` in `mod` that would take over a name read from outside (#267).
+
+        Judged on the last load. What the script itself wrote since then is meant for the new name.
+        """
+        reader = self.session.loaded.reader_from_outside(mod, name)
+        if reader is not None:
+            raise DriftError(
+                f"{who}: the name {short(name)} is read in module {short(reader)} from a package, from $unit or "
+                f"from above, and the new declaration would take that reference over"
+            )
+
     # --- plans: what one underlying operation will do ------------------------------
 
     def _commit(self, plan: _Plan) -> None:
@@ -273,6 +295,7 @@ class _PlanOps(_VetHost):
             if added == ("port", _norm(decl)):
                 return _Plan("add_port", mod, skip=True)
             raise DriftError(f"add_port {mod}: port {short(name)} was already added with a different declaration")
+        self._refuse_capture(f"add_port {mod}", mod, name)
         _refuse_directive(f"add_port {mod}", "port", info.ports_directive)
         self._refuse_disabled("add_port", mod, info, name)
         if info.ports_close is None:
@@ -331,6 +354,7 @@ class _PlanOps(_VetHost):
             if added == ("param", _norm(decl)):
                 return _Plan("add_param", mod, skip=True)
             raise DriftError(f"add_param {mod}: parameter {short(name)} was already added with a different default")
+        self._refuse_capture(f"add_param {mod}", mod, name)
         _refuse_directive(f"add_param {mod}", "parameter", info.params_directive)
         self._refuse_disabled("add_param", mod, info, name)
         data = self.session.text(info.path)

@@ -1205,6 +1205,10 @@ or with a raw splice.
   % pinned: tests/ops/test_swap_accept_review.py::test_a_port_of_width_zero_is_still_guarded,
   %   tests/ops/test_stated_limits_stage7.py::test_the_diagnostic_that_refuses_the_swap_does_not_name_the_ports,
   %   tests/ops/test_stated_limits_stage7.py::test_a_later_edit_in_the_group_that_retypes_the_nets_hides_the_diagnostic
+\item a new name that the module reads from a package, from \code{\$unit} or from above.
+  hdl-vet judges this on the design it loaded last. A read that your script wrote after
+  that load counts as a read of the new name.
+  % pinned: tests/ops/test_name_capture_limit.py::test_a_read_that_the_script_wrote_means_the_new_name
 \end{itemize}
 
 \section{Known problems}

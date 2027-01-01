@@ -78,6 +78,42 @@ def _paths(text: str, as_type: bool = False) -> list[tuple[list[str], list[str],
     return out
 
 
+_Reads = dict[str, set[tuple[str, bool]]]
+
+
+def _read_names(syntax: Any) -> _Reads:
+    """The simple names that `syntax` reads: each with the dotted texts that start with it.
+
+    With each text, whether it can resolve upward from a module below: a dotted name or a call.
+    The name of an expression or a type, and the first part of a hierarchical name. Not a member after a dot,
+    a `p::x` name, the name of a named connection (a token, no node) or a declared name. `.x` with no
+    parentheses reads `x`. `.*` is left out: a connection that it changes is a difference at the sign-off.
+    """
+    plain = (_SK.IdentifierName, _SK.IdentifierSelectName, _SK.ClassName)
+    out: _Reads = {}
+
+    def flat(n: Any) -> list[str]:
+        if n.kind == _SK.ScopedName:
+            if str(n.separator.rawText) != ".":
+                return [""]  # `p::x`: no declaration takes it over
+            return [*flat(n.left), *flat(n.right)]
+        return [str(n.identifier.valueText)] if n.kind in plain else [""]
+
+    def visit(n: Any) -> None:
+        kind = getattr(n, "kind", None)
+        if kind == _SK.NamedPortConnection and not n.openParen.rawText:
+            out.setdefault(str(n.name.valueText), set()).add((str(n.name.valueText), False))
+        elif kind in (*plain, _SK.ScopedName) and getattr(n.parent, "kind", None) != _SK.ScopedName:
+            parts = flat(n)
+            if parts[0]:
+                end = parts.index("") if "" in parts else len(parts)
+                call = getattr(n.parent, "kind", None) == _SK.InvocationExpression
+                out.setdefault(parts[0], set()).add((".".join(parts[:end]), end > 1 or call))
+
+    syntax.visit(visit)
+    return out
+
+
 _SCOPES = ("Instance", "InstanceArray", "InstanceBody", "GenerateBlock", "GenerateBlockArray")
 _STRUCTS = ("PackedStructType", "UnpackedStructType", "PackedUnionType", "UnpackedUnionType", "TaggedUnionType")
 
@@ -169,6 +205,86 @@ class _HierRefOps(_DesignHost):
             if not any(b is body for b in seen):
                 seen.append(body)
         return bodies
+
+    def reader_from_outside(self, module: str, name: str) -> str | None:
+        """`module`, or a module elaborated below it, that reads `name` from outside itself (#267); else None.
+
+        A new declaration `name` in `module` could take that reference over. In `module` itself: a name of a
+        package, of `$unit` or from above, and an implicit net. Below it: a dotted name or a call, which look
+        upward. A `bind` into a module reads in its scope. A name that resolves to nothing is no reference yet,
+        and a module that declares the name keeps it.
+        """
+        definition = self._comp.tryGetDefinition(module, self._comp.getRoot()).definition
+        if definition is None or definition.syntax is None:
+            return None
+        bodies = self._bodies_below(module)
+        if not bodies:  # not elaborated: nothing can be looked up, so every read counts
+            return module if name in self._reads_of(definition) else None
+        for body in bodies:
+            own = str(body.definition.name) == module
+            implicit, bound = self._scope_of(body)
+            if own and name in implicit:
+                return module
+            reads = self._reads_of(body.definition).get(name, set()) | bound.get(name, set())
+            paths = {p for p, upward in reads if own or upward}
+            if not paths:
+                continue
+            declared = body.find(name)
+            if declared is not None and not getattr(declared, "isImplicit", False):
+                continue
+            if any(_lookup(body, p) is not None for p in paths):
+                return str(body.definition.name)
+        return None
+
+    def _scope_of(self, body: Any) -> tuple[set[str], _Reads]:
+        """The implicit nets of `body`, its generate blocks included, and what a `bind` into it reads."""
+        key = str(body.hierarchicalPath)
+        found = self._scope_cache.get(key)
+        if found is None:
+            sk = pyslang.ast.SymbolKind
+            implicit: set[str] = set()
+            bound: _Reads = {}
+
+            def walk(scope: Any) -> None:
+                for m in scope:
+                    if m.kind == sk.Net and m.isImplicit:
+                        implicit.add(str(m.name))
+                    elif m.kind in (sk.GenerateBlock, sk.GenerateBlockArray):
+                        walk(m)
+                    elif m.kind in (sk.Instance, sk.InstanceArray, sk.UninstantiatedDef, sk.CheckerInstance):
+                        node = m.syntax
+                        statement = getattr(node, "parent", None)
+                        while node is not None and node.kind != _SK.BindDirective:
+                            node = node.parent
+                        if node is not None and statement is not None:
+                            for head, paths in _read_names(statement).items():
+                                bound.setdefault(head, set()).update(paths)
+
+            walk(body)
+            found = self._scope_cache[key] = (implicit, bound)
+        return found
+
+    def _reads_of(self, definition: Any) -> _Reads:
+        key = (str(definition.name), definition.location.buffer.id, definition.location.offset)
+        found = self._read_cache.get(key)
+        if found is None:
+            found = self._read_cache[key] = _read_names(definition.syntax)
+        return found
+
+    def _bodies_below(self, module: str) -> list[Any]:
+        """The canonical body of `module` and of every instance under an instance of it."""
+        found = self._below_cache.get(module)
+        if found is None:
+            if self._paths_cache is None:
+                self._paths_cache = [(str(i.hierarchicalPath), i) for i in self._instances()]
+            roots = {path for path, i in self._paths_cache if i.body.definition.name == module}
+            bodies: dict[str, Any] = {}
+            for path, inst in self._paths_cache:
+                if path in roots or any(ch == "." and path[:k] in roots for k, ch in enumerate(path)):
+                    body = inst.canonicalBody or inst.body
+                    bodies.setdefault(str(body.hierarchicalPath), body)
+            found = self._below_cache[module] = list(bodies.values())
+        return found
 
     def instance_facts(self) -> dict[str, InstanceFacts]:
         """Each instance under the top by path, with the signals that it leaves undriven (see `facts.py`)."""

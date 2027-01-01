@@ -263,6 +263,7 @@ def _guards(
     other = v._other_use(info, keep_name, op)
     if other is not None:
         raise fail(f"the name {short(keep_name)} is already used by {other}")
+    v._refuse_capture(f"{op} {mod}", mod, keep_name)
     v._refuse_disabled(op, mod, info, keep_name)
     if waiver is None and not equiv.available():
         raise fail(
