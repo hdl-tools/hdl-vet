@@ -14,7 +14,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 from hdl_vet.ops.common import VetError, short
-from hdl_vet.slang_adapter import check_expression, tokens, unfit
+from hdl_vet.slang_adapter import check_expression, tokens, tool_directive, unfit
 
 _WHOLE = re.compile(r"[+-]?[0-9]+")
 
@@ -24,6 +24,13 @@ def depth(label: str, arg: str, v: object, *, in_range: bool = False, as_type: b
     why = unfit(str(v), in_range, as_type) if isinstance(v, (str, int, float)) else None
     if why is not None:
         raise VetError(f"{label}: {arg} {short(v)} is {why}")
+
+
+def _no_directive(label: str, arg: str, v: str) -> None:
+    """Refuse a text, which an operation writes into the source, that holds a tool directive comment (DC7 of
+    tests/ops/test_directive_comment_review.py)."""
+    if (found := tool_directive(v)) is not None:
+        raise VetError(f"{label}: {arg} {short(v)} holds the tool directive comment {short(found)}")
 
 
 def _no(label: str, arg: str, wanted: str, value: object) -> VetError:
@@ -52,6 +59,8 @@ def type_text(label: str, arg: str, value: object, *, none: bool = False) -> Non
     """A type: a text that is not blank, and not nested deeper than the bound (rule N6)."""
     text(label, arg, value, none=none)
     depth(label, arg, value, as_type=True)
+    if value is not None:
+        _no_directive(label, arg, str(value))
 
 
 def width(label: str, value: object) -> None:
@@ -63,6 +72,7 @@ def width(label: str, value: object) -> None:
         if stripped and not (_WHOLE.fullmatch(stripped) and int(stripped) < 1):
             # a text in brackets is the script's own range and is only measured (#56, #193); any other is one expression
             depth(label, "width", stripped, in_range=stripped.startswith("["))
+            _no_directive(label, "width", stripped)
             if not stripped.startswith("[") and check_expression(stripped) is not None:
                 raise _no(label, "width", "one expression with no comment, or a range in brackets", value)
             return
@@ -78,6 +88,7 @@ def value(label: str, arg: str, v: object, *, none: bool = False, blank: bool = 
     if isinstance(v, str):
         if blank or v.strip():
             depth(label, arg, v)
+            _no_directive(label, arg, v)
             return
     elif _is_int(v) or (isinstance(v, float) and math.isfinite(v)):
         return

@@ -55,6 +55,7 @@ from hdl_vet.slang_adapter.text import (
     splice_stays,
     syntax_equivalent,
     tokens,
+    tool_directive,
     touches_define,
     unconfined_reason,
 )
@@ -98,6 +99,7 @@ __all__ = [
     "splice_stays",
     "syntax_equivalent",
     "tokens",
+    "tool_directive",
     "touches_define",
     "unconfined_reason",
     "unfit",

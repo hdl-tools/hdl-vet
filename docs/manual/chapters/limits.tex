@@ -151,11 +151,16 @@ Items that say so were not checked by a test.
     %   tests/ops/test_parent_types.py::test_a_module_that_sees_the_identity_of_a_type_is_never_proved,
     %   tests/ops/test_parent_types_review.py::test_the_identity_counts_without_a_definition,
     %   tests/ops/test_parent_types_review.py::test_an_alias_of_an_enum_of_a_package_is_an_error
-  \item A comment can be a directive for another tool, such as \code{// synopsys
-    translate_off} or \code{// synopsys full_case}. hdl-vet reads it as a comment. A splice
-    that adds or removes one needs nothing, and no comparison sees it.
-    % pinned: tests/ops/test_stated_limits_splice.py::test_a_directive_comment_of_another_tool_is_a_comment,
-    %   tests/ops/test_stated_limits_splice.py::test_the_removal_of_such_a_comment_needs_nothing_either
+  \item A comment such as \code{// synopsys translate_off} is a directive for a tool. A
+    splice that adds, removes or moves one is compared. hdl-vet knows a directive by its first
+    word, such as \code{synopsys}, \code{pragma} or \code{verilator}, or by a word such as
+    \code{translate_off} in it. A directive that starts with another word is a comment, and a
+    splice that adds one needs nothing.
+    % pinned: tests/ops/test_directive_comment.py::test_a_directive_of_another_word_is_a_comment
+  \item The comparison reads the design as Yosys does. Yosys ignores some directives, such as
+    \code{// synopsys full_case}. Such a directive is compared and can be \code{proved},
+    although another synthesis tool reads it.
+    % pinned: tests/ops/test_directive_comment_review.py::test_a_directive_that_yosys_ignores_can_be_proved
   \item \code{`__LINE__} changes when a line is added above it. The header line that hdl-vet
     writes into a changed file adds one.
     % pinned: tests/ops/test_stated_limits_stage6.py::test_the_header_line_moves_line_and_the_sign_off_sees_the_port_change

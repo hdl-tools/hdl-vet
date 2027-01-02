@@ -136,8 +136,40 @@ def syntax_equivalent(a: str, b: str) -> bool:
     return bool(trees[0].root.isEquivalentTo(trees[1].root))
 
 
+# A comment that a tool reads (DC1 of tests/ops/test_directive_comment.py): by its first word, or by a word in it.
+_TOOL_COMMENT = re.compile(
+    r"^/[/*]\s*(?:pragma|synopsys|synthesis|xilinx|altera|cadence|ambit|verilator|yosys|coverage|spyglass)\b"
+    r"|\b(?:translate_off|translate_on|synthesis_off|synthesis_on|full_case|parallel_case|lint_off|lint_on)\b",
+    re.IGNORECASE,
+)
+
+
+def _directive_comments(tok: Any) -> list[str]:
+    """The tool directive comments (`_TOOL_COMMENT`) in the trivia of `tok`, as written."""
+    comments = (t.getRawText() for t in tok.trivia if t.kind.name in ("LineComment", "BlockComment"))
+    return [c for c in comments if _TOOL_COMMENT.search(c)]
+
+
+def tool_directive(text: str) -> str | None:
+    """The first comment of `text` that is a directive for a tool, or None. A `//` inside a string is no comment."""
+    sm = pyslang.SourceManager()
+    buf = sm.assignText(text)
+    lexer = pyslang.parsing.Lexer(buf, pyslang.BumpAllocator(), pyslang.Diagnostics(), sm)
+    eof = pyslang.parsing.TokenKind.EndOfFile
+    while True:
+        tok = lexer.lex()
+        found = _directive_comments(tok)
+        if found or tok.kind == eof:
+            return found[0] if found else None
+
+
 def _raw_tokens(text: str) -> list[str] | None:
-    """The raw texts of the tokens of `text`, directives and macro bodies included; None on a lexer error."""
+    """The raw texts of the tokens of `text`, directives and macro bodies included; None on a lexer error.
+
+    A comment that is a directive for a tool (`_TOOL_COMMENT`) is listed where it stands. Only its runs of
+    spaces and tabs are folded: a tool reads a line end or another blank in it (DC6 of
+    tests/ops/test_directive_comment_review.py).
+    """
     sm = pyslang.SourceManager()
     buf = sm.assignText(text)
     diags = pyslang.Diagnostics()
@@ -146,7 +178,8 @@ def _raw_tokens(text: str) -> list[str] | None:
     out: list[str] = []
     while True:
         tok = lexer.lex()
-        if tok.kind == eof:
+        out.extend(re.sub(r"[ \t]+", " ", c) for c in _directive_comments(tok))
+        if tok.kind == eof:  # the comments after the last token are its trivia
             return out if len(diags) == 0 else None
         out.append(tok.rawText)
 
