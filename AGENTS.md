@@ -87,7 +87,7 @@ HDL_VET_REQUIRE_EQUIV=1 HDL_VET_REQUIRE_CORPUS=1 uv run --no-sync pytest -q
 
 ## Git
 
-- Branch from `main`. Use a name such as `d6/override-net` for a part of a phase, or `ci/...`, `chore/...`, `docs/...`.
+- Branch from `main`, one branch and one pull request for each item. The name says what the item does, for example `fix/directive-comment` or `feat/struct-output-fields`, or `ci/...`, `chore/...`, `docs/...`.
 - One part is one pull request. A fix that CI asks for goes into the same pull request as a new commit.
 - Commit or push only when the owner asked. An approval covers one commit or one pull request, unless the owner said more.
 - Do not rewrite history that is pushed. Do not skip hooks.
