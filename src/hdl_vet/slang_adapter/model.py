@@ -319,11 +319,15 @@ def _connection(c: Any, sk: Any) -> ConnInfo:
                 _first_token(c).location.offset,
                 c.getLastToken().range.end.offset,
                 c.openParen.location.offset,
+                -1 if c.expr is None else _first_token(c.expr).location.offset,
             )
     elif c.kind == sk.WildcardPortConnection:
         port, expr = "*", ""
     else:  # OrderedPortConnection
         port, expr = None, "" if c.expr is None else _text(c.expr)
+        if c.expr is not None:
+            at = _first_token(c.expr).location.offset
+            return ConnInfo(port, expr, _first_token(c).location.offset, c.getLastToken().range.end.offset, at=at)
     return ConnInfo(port, expr, _first_token(c).location.offset, c.getLastToken().range.end.offset)
 
 

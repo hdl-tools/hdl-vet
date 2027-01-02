@@ -1,7 +1,8 @@
 """`Module.override_net`: a mux on a net, the first operation that changes logic.
 
 The rules are the docstring of `tests/ops/test_override.py`. The operation writes a declaration of the kept
-signal, makes the driver of the net drive the kept signal, and adds `assign net = enable ? value : keep;`.
+signal, makes the driver of the net (or each driver of a part of it, see
+`tests/ops/test_override_partial_drivers.py`) drive the kept signal, and adds `assign net = enable ? value : keep;`.
 The sign-off proves the edited module with `hdl_vet.prove`.
 """
 
@@ -29,6 +30,7 @@ from hdl_vet.slang_adapter import (
     AdapterError,
     ConnInfo,
     DeclInfo,
+    DriverDetail,
     ModuleInfo,
     NotAnalysed,
     PortInfo,
@@ -56,7 +58,7 @@ _Fail = Callable[[str], VetError]
 
 @dataclass(frozen=True)
 class _Found:
-    """The driver of the net as text: an assign statement or the connection of an instance pin."""
+    """A driver of the net or of a part of it, as text: an assign statement or the connection of an instance pin."""
 
     kind: str  # "assign" | "instance"
     stmt_start: int
@@ -65,6 +67,7 @@ class _Found:
     conn: ConnInfo | None = None  # instance: the connection of the pin
     port: str = ""  # instance: the port of the pin
     instance: str = ""
+    split: bool = False  # instance: one of several drivers of the net
 
 
 def override_net(module: Module, net: str, value: object, enable: str, keep: str | None, waiver: str | None) -> None:
@@ -165,7 +168,7 @@ def _run(module: Module, net: str, value: str, enable: str, keep: str | None, wa
                 f"and a net gets one override (this call asks for 'assign {net} = {wanted};')"
             )
     _guards(module, _OP, info, enable, keep_name, waiver, old_ports, fail)
-    found = _find_driver(module, info, net, fail, _OP)
+    found = _find_drivers(module, info, net, fail, _OP)
     _check_width(module, info, net, value, fail, _OP)
     splices, expects, type_text = _rewire(
         module, _OP, info, net, keep_name, port, decls, found, [f"assign {net} = {wanted};"], fail
@@ -184,8 +187,7 @@ def _run(module: Module, net: str, value: str, enable: str, keep: str | None, wa
     # ADR-0009 D2
     moves = _retarget(module, net, keep_name, found, _OP)
     v._commit_all(_OP, [plan])
-    if found.kind == "instance":
-        v._mark("conns", mod, found.instance)
+    _mark_conns(module, found)
     v._checks = [moves.get(id(c), c) for c in v._checks]  # cannot refuse
 
 
@@ -283,11 +285,11 @@ def _rewire(
     keep_name: str,
     port: PortInfo | None,
     decls: list[DeclInfo],
-    found: _Found,
+    found: list[_Found],
     lines: list[str],
     fail: _Fail,
 ) -> tuple[list[tuple[int, int, bytes]], list[tuple[str, str, str]], str]:
-    """The splices that declare `keep`, make the driver drive it and write `lines` after the driver.
+    """The splices that declare `keep`, make the drivers drive it and write `lines` after the last driver.
 
     Also the expectations of the structure comparison, and the type text of `keep`.
     """
@@ -318,49 +320,59 @@ def _rewire(
         raise fail(f"the declaration of {short(net)} is on the last line of the file")
     splices.append((at, at, indent + f"{type_text} {keep_name};".encode() + eol))
 
-    # The driver drives the kept signal, and the new statement follows the driver.
+    # The drivers drive the kept signal, and the new statement follows the last of them.
     expects = [("declaration-changed", base, _exact(keep_name)) for base in module.paths]
-    if found.kind == "assign":
-        if data[found.left : found.left + len(net)] != net.encode():
-            raise fail(f"cannot find {short(net)} on the left side of its assign statement")
-        splices.append((found.left, found.left + len(net), keep_name.encode()))
-    else:
-        splices.append(_pin_splice(data, found, net, keep_name, fail))
-        expects += [
-            ("connection-changed", f"{base}.{_segment(_unsegment(found.instance))}", found.port)
-            for base in module.paths
-        ]
-    at, indent = _after_line(data, found.stmt_start, found.stmt_end, info)
+    for one in found:
+        if one.kind == "assign":
+            if data[one.left : one.left + len(net)] != net.encode():
+                raise fail(f"cannot find {short(net)} on the left side of its assign statement")
+            splices.append((one.left, one.left + len(net), keep_name.encode()))
+        else:
+            splices.append(_pin_splice(data, one, net, keep_name, fail))
+            expects += [
+                ("connection-changed", f"{base}.{_segment(_unsegment(one.instance))}", one.port)
+                for base in module.paths
+            ]
+    last = max(found, key=lambda f: f.stmt_end)
+    at, indent = _after_line(data, last.stmt_start, last.stmt_end, info)
     if at < 0:
         raise fail("the driver of the net is on the last line of the file")
     splices.append((at, at, b"".join(indent + line.encode() + eol for line in lines)))
     return sorted(splices, key=lambda s: (s[0], s[1])), expects, type_text
 
 
-def _retarget(module: Module, net: str, keep: str, found: _Found, op: str) -> dict[int, _Check]:
-    """The driver now drives `keep`: the post-condition that named `net` for the same driver names `keep`.
+def _mark_conns(module: Module, found: list[_Found]) -> None:
+    for name in dict.fromkeys(f.instance for f in found if f.kind == "instance"):
+        module.vet._mark("conns", module.name, name)
 
-    This is the check of an earlier `add_assign` of `net`, or of an earlier `connect` of the output pin.
+
+def _retarget(module: Module, net: str, keep: str, found: list[_Found], op: str) -> dict[int, _Check]:
+    """The drivers now drive `keep`: the post-condition that named `net` for the same driver names `keep`.
+
+    This is the check of an earlier `add_assign` of `net`, or of an earlier `connect` of an output pin.
     """
     v, mod = module.vet, module.name
     out: dict[int, _Check] = {}  # id of a check now registered -> the check that replaces it
     for c in v._checks:
-        if found.kind == "assign" and c.kind == "add_assign" and c.args[:2] == (mod, net):
-            moved = (c.key[0], c.key[1], keep, *c.key[3:])
-            # ADR-0009 D3
-            if any(other.key == moved for other in v._checks if other is not c):
-                raise VetError(
-                    f"{op} {mod}: the keep name {short(keep)} already has a post-condition from an "
-                    f"earlier operation of this run; choose a name this run has not touched"
-                )
-            out[id(c)] = _Check(moved, c.kind, (mod, keep, *c.args[2:]))
-        elif (
-            found.kind == "instance"
-            and c.kind == "conn"
-            and c.args[:3] == (mod, found.instance, found.port)
-            and c.args[3] == net
-        ):
-            out[id(c)] = _Check(c.key, c.kind, (*c.args[:3], keep))
+        for one in found:
+            if one.kind == "assign" and c.kind == "add_assign" and c.args[:2] == (mod, net):
+                moved = (c.key[0], c.key[1], keep, *c.key[3:])
+                # ADR-0009 D3
+                if any(other.key == moved for other in v._checks if other is not c):
+                    raise VetError(
+                        f"{op} {mod}: the keep name {short(keep)} already has a post-condition from an "
+                        f"earlier operation of this run; choose a name this run has not touched"
+                    )
+                out[id(c)] = _Check(moved, c.kind, (mod, keep, *c.args[2:]))
+            elif (
+                one.kind == "instance"
+                and c.kind == "conn"
+                and c.args[:3] == (mod, one.instance, one.port)
+                and c.args[3] is not None
+                and one.conn is not None
+                and _same(c.args[3], one.conn.expr)
+            ):
+                out[id(c)] = _Check(c.key, c.kind, (*c.args[:3], keep + c.args[3].strip()[len(net) :]))
     return out
 
 
@@ -484,55 +496,83 @@ def _after_line(data: bytes, start: int, end: int, info: ModuleInfo) -> tuple[in
     return (nl + 1 if nl >= 0 else -1), indent
 
 
-def _find_driver(module: Module, info: ModuleInfo, net: str, fail: _Fail, op: str) -> _Found:
-    """The one driver of the whole net, as text of the module; VetError for every other case."""
+def _find_drivers(module: Module, info: ModuleInfo, net: str, fail: _Fail, op: str) -> list[_Found]:
+    """The drivers of the net, as text of the module: one of the whole net, or one for each part of it.
+
+    VetError for every other case.
+    """
     v, mod = module.vet, module.name
     try:
         bodies = v.session.loaded.driver_details(mod, net)
     except AdapterError as e:
         raise fail(f"cannot analyse {short(net)}: {e}") from e
-    kinds: set[str] = set()
+    counts: set[tuple[int, int]] = set()  # (assigns, instance pins), one for each elaboration
     for width, drivers in bodies:
         if not drivers:
             raise fail(f"{short(net)} has no driver")
-        seen = {d.kind for d in drivers}
-        if "process" in seen:
+        kinds = [d.kind for d in drivers]
+        if "process" in kinds:
             raise fail(f"{short(net)} is driven in an always block, which is not supported")
-        if seen - {"assign", "instance"}:
+        if set(kinds) - {"assign", "instance"}:
             raise fail(f"{short(net)} has a driver that is no assign statement and no instance output pin")
-        if len(drivers) > 1:
-            raise fail(
-                f"{short(net)} has {len(drivers)} drivers: more than one driver, or drivers for parts of the net"
-            )
-        first = drivers[0]
-        if first.low != 0 or first.high != width - 1:
-            raise fail(f"{short(net)} has a driver for a part of it only (bits {first.low} to {first.high} of {width})")
-        kinds |= seen
-    if len(kinds) != 1:
+        _refuse_uncovered(net, width, drivers, fail)
+        counts.add((kinds.count("assign"), kinds.count("instance")))
+    if len(counts) != 1:
         raise fail(f"the driver of {short(net)} is not the same in every elaboration of the module")
-    if kinds == {"assign"}:
-        return _find_assign(info, net, fail)
-    return _find_pin(module, info, net, fail, op)
+    ((assigns, pins),) = counts
+    split = assigns + pins > 1
+    if split and net in info.generate_assigned:
+        raise fail(f"a part of {short(net)} is driven in a generate block, which is not supported")
+    found = _find_assigns(info, net, assigns, split, fail) if assigns else []
+    return found + (_find_pins(module, info, net, pins, split, fail, op) if pins else [])
 
 
-def _find_assign(info: ModuleInfo, net: str, fail: _Fail) -> _Found:
+def _refuse_uncovered(net: str, width: int, drivers: list[DriverDetail], fail: _Fail) -> None:
+    """Each bit of the net has exactly one driver."""
+    if len(drivers) == 1 and (drivers[0].low != 0 or drivers[0].high != width - 1):
+        d = drivers[0]
+        raise fail(f"{short(net)} has a driver for a part of it only (bits {d.low} to {d.high} of {width})")
+    free = 0  # the lowest bit that no driver before this one drives
+    for d in sorted(drivers, key=lambda d: (d.low, d.high)):
+        if d.low < free:
+            raise fail(f"bit {d.low} of {short(net)} has more than one driver")
+        if d.low > free:
+            break
+        free = d.high + 1
+    if free < width:
+        raise fail(f"bit {free} of {short(net)} has no driver")
+
+
+def _refuse_mixed(net: str, written: str, fail: _Fail) -> None:
+    """A driver of a part writes the part alone: its text starts with the net, so it is no concatenation."""
+    if tokens(written)[:1] != [net]:
+        raise fail(
+            f"{short(written)} writes a part of {short(net)} together with another signal, which is not supported"
+        )
+
+
+def _find_assigns(info: ModuleInfo, net: str, count: int, split: bool, fail: _Fail) -> list[_Found]:
     found = [a for a in info.assigns if net in driven_bases(a.left)]
     if not found:
         where = "in a generate block" if net in info.generate_assigned else "not plain text of the module"
         raise fail(f"the assign statement that drives {short(net)} is {where}, which is not supported")
-    if len(found) > 1:
+    for assign in found:
+        if split:
+            _refuse_mixed(net, assign.left, fail)
+        elif len(found) == 1 and assign.left != net:
+            raise fail(
+                f"the assign statement drives {short(net)} as a part of {short(assign.left)}, which is not supported"
+            )
+        if assign.stmt_start < 0:
+            raise fail(f"the assign statement that drives {short(net)} comes from a macro or an include")
+    if len(found) != count:
         raise fail(f"{len(found)} assign statements drive {short(net)}")
-    assign = found[0]
-    if assign.left != net:
-        raise fail(
-            f"the assign statement drives {short(net)} as a part of {short(assign.left)}, which is not supported"
-        )
-    if assign.stmt_start < 0:
-        raise fail(f"the assign statement that drives {short(net)} comes from a macro or an include")
-    return _Found("assign", assign.stmt_start, assign.stmt_end, assign.start)
+    return [_Found("assign", a.stmt_start, a.stmt_end, a.start) for a in found]
 
 
-def _find_pin(module: Module, info: ModuleInfo, net: str, fail: _Fail, op: str) -> _Found:
+def _find_pins(
+    module: Module, info: ModuleInfo, net: str, count: int, split: bool, fail: _Fail, op: str
+) -> list[_Found]:
     v = module.vet
     cands = []
     for inst in info.instances:
@@ -553,20 +593,32 @@ def _find_pin(module: Module, info: ModuleInfo, net: str, fail: _Fail, op: str) 
             raise fail(f"{short(net)} is connected to the instance {short(inst.name)} by .*, which is not supported")
     if any(inst.in_generate or inst.is_array for inst, _, _ in cands):
         raise fail(f"the instance that drives {short(net)} is in a generate block or an instance array")
-    if len(cands) != 1:
+    if split:
+        for _, conn, _ in cands:
+            _refuse_mixed(net, conn.expr, fail)
+    if len(cands) != count:
         raise fail(f"the instance pin that drives {short(net)} is not plain text of the module")
-    inst, conn, name = cands[0]
-    if inst.from_macro or inst.path != info.path:
-        raise fail(f"the instance {short(inst.name)} comes from a macro or an include")
-    _refuse_directive(f"{op} {module.name}", "connection", inst.conn_directive)
-    return _Found("instance", inst.stmt_start, inst.stmt_end, -1, conn, str(name), inst.reach)
+    for inst, _, _ in cands:
+        if inst.from_macro or inst.path != info.path:
+            raise fail(f"the instance {short(inst.name)} comes from a macro or an include")
+        _refuse_directive(f"{op} {module.name}", "connection", inst.conn_directive)
+    return [
+        _Found("instance", inst.stmt_start, inst.stmt_end, -1, conn, str(name), inst.reach, split)
+        for inst, conn, name in cands
+    ]
 
 
 def _pin_splice(data: bytes, found: _Found, net: str, keep: str, fail: _Fail) -> tuple[int, int, bytes]:
     conn = found.conn
     assert conn is not None  # noqa: S101 - a pin driver has its connection
     if conn.expr.strip() != net:
-        raise fail(f"the pin {short(found.port)} is connected to {short(conn.expr)}, not to the whole net {short(net)}")
+        if not found.split:
+            raise fail(
+                f"the pin {short(found.port)} is connected to {short(conn.expr)}, not to the whole net {short(net)}"
+            )
+        if data[conn.at : conn.at + len(net)] != net.encode():
+            raise fail(f"cannot find {short(net)} in the connection of the pin {short(found.port)}")
+        return conn.at, conn.at + len(net), keep.encode()
     if conn.open is not None:
         return conn.open + 1, conn.end - 1, keep.encode()
     if conn.port is not None:  # `.port`: the implicit connection becomes explicit

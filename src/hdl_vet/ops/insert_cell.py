@@ -17,8 +17,9 @@ from hdl_vet.ops.common import DriftError, VetError, _Check, _Plan, short
 from hdl_vet.ops.override import (
     _Fail,
     _failer,
-    _find_driver,
+    _find_drivers,
     _guards,
+    _mark_conns,
     _old_ports,
     _one_bit,
     _refuse_other_pattern,
@@ -165,7 +166,7 @@ def _run(
         raise fail(f"the name {short(name)} is already used by {other}")
     v._refuse_capture(f"{_OP} {mod}", mod, name)
     v._refuse_disabled(_OP, mod, info, name)
-    found = _find_driver(module, info, net, fail, _OP)
+    found = _find_drivers(module, info, net, fail, _OP)
     widths = {w for (w,) in _widths(module, info, [net], fail, _OP)}
     if len(widths) != 1 or None in widths:
         raise fail(
@@ -196,8 +197,7 @@ def _run(
     )
     moves = _retarget(module, net, keep_name, found, _OP)
     v._commit_all(_OP, [plan])
-    if found.kind == "instance":
-        v._mark("conns", mod, found.instance)
+    _mark_conns(module, found)
     v._mark("conns", mod, name)
     v._mark("instances", mod)
     v._checks = [moves.get(id(c), c) for c in v._checks]  # cannot refuse

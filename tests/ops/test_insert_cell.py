@@ -41,7 +41,8 @@ THE OPERATION
 I1  `Module.insert_cell_on_net(net, cell, *, name, data_in, data_out, enable_pin, enable,
     connect=None, unconnected=(), params=None, keep=None, waiver=None)`.
     `net` is as for `override_net`: a signal of the module whose whole width has exactly one
-    driver, an `assign` or the output pin of one instance. `cell` is a module of the design.
+    driver, an `assign` or the output pin of one instance, or whose parts have one such driver each
+    (PD5 of tests/ops/test_override_partial_drivers.py). `cell` is a module of the design.
     `name` is the name of the new instance. `data_in`, `data_out` and `enable_pin` are ports of
     the cell. `enable` is a one-bit input port of the module; the script adds it before.
     `params` gives parameter overrides of the instance, name to value. `keep` names the signal
@@ -285,7 +286,6 @@ def test_only_the_module_of_the_net_is_edited(vet, design, monkeypatch):
 REFUSED = {
     "no such net": ({"net": "nosuch"}, "nosuch"),
     "an input port": ({"net": "rst_ni"}, "rst_ni"),
-    "a net with two drivers": ({"net": "split"}, "split"),
     "a net of an always block": ({"net": "seen"}, "seen"),
     "a net with no driver": ({"net": "floating"}, "floating"),
     "no such cell": ({"cell": "nocell"}, "nocell"),
