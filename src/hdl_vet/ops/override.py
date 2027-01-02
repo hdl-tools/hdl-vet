@@ -313,7 +313,7 @@ def _rewire(
             raise fail(f"the declaration of {short(net)} comes from a macro or an include")
         if data[decl.start : decl.end] != net.encode():
             raise fail(f"the declaration of {short(net)} has an unpacked dimension or an initial value")
-        at, indent = _after_line(data, decl.stmt_start, decl.stmt_end, info)
+        at, indent = _after_line(data, decl.stmt_start, decl.stmt_end, info, net, fail)
     if at < 0:
         raise fail(f"the declaration of {short(net)} is on the last line of the file")
     splices.append((at, at, indent + f"{type_text} {keep_name};".encode() + eol))
@@ -330,7 +330,7 @@ def _rewire(
             ("connection-changed", f"{base}.{_segment(_unsegment(found.instance))}", found.port)
             for base in module.paths
         ]
-    at, indent = _after_line(data, found.stmt_start, found.stmt_end, info)
+    at, indent = _after_line(data, found.stmt_start, found.stmt_end, info, net, fail)
     if at < 0:
         raise fail("the driver of the net is on the last line of the file")
     splices.append((at, at, b"".join(indent + line.encode() + eol for line in lines)))
@@ -476,11 +476,14 @@ def _mux_condition(right: str) -> str | None:
     return toks[0]
 
 
-def _after_line(data: bytes, start: int, end: int, info: ModuleInfo) -> tuple[int, bytes]:
+def _after_line(data: bytes, start: int, end: int, info: ModuleInfo, net: str, fail: _Fail) -> tuple[int, bytes]:
     """Where the line after the statement `start`..`end` begins (-1 if there is none), and the statement's indent."""
     prefix = data[_line_start(data, start) : start]
     indent = prefix if not prefix.strip(b" \t") else info.body_indent.encode()
     nl = data.find(b"\n", end)
+    # A comment that stays open swallows the `;`; latin-1 reads any bytes inside a comment.
+    if nl >= 0 and tokens(data[end:nl].decode("latin-1") + "\n;") != [";"]:
+        raise fail(f"cannot write below {short(net)}: after a statement, its line holds code or an unclosed comment")
     return (nl + 1 if nl >= 0 else -1), indent
 
 
