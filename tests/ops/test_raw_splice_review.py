@@ -133,9 +133,8 @@ LIMITS, STATED (in the manual too)
   holds for three of five leaf modules that the review tried: a harmless raw
   splice there needs a waiver.
 
-- A comment can be a directive for another tool (`// synopsys translate_off`,
-  `// synopsys full_case`). hdl-vet reads it as a comment: a splice that adds or
-  removes one needs nothing, and no comparison sees it.
+- A comment that is a directive for a tool with another first word than those of DC1
+  of tests/ops/test_directive_comment.py is a comment: a splice that adds one needs nothing.
 - `` `__LINE__ `` changes when a line is added above it, also by the header line
   that hdl-vet writes into a changed file.
 - The comparison reads the sources as a synthesis tool does. It does not see a

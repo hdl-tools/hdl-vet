@@ -448,6 +448,8 @@ class _Loader:
 def equivalent_bytes(design: Any, path: Path, a: bytes, b: bytes) -> bool:
     """True when two texts of the file `path` differ only in blanks and comments; False when in doubt.
 
+    A comment that is a directive for a tool is not such a comment (`_raw_tokens`).
+
     The tokens of the two texts read without the preprocessor must be equal (the tree leaves out a `define, and the
     body of a macro that the file does not use), and so must the syntax trees, each read as the load of `design`
     reads the file: with its headers and the defines of the filelist. A read that fails is "in doubt".
