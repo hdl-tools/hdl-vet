@@ -45,7 +45,8 @@ O2  What it writes. A declaration of `keep` with the type and width of `net`;
     connection); and `assign net = enable ? value : keep;`. Nothing else changes.
 O3  Refused when called, with a VetError that starts with
     "override_net <module>: " and nothing queued: no such signal; `net` is an
-    input port; no driver, more than one driver, a driver for a part of the net,
+    input port; no driver, a bit with more than one driver (parts of the net, one
+    driver each, are PD1 of tests/ops/test_override_partial_drivers.py),
     a driver in an `always` block, in a generate block or an instance array;
     `enable` is not an input port of the module, or is wider than one bit, or is
     `net`; `keep` or the default name exists already or is not a simple
@@ -209,7 +210,6 @@ REFUSALS = [
     ({"net": "nope"}, "nope"),
     ({"net": "clk_i"}, "input"),
     ({"net": "floating"}, "no driver|not driven|undriven"),
-    ({"net": "split"}, "part|more than one driver|two drivers"),
     ({"net": "seen"}, "always"),
     ({"enable": "rst_sync_n"}, "input port"),
     ({"enable": "irq_o"}, "input port"),

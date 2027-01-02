@@ -840,6 +840,10 @@ undefined values. A waiver is the way to go on when the check cannot judge.
 \item \textbf{A cell with a port that is not plain.} A cell with an interface port, a
   non-ANSI port list or a port list from a macro is refused.
   % pinned: tests/ops/test_stated_limits_stage5.py::test_a_cell_with_a_port_that_is_not_plain_is_refused
+\item \textbf{A part in a generate block.} \apiname{Module.override_net} and
+  \apiname{Module.insert_cell_on_net} take a net whose parts have one driver each. They refuse
+  such a net when a generate block drives a part of it.
+  % pinned: tests/ops/test_override_partial_drivers.py::test_a_net_that_cannot_be_split_is_refused
 \item \textbf{A net with two widths.} \apiname{Module.insert_cell_on_net} refuses a net
   whose width is not the same in every elaboration of the module.
   % pinned: tests/ops/test_stated_limits_stage5.py::test_a_net_with_two_widths_is_refused

@@ -67,6 +67,7 @@ class ConnInfo:
     start: int
     end: int
     open: int | None = None  # offset of the "(" of a `.name(...)` connection
+    at: int = -1  # offset of the expression; -1 when there is none to edit (`.name`, `.*`, empty)
 
 
 @dataclass(frozen=True)
